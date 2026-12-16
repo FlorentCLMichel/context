@@ -31,14 +31,15 @@
 /*tex See |lmtinterface.h| for |TOKEN_METATABLE_INSTANCE|. */
 
 typedef struct lua_token_package {
+    halfword       chr;         /* 4 bytes (offset 0)  */
+    halfword       cs;          /* 4 bytes (offset 4)  */
     struct {
-        quarterword level; /* not used but it reflects the original */
-        quarterword how;   /* global */
+        quarterword level;      /* 2 bytes (offset 8)  */ /* not used but it reflects the original */
+        quarterword how;        /* 2 bytes (offset 10) */ /* global */
     };
-    singleword cmd;
-    singleword flag;
-    halfword   chr;
-    halfword   cs;
+    singleword     cmd;         /* 1 byte  (offset 12) */
+    singleword     flag;        /* 1 byte  (offset 13) */
+                                /* 2 bytes padding     */
 } lua_token_package;
 
 /*
@@ -257,30 +258,6 @@ void lmt_tokenlib_initialize(void)
     if (lmt_interface.command_names[last_cmd].id != last_cmd) {
         tex_fatal_error("mismatch between tex and lua command name tables");
     }
-}
-
-typedef struct saved_tex_scanner {
-    int cmd;
-    int chr;
-    int cs;
-    int tok;
-} saved_tex_scanner;
-
-static inline saved_tex_scanner tokenlib_aux_save_tex_scanner(void) {
-    return (saved_tex_scanner) {
-        .cmd = cur_cmd,
-        .chr = cur_chr,
-        .cs  = cur_cs,
-        .tok = cur_tok
-    };
-}
-
-static inline void tokenlib_aux_unsave_tex_scanner(const saved_tex_scanner a)
-{
-    cur_cmd = a.cmd;
-    cur_chr = a.chr;
-    cur_cs  = a.cs;
-    cur_tok = a.tok;
 }
 
 static int tokenlib_aux_get_command_id(const char *s)
@@ -718,37 +695,37 @@ static void tokenlib_aux_push_token(lua_State *L, int tok)
 
 static int tokenlib_scannext(lua_State *L)
 {
-    saved_tex_scanner texstate = tokenlib_aux_save_tex_scanner();
+    saved_tex_scanner texstate = tex_save_tex_scanner();
     halfword tok = tex_get_token();
     tokenlib_aux_make_new_token_tok(L, tok);
-    tokenlib_aux_unsave_tex_scanner(texstate);
+    tex_unsave_tex_scanner(texstate);
     return 1;
 }
 
 static int tokenlib_scannextexpanded(lua_State *L)
 {
-    saved_tex_scanner texstate = tokenlib_aux_save_tex_scanner();
+    saved_tex_scanner texstate = tex_save_tex_scanner();
     halfword tok = tex_get_x_token();
     tokenlib_aux_make_new_token_tok(L, tok);
-    tokenlib_aux_unsave_tex_scanner(texstate);
+    tex_unsave_tex_scanner(texstate);
     return 1;
 }
 
 static int tokenlib_skipnext(lua_State *L)
 {
-    saved_tex_scanner texstate = tokenlib_aux_save_tex_scanner();
+    saved_tex_scanner texstate = tex_save_tex_scanner();
     (void) L;
     tex_get_token();
-    tokenlib_aux_unsave_tex_scanner(texstate);
+    tex_unsave_tex_scanner(texstate);
     return 0;
 }
 
 static int tokenlib_skipnextexpanded(lua_State *L)
 {
-    saved_tex_scanner texstate = tokenlib_aux_save_tex_scanner();
+    saved_tex_scanner texstate = tex_save_tex_scanner();
     (void) L;
     tex_get_x_token();
-    tokenlib_aux_unsave_tex_scanner(texstate);
+    tex_unsave_tex_scanner(texstate);
     return 0;
 }
 
@@ -912,9 +889,9 @@ static int tokenlib_scankeyword(lua_State *L)
     const char *s = lua_tostring(L, 1);
     int v = 0;
     if (s) {
-        saved_tex_scanner texstate = tokenlib_aux_save_tex_scanner();
+        saved_tex_scanner texstate = tex_save_tex_scanner();
         v = tex_scan_keyword(s);
-        tokenlib_aux_unsave_tex_scanner(texstate);
+        tex_unsave_tex_scanner(texstate);
     }
     lua_pushboolean(L, v);
     return 1;
@@ -925,9 +902,9 @@ static int tokenlib_scankeywordcs(lua_State *L)
     const char *s = lua_tostring(L, 1);
     int v = 0;
     if (s) {
-        saved_tex_scanner texstate = tokenlib_aux_save_tex_scanner();
+        saved_tex_scanner texstate = tex_save_tex_scanner();
         v = tex_scan_keyword_case_sensitive(s);
-        tokenlib_aux_unsave_tex_scanner(texstate);
+        tex_unsave_tex_scanner(texstate);
     }
     lua_pushboolean(L, v);
     return 1;
@@ -936,7 +913,7 @@ static int tokenlib_scankeywordcs(lua_State *L)
 static int tokenlib_scancsname(lua_State *L)
 {
     int t;
-    saved_tex_scanner texstate = tokenlib_aux_save_tex_scanner();
+    saved_tex_scanner texstate = tex_save_tex_scanner();
     if (lua_toboolean(L, 1)) {
         /*tex Not here: |tex_get_next_non_spacer()| unless we adapt more later on. */
         do {
@@ -966,13 +943,13 @@ static int tokenlib_scancsname(lua_State *L)
     } else {
         lua_pushnil(L);
     }
-    tokenlib_aux_unsave_tex_scanner(texstate);
+    tex_unsave_tex_scanner(texstate);
     return 1;
 }
 
 static int tokenlib_scancstoken(lua_State *L)
 {
-    saved_tex_scanner texstate = tokenlib_aux_save_tex_scanner();
+    saved_tex_scanner texstate = tex_save_tex_scanner();
     if (lua_toboolean(L, 1)) {
         /*tex Not here: |tex_get_next_non_spacer()| unless we adapt more later on. */
         do {
@@ -990,34 +967,34 @@ static int tokenlib_scancstoken(lua_State *L)
             lua_pushnil(L);
         }
     }
-    tokenlib_aux_unsave_tex_scanner(texstate);
+    tex_unsave_tex_scanner(texstate);
     return 1;
 }
 
 static int tokenlib_scaninteger(lua_State *L)
 {
-    saved_tex_scanner texstate = tokenlib_aux_save_tex_scanner();
+    saved_tex_scanner texstate = tex_save_tex_scanner();
     int eq = lua_toboolean(L, 1);
     halfword v = tex_scan_integer(eq, NULL, NULL);
     lua_pushinteger(L, (int) v);
-    tokenlib_aux_unsave_tex_scanner(texstate);
+    tex_unsave_tex_scanner(texstate);
     return 1;
 }
 
 static int tokenlib_scancardinal(lua_State *L)
 {
-    saved_tex_scanner texstate = tokenlib_aux_save_tex_scanner();
+    saved_tex_scanner texstate = tex_save_tex_scanner();
     int eq = lua_toboolean(L, 1);
     unsigned int v = 0;
     tex_scan_cardinal(eq, &v, 0);
     lua_pushinteger(L, (unsigned int) v);
-    tokenlib_aux_unsave_tex_scanner(texstate);
+    tex_unsave_tex_scanner(texstate);
     return 1;
 }
 
 static int tokenlib_gobbleinteger(lua_State *L)
 {
-    saved_tex_scanner texstate = tokenlib_aux_save_tex_scanner();
+    saved_tex_scanner texstate = tex_save_tex_scanner();
     int eq = lua_toboolean(L, 1);
     lmt_error_state.intercept = 1;
     lmt_error_state.last_intercept = 0;
@@ -1025,7 +1002,7 @@ static int tokenlib_gobbleinteger(lua_State *L)
     lua_pushboolean(L, ! lmt_error_state.last_intercept);
     lmt_error_state.intercept = 0;
     lmt_error_state.last_intercept = 0;
-    tokenlib_aux_unsave_tex_scanner(texstate);
+    tex_unsave_tex_scanner(texstate);
     return 1;
 }
 
@@ -1043,23 +1020,6 @@ static inline void tokenlib_aux_goto_first_candidate_x(void)
     } while (cur_cmd == spacer_cmd);
 }
 
-static inline void tokenlib_aux_add_utf_char_to_buffer(luaL_Buffer *b, halfword chr)
-{
-    if (chr <= ascii_max) {
-        luaL_addchar(b, (unsigned char) chr);
-    } else {
-        /*
-        unsigned char word[5 + 1];
-        char *uindex = aux_uni2string((char *) word, (unsigned int) chr);
-        *uindex = '\0';
-        luaL_addstring(b, (char *) word);
-        */
-        unsigned char word[5 + 1];
-        aux_uni2string((char *) word, (unsigned int) chr);
-        luaL_addlstring(b, (char *) word, utf8_size(chr));
-    }
-}
-
 /*tex
     We could of course work with sets or ranges but the bit of duplicate code doesn't harm that
     much. The hexadecimal variant also deals with \LUA\ serialized numbers like |123.345E67| being
@@ -1073,7 +1033,7 @@ static inline void tokenlib_aux_add_utf_char_to_buffer(luaL_Buffer *b, halfword 
 
 static int tokenlib_scan_float_indeed(lua_State *L, int exponent, int hexadecimal)
 {
-    saved_tex_scanner texstate = tokenlib_aux_save_tex_scanner();
+    saved_tex_scanner texstate = tex_save_tex_scanner();
     int negative = 0;
     luaL_Buffer b;
     luaL_buffinit(L, &b);
@@ -1240,13 +1200,13 @@ static int tokenlib_scan_float_indeed(lua_State *L, int exponent, int hexadecima
             lua_pushnil(L);
         }
     }
-    tokenlib_aux_unsave_tex_scanner(texstate);
+    tex_unsave_tex_scanner(texstate);
     return 1;
 }
 
 static int tokenlib_scan_integer_indeed(lua_State *L, int cardinal)
 {
-    saved_tex_scanner texstate = tokenlib_aux_save_tex_scanner();
+    saved_tex_scanner texstate = tex_save_tex_scanner();
     int negative = 0;
     luaL_Buffer b;
     luaL_buffinit(L, &b);
@@ -1338,7 +1298,7 @@ static int tokenlib_scan_integer_indeed(lua_State *L, int cardinal)
             lua_pushnil(L);
         }
     }
-    tokenlib_aux_unsave_tex_scanner(texstate);
+    tex_unsave_tex_scanner(texstate);
     return 1;
 }
 
@@ -1369,24 +1329,24 @@ static int tokenlib_scanluacardinal(lua_State* L)
 
 static int tokenlib_scanscale(lua_State *L)
 {
-    saved_tex_scanner texstate = tokenlib_aux_save_tex_scanner();
+    saved_tex_scanner texstate = tex_save_tex_scanner();
     int eq = lua_toboolean(L, 1);
     halfword val = tex_scan_scale(eq);
     lua_pushinteger(L, val);
-    tokenlib_aux_unsave_tex_scanner(texstate);
+    tex_unsave_tex_scanner(texstate);
     return 1;
 }
 
 static int tokenlib_scandimension(lua_State *L)
 {
-    saved_tex_scanner texstate = tokenlib_aux_save_tex_scanner();
+    saved_tex_scanner texstate = tex_save_tex_scanner();
     int inf = lua_toboolean(L, 1);
     int mu = lua_toboolean(L, 2);
     int eq = lua_toboolean(L, 3);
     halfword order = normal_glue_order;
     scaled val = tex_scan_dimension(mu, inf, 0, eq, &order, NULL);
     lua_pushinteger(L, val);
-    tokenlib_aux_unsave_tex_scanner(texstate);
+    tex_unsave_tex_scanner(texstate);
     if (inf) {
         lua_pushinteger(L, order);
         return 2;
@@ -1397,7 +1357,7 @@ static int tokenlib_scandimension(lua_State *L)
 
 static int tokenlib_scanposit(lua_State *L)
 {
-    saved_tex_scanner texstate = tokenlib_aux_save_tex_scanner();
+    saved_tex_scanner texstate = tex_save_tex_scanner();
     int eq = lua_toboolean(L, 1);
     int fl = lua_toboolean(L, 1);
     halfword val = tex_scan_posit(eq);
@@ -1406,13 +1366,13 @@ static int tokenlib_scanposit(lua_State *L)
     } else {
         lua_pushinteger(L, val);
     }
-    tokenlib_aux_unsave_tex_scanner(texstate);
+    tex_unsave_tex_scanner(texstate);
     return 1;
 }
 
 static int tokenlib_gobbledimension(lua_State *L)
 {
-    saved_tex_scanner texstate = tokenlib_aux_save_tex_scanner();
+    saved_tex_scanner texstate = tex_save_tex_scanner();
     int inf = lua_toboolean(L, 1);
     int mu = lua_toboolean(L, 2);
     int eq = lua_toboolean(L, 3);
@@ -1422,29 +1382,29 @@ static int tokenlib_gobbledimension(lua_State *L)
     lua_pushboolean(L, ! lmt_error_state.last_intercept);
     lmt_error_state.intercept = 0;
     lmt_error_state.last_intercept = 0;
-    tokenlib_aux_unsave_tex_scanner(texstate);
+    tex_unsave_tex_scanner(texstate);
     return 1;
 }
 
 static int tokenlib_scanskip(lua_State *L)
 {
-    saved_tex_scanner texstate = tokenlib_aux_save_tex_scanner();
+    saved_tex_scanner texstate = tex_save_tex_scanner();
     int mu = lua_toboolean(L, 1) ? muglue_val_level : glue_val_level;
     int eq = lua_toboolean(L, 2);
     halfword v = tex_scan_glue(mu, eq, 0, NULL);
     lmt_push_node_fast(L, v);
-    tokenlib_aux_unsave_tex_scanner(texstate);
+    tex_unsave_tex_scanner(texstate);
     return 1;
 }
 
 static int tokenlib_scanglue(lua_State *L)
 {
-    saved_tex_scanner texstate = tokenlib_aux_save_tex_scanner();
+    saved_tex_scanner texstate = tex_save_tex_scanner();
     int mu = lua_toboolean(L, 1) ? muglue_val_level : glue_val_level;
     int eq = lua_toboolean(L, 2);
     int t  = lua_toboolean(L, 3);
     halfword v = tex_scan_glue(mu, eq, 0, NULL);
-    tokenlib_aux_unsave_tex_scanner(texstate);
+    tex_unsave_tex_scanner(texstate);
     if (t) {
         lua_createtable(L, 5, 0);
         lua_pushinteger(L, glue_amount(v));
@@ -1512,7 +1472,7 @@ void lmt_token_register_to_lua(lua_State *L, halfword h, int originals)
 
 static int tokenlib_scantoks(lua_State *L)
 {
-    saved_tex_scanner texstate = tokenlib_aux_save_tex_scanner();
+    saved_tex_scanner texstate = tex_save_tex_scanner();
     int macro = lua_toboolean(L, 1);
     int expand = lua_toboolean(L, 2);
     halfword defref = lmt_input_state.def_ref;
@@ -1522,7 +1482,7 @@ static int tokenlib_scantoks(lua_State *L)
     } else {
         result = expand ? tex_scan_toks_expand(0, NULL, 0, 0) : tex_scan_toks_normal(0, NULL);
     }
-    tokenlib_aux_unsave_tex_scanner(texstate);
+    tex_unsave_tex_scanner(texstate);
     lmt_input_state.def_ref = defref;
     t = token_link(result);
     token_link(result) = null;
@@ -1533,7 +1493,7 @@ static int tokenlib_scantoks(lua_State *L)
 
 static int tokenlib_scantokenlist(lua_State *L)
 {
-    saved_tex_scanner texstate = tokenlib_aux_save_tex_scanner();
+    saved_tex_scanner texstate = tex_save_tex_scanner();
     int macro = lua_toboolean(L, 1);
     int expand = lua_toboolean(L, 2);
     halfword result;
@@ -1544,14 +1504,14 @@ static int tokenlib_scantokenlist(lua_State *L)
         result = expand ? tex_scan_toks_expand(0, NULL, 0, 0) : tex_scan_toks_normal(0, NULL);
     }
     tokenlib_aux_push_token(L, result);
-    tokenlib_aux_unsave_tex_scanner(texstate);
+    tex_unsave_tex_scanner(texstate);
     lmt_input_state.def_ref = defref;
     return 1;
 }
 
 static int tokenlib_scandetokened(lua_State *L)
 {
-    saved_tex_scanner texstate = tokenlib_aux_save_tex_scanner();
+    saved_tex_scanner texstate = tex_save_tex_scanner();
     int expand = lua_toboolean(L, 1);
     halfword defref = lmt_input_state.def_ref;
     halfword result = null;
@@ -1575,7 +1535,7 @@ static int tokenlib_scandetokened(lua_State *L)
             tex_back_input(cur_tok);
             break;
     }
-    tokenlib_aux_unsave_tex_scanner(texstate);
+    tex_unsave_tex_scanner(texstate);
     lmt_input_state.def_ref = defref;
     if (result) {
         if (token_link(result)) {
@@ -1603,13 +1563,13 @@ static int tokenlib_scandetokened(lua_State *L)
 static int tokenlib_scantokenstring(lua_State *L) /* noexpand noexpandconstant noexpandparameters */
 {
     /*tex is saving really needed here? */
-    saved_tex_scanner texstate = tokenlib_aux_save_tex_scanner();
+    saved_tex_scanner texstate = tex_save_tex_scanner();
     halfword defref = lmt_input_state.def_ref;
     halfword result = lua_toboolean(L, 1) ? tex_scan_toks_normal(0, NULL) : tex_scan_toks_expand(0, NULL, ! lua_toboolean(L, 2), ! lua_toboolean(L, 3));
  // halfword result = tex_scan_toks_expand(0, NULL, 1, 1);
     lmt_token_list_to_luastring(L, result, 0, 0, 1);
     lmt_input_state.def_ref = defref;
-    tokenlib_aux_unsave_tex_scanner(texstate);
+    tex_unsave_tex_scanner(texstate);
     return 1;
 }
 
@@ -1618,7 +1578,7 @@ static int tokenlib_scantokenstring(lua_State *L) /* noexpand noexpandconstant n
 static int tokenlib_scanstring(lua_State *L)
 {
     /*tex can be simplified, no need for intermediate list */
-    saved_tex_scanner texstate = tokenlib_aux_save_tex_scanner();
+    saved_tex_scanner texstate = tex_save_tex_scanner();
     tokenlib_aux_goto_first_candidate_x(); /* actually this expands a following macro*/
     switch (cur_cmd) {
         case left_brace_cmd:
@@ -1652,7 +1612,7 @@ static int tokenlib_scanstring(lua_State *L)
                 luaL_Buffer b;
                 luaL_buffinit(L, &b);
                 while (1) {
-                    tokenlib_aux_add_utf_char_to_buffer(&b, cur_chr);
+                    lmt_add_utf8_char(&b, (unsigned) cur_chr);
                     tex_get_x_token();
                     if (cur_cmd != letter_cmd && cur_cmd != other_char_cmd) {
                         break;
@@ -1669,7 +1629,7 @@ static int tokenlib_scanstring(lua_State *L)
                 break;
             }
     }
-    tokenlib_aux_unsave_tex_scanner(texstate);
+    tex_unsave_tex_scanner(texstate);
     return 1;
 }
 
@@ -1678,7 +1638,7 @@ static int tokenlib_scanstring(lua_State *L)
 static int tokenlib_scanargument(lua_State *L)
 {
     /*tex can be simplified, no need for intermediate list */
-    saved_tex_scanner texstate = tokenlib_aux_save_tex_scanner();
+    saved_tex_scanner texstate = tex_save_tex_scanner();
     tokenlib_aux_goto_first_candidate();
     switch (cur_cmd) {
         case left_brace_cmd:
@@ -1719,7 +1679,7 @@ static int tokenlib_scanargument(lua_State *L)
                     luaL_Buffer b;
                     luaL_buffinit(L, &b);
                     while (h) {
-                        tokenlib_aux_add_utf_char_to_buffer(&b, token_chr(token_info(h)));
+                        lmt_add_utf8_char(&b, (unsigned) token_chr(token_info(h)));
                         h = token_link(h);
                     }
                     luaL_pushresult(&b);
@@ -1734,7 +1694,7 @@ static int tokenlib_scanargument(lua_State *L)
                 /*tex Contrary to |scanstring| we only grab one \UTF\ character. */
                 luaL_Buffer b;
                 luaL_buffinit(L, &b);
-                tokenlib_aux_add_utf_char_to_buffer(&b, cur_chr);
+                lmt_add_utf8_char(&b, (unsigned) cur_chr);
                 luaL_pushresult(&b);
                 break;
             }
@@ -1745,7 +1705,7 @@ static int tokenlib_scanargument(lua_State *L)
                 break;
             }
     }
-    tokenlib_aux_unsave_tex_scanner(texstate);
+    tex_unsave_tex_scanner(texstate);
     return 1;
 }
 
@@ -1762,7 +1722,7 @@ static void show_right_brace_error(void)
 
 static int tokenlib_scanintegerargument(lua_State *L)
 {
-    saved_tex_scanner texstate = tokenlib_aux_save_tex_scanner();
+    saved_tex_scanner texstate = tex_save_tex_scanner();
     int wrapped = 0;
     int eq = lua_toboolean(L, 1);
     tokenlib_aux_goto_first_candidate();
@@ -1778,13 +1738,13 @@ static int tokenlib_scanintegerargument(lua_State *L)
             show_right_brace_error();
         }
     }
-    tokenlib_aux_unsave_tex_scanner(texstate);
+    tex_unsave_tex_scanner(texstate);
     return 1;
 }
 
 static int tokenlib_scandimensionargument(lua_State *L)
 {
-    saved_tex_scanner texstate = tokenlib_aux_save_tex_scanner();
+    saved_tex_scanner texstate = tex_save_tex_scanner();
     int wrapped = 0;
     halfword order = normal_glue_order;
     int inf = lua_toboolean(L, 1);
@@ -1804,7 +1764,7 @@ static int tokenlib_scandimensionargument(lua_State *L)
             show_right_brace_error();
         }
     }
-    tokenlib_aux_unsave_tex_scanner(texstate);
+    tex_unsave_tex_scanner(texstate);
     if (inf) {
         lua_pushinteger(L, order);
         return 2;
@@ -1820,7 +1780,7 @@ static int tokenlib_scandimensionargument(lua_State *L)
 
 static int tokenlib_scandelimited(lua_State *L)
 {
-    saved_tex_scanner texstate = tokenlib_aux_save_tex_scanner();
+    saved_tex_scanner texstate = tex_save_tex_scanner();
     halfword left = lua_type(L, 1) == LUA_TNUMBER ? lmt_tohalfword(L, 1) : 0;
     halfword right = lua_type(L, 2) == LUA_TNUMBER ? lmt_tohalfword(L, 2) : 0;
     int expand = (lua_type(L, 3) == LUA_TBOOLEAN) ? expand = lua_toboolean(L, 3) : 1;
@@ -1969,7 +1929,7 @@ static int tokenlib_scandelimited(lua_State *L)
         tex_back_input(cur_tok);
         lua_pushnil(L);
     }
-    tokenlib_aux_unsave_tex_scanner(texstate);
+    tex_unsave_tex_scanner(texstate);
     return 1;
 }
 
@@ -1977,7 +1937,7 @@ static int tokenlib_gobble_until(lua_State *L) /* not ok because we can have dif
 {
     lua_token *left = tokenlib_aux_check_istoken(L, 1);
     lua_token *right = tokenlib_aux_check_istoken(L, 2);
-    saved_tex_scanner texstate = tokenlib_aux_save_tex_scanner();
+    saved_tex_scanner texstate = tex_save_tex_scanner();
     int level = 1;
     int l = token_info(left->token);
     int r = token_info(right->token);
@@ -2014,7 +1974,7 @@ static int tokenlib_gobble_until(lua_State *L) /* not ok because we can have dif
             }
         }
     }
-    tokenlib_aux_unsave_tex_scanner(texstate);
+    tex_unsave_tex_scanner(texstate);
     return 0;
 }
 
@@ -2035,7 +1995,7 @@ static int tokenlib_grab_until(lua_State *L)
         rstr = cs_text(r - cs_token_flag);
     }
     if (lstr && rstr) {
-        saved_tex_scanner texstate = tokenlib_aux_save_tex_scanner();
+        saved_tex_scanner texstate = tex_save_tex_scanner();
         halfword defref  = lmt_input_state.def_ref;
         halfword result  = get_reference_token();
         halfword p       = result;
@@ -2057,7 +2017,7 @@ static int tokenlib_grab_until(lua_State *L)
             }
             p = tex_store_new_token(p, cur_tok);
         }
-        tokenlib_aux_unsave_tex_scanner(texstate);
+        tex_unsave_tex_scanner(texstate);
         lmt_input_state.def_ref = defref;
         lmt_token_list_to_luastring(L, result, nospace, strip, 1);
     } else {
@@ -2105,7 +2065,7 @@ static int tokenlib_grab_string_until(lua_State *L)
         rstr = cs_text(r - cs_token_flag);
     }
     if (lstr && rstr) {
-        saved_tex_scanner texstate = tokenlib_aux_save_tex_scanner();
+        saved_tex_scanner texstate = tex_save_tex_scanner();
         halfword    defref = lmt_input_state.def_ref;
         int         level  = 1;
         luaL_Buffer b;
@@ -2130,7 +2090,7 @@ static int tokenlib_grab_string_until(lua_State *L)
                 case letter_cmd:
                 case other_char_cmd:
                 case active_char_cmd:
-                    tokenlib_aux_add_utf_char_to_buffer(&b, cur_chr);
+                    lmt_add_utf8_char(&b, (unsigned) cur_chr);
                     break;
                 default:
                     if (cur_tok >= cs_token_flag) {
@@ -2155,7 +2115,7 @@ static int tokenlib_grab_string_until(lua_State *L)
             }
         }
       DONE:
-        tokenlib_aux_unsave_tex_scanner(texstate);
+        tex_unsave_tex_scanner(texstate);
         lmt_input_state.def_ref = defref;
         luaL_pushresult(&b);
     } else {
@@ -2166,13 +2126,13 @@ static int tokenlib_grab_string_until(lua_State *L)
 
 static int tokenlib_scanword(lua_State *L)
 {
-    saved_tex_scanner texstate = tokenlib_aux_save_tex_scanner();
+    saved_tex_scanner texstate = tex_save_tex_scanner();
     tokenlib_aux_goto_first_candidate_x();
     if (cur_cmd == letter_cmd || cur_cmd == other_char_cmd) {
         luaL_Buffer b;
         luaL_buffinit(L, &b);
         while (1) {
-            tokenlib_aux_add_utf_char_to_buffer(&b, cur_chr);
+            lmt_add_utf8_char(&b, (unsigned) cur_chr);
             tex_get_x_token();
             if (cur_cmd != letter_cmd && cur_cmd != other_char_cmd) {
                 break;
@@ -2186,19 +2146,19 @@ static int tokenlib_scanword(lua_State *L)
         tex_back_input(cur_tok);
         lua_pushnil(L);
     }
-    tokenlib_aux_unsave_tex_scanner(texstate);
+    tex_unsave_tex_scanner(texstate);
     return 1;
 }
 
 static int tokenlib_scanletters(lua_State *L)
 {
-    saved_tex_scanner texstate = tokenlib_aux_save_tex_scanner();
+    saved_tex_scanner texstate = tex_save_tex_scanner();
     tokenlib_aux_goto_first_candidate_x();
     if (cur_cmd == letter_cmd) {
         luaL_Buffer b;
         luaL_buffinit(L, &b);
         while (1) {
-            tokenlib_aux_add_utf_char_to_buffer(&b, cur_chr);
+            lmt_add_utf8_char(&b, (unsigned) cur_chr);
             tex_get_x_token();
             if (cur_cmd != letter_cmd) {
                 break ;
@@ -2212,13 +2172,13 @@ static int tokenlib_scanletters(lua_State *L)
         tex_back_input(cur_tok);
         lua_pushnil(L);
     }
-    tokenlib_aux_unsave_tex_scanner(texstate);
+    tex_unsave_tex_scanner(texstate);
     return 1;
 }
 
 static int tokenlib_scanchar(lua_State *L)
 {
-    saved_tex_scanner texstate = tokenlib_aux_save_tex_scanner();
+    saved_tex_scanner texstate = tex_save_tex_scanner();
     tokenlib_aux_goto_first_candidate(); /* no expansion */ /* optional expansion ? */ /* gobbles spaces */
     if (cur_cmd == letter_cmd || cur_cmd == other_char_cmd) {
         int c = lmt_tointeger(L, 1);
@@ -2232,13 +2192,13 @@ static int tokenlib_scanchar(lua_State *L)
         lua_pushboolean(L, 0);
         tex_back_input(cur_tok);
     }
-    tokenlib_aux_unsave_tex_scanner(texstate);
+    tex_unsave_tex_scanner(texstate);
     return 1;
 }
 
 static int tokenlib_scannextchar(lua_State *L)
 {
-    saved_tex_scanner texstate = tokenlib_aux_save_tex_scanner();
+    saved_tex_scanner texstate = tex_save_tex_scanner();
     tex_get_token();
     switch (cur_cmd) {
         case escape_cmd:
@@ -2259,24 +2219,30 @@ static int tokenlib_scannextchar(lua_State *L)
         case other_char_cmd:
         case active_char_cmd: /* needs testing */
             {
-                /* see elsewhere, we can make a shared helper */
                 char buffer[6];
                 char *uindex = aux_uni2string((char *) buffer, (unsigned int) cur_chr);
                 *uindex = '\0';
                 lua_pushstring(L, buffer);
                 break;
             }
+         // {
+         //     luaL_Buffer b;
+         //     luaL_buffinit(L, &b);
+         //     lmt_add_utf8_char(&b, (unsigned) cur_chr);
+         //     luaL_pushresult(&b);
+         //     break;
+         // }
         default:
             lua_pushstring(L, "");
             break;
     }
-    tokenlib_aux_unsave_tex_scanner(texstate);
+    tex_unsave_tex_scanner(texstate);
     return 1;
 }
 
 static int tokenlib_isnextchar(lua_State *L)
 {
-    saved_tex_scanner texstate = tokenlib_aux_save_tex_scanner();
+    saved_tex_scanner texstate = tex_save_tex_scanner();
     tokenlib_aux_goto_first_candidate(); /* no expansion */ /* optional expansion ? */ /* gobbles spaces */
     if (cur_cmd == letter_cmd || cur_cmd == other_char_cmd ) {
         int c = lmt_tointeger(L, 1);
@@ -2285,13 +2251,13 @@ static int tokenlib_isnextchar(lua_State *L)
         lua_pushboolean(L, 0);
     }
     tex_back_input(cur_tok);
-    tokenlib_aux_unsave_tex_scanner(texstate);
+    tex_unsave_tex_scanner(texstate);
     return 1;
 }
 
 static int tokenlib_peeknext(lua_State *L)
 {
-    saved_tex_scanner texstate = tokenlib_aux_save_tex_scanner();
+    saved_tex_scanner texstate = tex_save_tex_scanner();
     if (lua_toboolean(L, 1)) {
         tokenlib_aux_goto_first_candidate();
     } else {
@@ -2300,13 +2266,13 @@ static int tokenlib_peeknext(lua_State *L)
  // make_new_token(L, cur_cmd, cur_chr, cur_cs);
     tokenlib_aux_make_new_token_tok(L, cur_tok);
     tex_back_input(cur_tok);
-    tokenlib_aux_unsave_tex_scanner(texstate);
+    tex_unsave_tex_scanner(texstate);
     return 1;
 }
 
 static int tokenlib_peeknextexpanded(lua_State *L)
 {
-    saved_tex_scanner texstate = tokenlib_aux_save_tex_scanner();
+    saved_tex_scanner texstate = tex_save_tex_scanner();
     if (lua_toboolean(L, 1)) {
         tokenlib_aux_goto_first_candidate_x();
     } else {
@@ -2315,13 +2281,13 @@ static int tokenlib_peeknextexpanded(lua_State *L)
  // make_new_token(L, cur_cmd, cur_chr, cur_cs);
     tokenlib_aux_make_new_token_tok(L, cur_tok);
     tex_back_input(cur_tok);
-    tokenlib_aux_unsave_tex_scanner(texstate);
+    tex_unsave_tex_scanner(texstate);
     return 1;
 }
 
 static int tokenlib_peeknextchar(lua_State *L)
 {
-    saved_tex_scanner texstate = tokenlib_aux_save_tex_scanner();
+    saved_tex_scanner texstate = tex_save_tex_scanner();
     tokenlib_aux_goto_first_candidate(); /* no expansion */ /* optional expansion ? */ /* gobbles spaces */
     if (cur_cmd == letter_cmd || cur_cmd == other_char_cmd ) {
         lua_pushinteger(L, cur_chr);
@@ -2329,7 +2295,7 @@ static int tokenlib_peeknextchar(lua_State *L)
         lua_pushnil(L);
     }
     tex_back_input(cur_tok);
-    tokenlib_aux_unsave_tex_scanner(texstate);
+    tex_unsave_tex_scanner(texstate);
     return 1;
 }
 
@@ -2345,13 +2311,13 @@ static int tokenlib_scankey(lua_State *L)
 {
     int c1 = lmt_optinteger(L, 1, '\0');
     int c2 = lmt_optinteger(L, 2, '\0');
-    saved_tex_scanner texstate = tokenlib_aux_save_tex_scanner();
+    saved_tex_scanner texstate = tex_save_tex_scanner();
     tokenlib_aux_goto_first_candidate_x();
     if ((cur_cmd == letter_cmd || cur_cmd == other_char_cmd) && (cur_chr != c1) && (cur_chr != c2)) {
         luaL_Buffer b;
         luaL_buffinit(L, &b);
         while (1) {
-            tokenlib_aux_add_utf_char_to_buffer(&b, cur_chr);
+            lmt_add_utf8_char(&b, (unsigned) cur_chr);
             tex_get_x_token();
             if ((cur_cmd != letter_cmd && cur_cmd != other_char_cmd) || (cur_chr == c1) || (cur_chr == c2)) {
                 break ;
@@ -2368,7 +2334,7 @@ static int tokenlib_scankey(lua_State *L)
         tex_back_input(cur_tok);
         lua_pushnil(L);
     }
-    tokenlib_aux_unsave_tex_scanner(texstate);
+    tex_unsave_tex_scanner(texstate);
     return 1;
 }
 
@@ -2380,7 +2346,7 @@ static int tokenlib_scanvalue(lua_State *L)
     /*tex can be simplified, no need for intermediate list */
     int c1 = lmt_optinteger(L, 1, '\0');
     int c2 = lmt_optinteger(L, 2, '\0');
-    saved_tex_scanner texstate = tokenlib_aux_save_tex_scanner();
+    saved_tex_scanner texstate = tex_save_tex_scanner();
     tokenlib_aux_goto_first_candidate_x(); /* no _x */
     switch (cur_cmd) {
         case left_brace_cmd:
@@ -2470,12 +2436,12 @@ static int tokenlib_scanvalue(lua_State *L)
                             if (cur_chr == c1 || cur_chr == c2) {
                                 goto DONE;
                             } else {
-                                tokenlib_aux_add_utf_char_to_buffer(&b, cur_chr);
+                                lmt_add_utf8_char(&b, (unsigned) cur_chr);
                             }
                             break;
                         default:
                             /* what to do */
-                            tokenlib_aux_add_utf_char_to_buffer(&b, cur_chr);
+                            lmt_add_utf8_char(&b, (unsigned) cur_chr);
                             break;
                     }
                     tex_get_x_token();
@@ -2492,7 +2458,7 @@ static int tokenlib_scanvalue(lua_State *L)
             }
             break;
     }
-    tokenlib_aux_unsave_tex_scanner(texstate);
+    tex_unsave_tex_scanner(texstate);
     return 1;
 }
 
@@ -2500,7 +2466,7 @@ static int tokenlib_scanvalue(lua_State *L)
 
 static int tokenlib_future_expand(lua_State *L)
 {
-    saved_tex_scanner texstate = tokenlib_aux_save_tex_scanner();
+    saved_tex_scanner texstate = tex_save_tex_scanner();
     halfword spa = null;
     halfword yes = tex_get_token(); /* no expansion */
     halfword nop = tex_get_token(); /* no expansion */
@@ -2515,7 +2481,7 @@ static int tokenlib_future_expand(lua_State *L)
                 if (lua_tointeger(L, 1) == cur_chr) {
                     tex_back_input(t);
                     tex_back_input(yes); // maybe tex_reinsert_token 
-                    tokenlib_aux_unsave_tex_scanner(texstate);
+                    tex_unsave_tex_scanner(texstate);
                     return 0;
                 }
                 FALLTHROUGH
@@ -2525,7 +2491,7 @@ static int tokenlib_future_expand(lua_State *L)
                     tex_back_input(spa);
                 }
                 tex_back_input(nop);
-                tokenlib_aux_unsave_tex_scanner(texstate);
+                tex_unsave_tex_scanner(texstate);
                 return 0;
         }
     }
@@ -2534,7 +2500,7 @@ static int tokenlib_future_expand(lua_State *L)
 
 static int tokenlib_scancode(lua_State *L)
 {
-    saved_tex_scanner texstate = tokenlib_aux_save_tex_scanner();
+    saved_tex_scanner texstate = tex_save_tex_scanner();
     tex_get_x_token();
     if (cur_cmd <= max_char_code_cmd) {
         int cc = lmt_optinteger(L, 1, DEFAULT_SCAN_CODE_SET);
@@ -2548,13 +2514,13 @@ static int tokenlib_scancode(lua_State *L)
         lua_pushnil(L);
         tex_back_input(cur_tok);
     }
-    tokenlib_aux_unsave_tex_scanner(texstate);
+    tex_unsave_tex_scanner(texstate);
     return 1;
 }
 
 static int tokenlib_scantokencode(lua_State *L)
 {
-    saved_tex_scanner texstate = tokenlib_aux_save_tex_scanner();
+    saved_tex_scanner texstate = tex_save_tex_scanner();
     halfword t = tex_get_token();
     /* maybe treat spaces as such */
     if (cur_cmd <= max_char_code_cmd) {
@@ -2568,7 +2534,7 @@ static int tokenlib_scantokencode(lua_State *L)
         lua_pushnil(L);
         tex_back_input(t);
     }
-    tokenlib_aux_unsave_tex_scanner(texstate);
+    tex_unsave_tex_scanner(texstate);
     return 1;
 }
 
@@ -3413,11 +3379,11 @@ static int tokenlib_type(lua_State *L)
 
 static int tokenlib_scan_token(lua_State *L) /*tex Similer to |get_next_expanded|, expands and no skips. */
 {
-    saved_tex_scanner texstate = tokenlib_aux_save_tex_scanner();
+    saved_tex_scanner texstate = tex_save_tex_scanner();
     tex_get_x_token();
  // make_new_token(L, cur_cmd, cur_chr, cur_cs);
     tokenlib_aux_make_new_token_tok(L, cur_tok);
-    tokenlib_aux_unsave_tex_scanner(texstate);
+    tex_unsave_tex_scanner(texstate);
     return 1;
 }
 
@@ -3445,9 +3411,9 @@ static int tokenlib_scan_box(lua_State *L)
     /*tex
         This is a tricky call as we are in \LUA\ and therefore mess with the main loop.
     */
-    texstate = tokenlib_aux_save_tex_scanner();
+    texstate = tex_save_tex_scanner();
     lmt_push_node_fast(L, tex_local_scan_box());
-    tokenlib_aux_unsave_tex_scanner(texstate);
+    tex_unsave_tex_scanner(texstate);
     return 1;
 }
 
@@ -3606,6 +3572,36 @@ static int tokenlib_getmacro(lua_State *L)
     return 0;
 }
 
+static int tokenlib_getconstantmacro(lua_State *L)
+{
+    if (lua_type(L, 1) == LUA_TSTRING) {
+        size_t lname = 0;
+        const char *name = lua_tolstring(L, 1, &lname);
+        halfword cs = tex_string_locate_only(name, lname);
+        if (cs == undefined_control_sequence) {
+            return 0;
+        } else {
+            halfword cmd = eq_type(cs);
+            if (cmd == constant_call_cmd) {
+                halfword chr = eq_value(cs);
+                halfword h = token_link(chr);
+                if (h) {
+                    luaL_Buffer b;
+                    luaL_buffinit(L, &b);
+                    while (h) {
+                        lmt_add_utf8_char(&b, (unsigned) token_chr(token_info(h)));
+                        h = token_link(h);
+                    }
+                    luaL_pushresult(&b);
+                } else {
+                    lua_pushliteral(L, "");
+                }
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
 /* maybe just memoryword */
 
 // todo: node lists:
@@ -4174,6 +4170,142 @@ static int tokenlib_getfunctionvalues(lua_State *L)
 
 # endif
 
+/*tex 
+    The matcher code has been moved to the scanner module so that I can experiment with it at the 
+    \TEX\ end. 
+*/
+
+/*tex
+    We now arrive at the \TEX\ and \LUA\ part of this experiment. We're in a rather predicable
+    siuation so we can gain a little here: 
+*/
+
+static const void *G_MATCHER_METATABLE_PTR = NULL;
+
+static inline keyword_matcher *tokenlib_aux_maybe_ismatcher(lua_State *L, int ud)
+{
+    keyword_matcher *t = lua_touserdata(L, ud);
+    if (t && lua_getmetatable(L, ud)) {
+     // lua_get_metatablelua(token_matcher);
+     // if (! lua_rawequal(L, -1, -2)) {
+     //     t = NULL;
+     // }
+     // lua_pop(L, 2);
+        if (lua_topointer(L, -1) != G_MATCHER_METATABLE_PTR) {
+           t = NULL;
+        }
+        lua_pop(L, 1);
+    }
+    return t;
+}
+
+static int tokenlib_newmatcher(lua_State *L)
+{
+    luaL_checktype(L, 1, LUA_TTABLE);
+    unsigned         options = lmt_optunsigned(L, 2, 0);
+    keyword_matcher *matcher = lua_newuserdata(L, sizeof(keyword_matcher));
+
+    matcher->nodes      = NULL;
+    matcher->nodes_used = 0;
+    matcher->nodes_cap  = 0;
+    matcher->count      = 0;
+    matcher->options    = options;
+    matcher->group      = 0;
+
+    tex_matcher_trie_allocate(matcher);
+
+    int n = 0;
+    lua_pushnil(L);
+    while (lua_next(L, 1) != 0) {
+        if (lua_isstring(L, -1)) {
+            size_t len;
+            const char *s = lua_tolstring(L, -1, &len);
+            n++;
+            tex_matcher_trie_insert(matcher, s, n);
+        }
+        lua_pop(L, 1);
+    }
+    matcher->count = n;
+# if trace_matchers
+    tex_matcher_trace(matcher, -1);
+# endif 
+    lua_get_metatablelua(token_matcher);
+    lua_setmetatable(L, -2);
+    return 1;
+}
+
+static int tokenlib_usematcher(lua_State *L)
+{
+    keyword_matcher *matcher = tokenlib_aux_maybe_ismatcher(L, 1);
+    // if lmt_unlikely(! (matcher && matcher->root)) {
+    if lmt_unlikely(! matcher) {
+        return luaL_error(L, "valid token matcher expected");
+    }
+    int found = tex_matcher_use(matcher, 1); 
+    if (found) { 
+        lua_pushinteger(L, found);
+    } else {
+        if (lmt_scanner_state.expected) {
+            tex_formatted_warning("matcher", "expected keyword: %s", lmt_scanner_state.expected);
+            lmt_memory_free(lmt_scanner_state.expected);
+            lmt_scanner_state.expected = NULL;
+        }
+        lua_pushnil(L);
+    }
+    return 1;
+}
+
+static int tokenlib_matcher_gc(lua_State *L)
+{
+    keyword_matcher *matcher = tokenlib_aux_maybe_ismatcher(L, 1);
+    if (matcher) {
+        tex_matcher_free(matcher);
+    }
+    return 0;
+}
+
+static int tokenlib_matcher_tostring(lua_State *L)
+{
+    keyword_matcher *n = tokenlib_aux_maybe_ismatcher(L, 1);
+    if (n) {
+        lua_pushfstring(L, "<token matcher %p: %d keys>", n, n->count);
+        return 1;
+    } else {
+        return 0;
+    }
+}
+
+/*tex
+
+So, is this actually more efficient? Of course that depends on the usage and at the \LUA\ (in 
+\CONTEXT) end we also do some magic. Some first experiments with a 100.000 iterations on a 
+setter gave the following numbers (on a 2018 laptop), first with three keys and three key & 
+values (one {1} two {2} etc). 
+
+\starttyping
+% matcher    : 0.133 0.135 0.137 0.138 0.136
+% matcher mt : 0.129 0.128 0.130 0.125 0.130
+\stoptyping
+
+The more keys we need to check and the more key/values we need to scan, the more impact this 
+variant has. 
+
+\starttyping
+%  3 keys, 3 values: 0.14  -> 0.13
+%  8 keys, 3 values: 0.16  -> 0.13
+% 10 keys, 3 values: 0.18  -> 0.13
+%
+% 10 keys, 8 values: 0.405 -> 0.265
+\stoptyping
+
+Of course the use cases for 100.000 ten k/v are few but it actually opens up some future 
+possibilites where we don't have to worrys about a performance hit. And, after all, it was also
+just an experiment to start with. 
+
+*/
+
+/* */
+
 static const struct luaL_Reg tokenlib_function_list[] = {
     { "type",                  tokenlib_type                  },
     { "create",                tokenlib_create                },
@@ -4264,6 +4396,7 @@ static const struct luaL_Reg tokenlib_function_list[] = {
     { "getparameters",         tokenlib_getparameters         },
     { "getconstant",           tokenlib_getconstant           },
     { "getmacro",              tokenlib_getmacro              },
+    { "getconstantmacro",      tokenlib_getconstantmacro      },
     { "getmeaning",            tokenlib_getmeaning            },
     { "getcmdchrcs",           tokenlib_getcmdchrcs           },
     { "getcstoken",            tokenlib_getcstoken            },
@@ -4305,6 +4438,9 @@ static const struct luaL_Reg tokenlib_function_list[] = {
 # if token_sequenced_test
     { "setsequenced",          tokenlib_setsequenced          }, /* undocumented, just an experiment */
 # endif
+    /* */ /*tex This has to be tested for a while, rather \CONTEXT\ driven: */
+    { "newmatcher",            tokenlib_newmatcher            },
+    { "usematcher",            tokenlib_usematcher            },
     /* */
     { NULL,                    NULL                           },
 };
@@ -4322,12 +4458,21 @@ static const struct luaL_Reg tokenlib_package_metatable[] = {
     { NULL,         NULL                      },
 };
 
+static const struct luaL_Reg tokenlib_matcher_metatable[] = {
+    { "__tostring", tokenlib_matcher_tostring },
+    { "__gc",       tokenlib_matcher_gc       },
+    { NULL,         NULL                      },
+};
+
 int luaopen_token(lua_State *L)
 {
     luaL_newmetatable(L, TOKEN_METATABLE_INSTANCE);
     luaL_setfuncs(L, tokenlib_instance_metatable, 0);
     luaL_newmetatable(L, TOKEN_METATABLE_PACKAGE);
     luaL_setfuncs(L, tokenlib_package_metatable, 0);
+    luaL_newmetatable(L, TOKEN_METATABLE_MATCHER);
+    G_MATCHER_METATABLE_PTR = lua_topointer(L, -1);
+    luaL_setfuncs(L, tokenlib_matcher_metatable, 0);
     lua_newtable(L);
     luaL_setfuncs(L, tokenlib_function_list, 0);
     return 1;

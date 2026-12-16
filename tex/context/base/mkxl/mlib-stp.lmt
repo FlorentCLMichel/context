@@ -887,7 +887,6 @@ do
         local ny     = density.ny
         local xscale = density.xscale
         local yscale = density.yscale
-print("!!!!!!!!!!!!!!!!!!!!!!!!!")
         for i=1,#diagram.cells do
             local cell = diagram.cells[i]
             local xmin, ymin, xmax, ymax = polygonbounds(cell)

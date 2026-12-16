@@ -1,0 +1,1990 @@
+%D \module
+%D   [       file=meta-imp-decorations,
+%D        version=2026.11.02,
+%D          title=\METAPOST\ Graphics,
+%D       subtitle=Decorations and Versals,
+%D         author=Claude, with some instructions by Mikael Sundqvist and simplifications by Hans Hagen,
+%D        comment=Based on MetaPost code by Sergey Slyusarev,
+%D           date=\currentdate,
+%D      copyright={\CONTEXT\ Development Team}]
+%C
+%C This module is part of the \CONTEXT\ macro||package and is
+%C therefore copyrighted by \PRAGMA. See mreadme.pdf for
+%C details.
+
+%D This module grows decorations. Curls and leaves sprout from seed lines (a frame,
+%D the contours of a letter, any path) and from each other, and every new element
+%D is made as large as the free space permits. So the big curls come first and the
+%D small ones fill the gaps.
+%D
+%D The engine knows three kinds of objects. {\em Elements} are placed paths: seed
+%D pieces, curls, leaves. Each one has a hull, its offsets at distance \type {gap},
+%D that other elements may not cross. Hulls are registered in a grid so that a
+%D test only looks at nearby elements. {\em Budlines} are stretches of an element
+%D where new elements sprout, on one side. Buds sit at distance \type {step} and
+%D remember the largest size that still fitted. {\em Kinds} are shapes in a
+%D template frame: the bud is at the origin, the parent runs along the $x$ axis
+%D and the free side is up. A kind can have budlines of its own.
+%D
+%D Growth happens in stages of a number of rounds. In each round every budline
+%D gets a chance to place the largest element of a randomly chosen kind that fits.
+%D Symmetry is a list of transforms: placed elements are registered together with
+%D their images, but only the original keeps growing.
+%D
+%D The library is loaded with \type {\useMPlibrary[decorations]}. At the \METAPOST\
+%D end there are \type {lmt_decoration}, \type {lmt_versal} and \type
+%D {lmt_decorationkind}, at the \TEX\ end \type {\decoration}, \type
+%D {\decorationoverlay}, \type {\versal} and \type {\placeversal}. Graphics made at
+%D the \TEX\ end are typeset once in a separate run (by \type {\typesetbuffer}) and
+%D included afterwards.
+%D
+%D The idea comes from Sergey Slyusarev (\type {https://github.com/jemmybutton}),
+%D whose \METAPOST\ ornament engine grows the initials of his reproduction of
+%D Oliver Byrne's 1847 edition of Euclid's Elements, first made with \CONTEXT\
+%D (\type {byrne-euclid}) and later also for \LATEX\ (\type {byrne}). This module
+%D is an independent implementation, but it would not exist without his work.
+
+\startluacode
+
+    -- The TeX end passes its settings here, dimensions in scaled points and colors
+    -- as values. They fill a template for a call of lmt_decoration or lmt_versal
+    -- that is drawn inline or put in a small document that is typeset in a separate
+    -- run by \typesetbuffer, once as long as nothing changes. That document, also a
+    -- template, carries the body font, environments, kinds defined by the user and
+    -- the version of this module. As MetaPost strings have no escapes, they are not
+    -- quoted with %q, which would turn \bf into \\bf.
+
+    local concat, gmatch, match = table.concat, string.gmatch, string.match
+
+    local formatters        = string.formatters
+    local replacer          = utilities.templates.replacer
+    local settings_to_array = utilities.parsers.settings_to_array
+
+    local decorations      = moduledata.decorations or { }
+    moduledata.decorations = decorations
+
+    local version = "2026.11.02" -- change when the graphics change
+
+    local graphic = replacer [[
+        draw %macro% [
+            width           = %:p:width%,
+            height          = %:p:height%,
+            basesize        = %:p:basesize%,
+            shape           = "%shape%",
+            radius          = %:p:radius%,
+            offset          = %:p:offset%,
+            frame           = %frame%,
+            text            = "%text%",
+            style           = "%style%",
+            strut           = "%strut%",
+            textscale       = %:N:textscale%,
+            outline         = %outline%,
+            holes           = %holes%,
+            panel           = %:p:panel%,
+            symmetry        = "%symmetry%",
+            rotations       = %:N:rotations%,
+            seed            = %:N:seed%,
+            unit            = %:p:unit%,
+            gap             = %:p:gap%,
+            randomness      = %:N:randomness%,
+            color           = %color%,
+            backgroundcolor = %backgroundcolor%,
+            leafcolor       = %leafcolor%,
+            framecolor      = %framecolor%,
+            textcolor       = %textcolor%,
+            panelcolor      = %panelcolor%,
+            rulethickness   = %:p:rulethickness%
+            %?paths:, paths = { %paths% }?%
+            %?stages:, stages = { %stages% }?%
+        ] ;
+    ]]
+
+    local document = replacer [[
+        %% meta-imp-decorations %version%
+        \setupbodyfont[%font%]
+        %environments%
+        \useMPlibrary[decorations]
+        \startMPcalculation %definitions% \stopMPcalculation
+        \starttext
+        \startMPpage %code% \stopMPpage
+        \stoptext
+    ]]
+
+    -- Stages like curl+twirl:3,leaf*2+drop:3 are kinds with optional weights and a
+    -- number of rounds. The separator puts the names of the kinds between quotes.
+
+    local f_stage = formatters['[ kinds = { "%{", "}t" }, weights = { %, t }, rounds = %s ]']
+
+    local function stages(s)
+        local result = { }
+        for stage in gmatch(s,"[^,]+") do
+            local kinds, rounds = match(stage,"^%s*(.-)%s*:%s*(%d+)%s*$")
+            local names, weights = { }, { }
+            for item in gmatch(kinds,"[^+%s]+") do
+                local name, weight = match(item,"^(.-)%*([%d%.]+)$")
+                names  [#names  +1] = name or item
+                weights[#weights+1] = weight or 1
+            end
+            result[#result+1] = f_stage(names,weights,rounds)
+        end
+        return concat(result,", ")
+    end
+
+    function decorations.graphic(t)
+        t.frame   = tostring(toboolean(t.frame,true)) -- yes or on, a string as templates can't take false
+        t.outline = tostring(toboolean(t.outline,true))
+        t.holes   = tostring(toboolean(t.holes,true))
+        t.stages  = stages(t.stages)
+        local code        = graphic(t)
+        local definitions = buffers.getcontent(t.definitions)
+        if t.cache == "yes" then
+            local environments = settings_to_array(t.environment)
+            for i=1,#environments do
+                environments[i] = "\\environment " .. environments[i]
+            end
+            buffers.assign("decorationgraphic",document {
+                version      = version,
+                font         = t.font,
+                environments = concat(environments,"\n"),
+                definitions  = definitions,
+                code         = code,
+            })
+            context.typesetbuffer { "decorationsetup,decorationgraphic" }
+        else
+            if definitions ~= decorations.defined then
+                decorations.defined = definitions
+                context.runMPbuffer { t.definitions }
+            end
+            context("\\startMPcode %s \\stopMPcode",code)
+        end
+    end
+
+    -- The keys are scanned as keywords, so a key comes before a shorter one that
+    -- starts it, like panelcolor before panel.
+
+    interfaces.implement {
+        name      = "decorationgraphic",
+        actions   = decorations.graphic,
+        arguments = { {
+            { "backgroundcolor" },
+            { "basesize", "dimension" },
+            { "cache" },
+            { "color" },
+            { "definitions" },
+            { "environment" },
+            { "font" },
+            { "framecolor" },
+            { "frame" },
+            { "gap", "dimension" },
+            { "height", "dimension" },
+            { "holes" },
+            { "leafcolor" },
+            { "macro" },
+            { "offset", "dimension" },
+            { "outline" },
+            { "panelcolor" },
+            { "panel", "dimension" },
+            { "paths" },
+            { "radius", "dimension" },
+            { "randomness" },
+            { "rotations" },
+            { "rulethickness", "dimension" },
+            { "seed" },
+            { "shape" },
+            { "stages" },
+            { "strut" },
+            { "style" },
+            { "symmetry" },
+            { "textscale" },
+            { "textcolor" },
+            { "text" },
+            { "unit", "dimension" },
+            { "width", "dimension" },
+        } },
+    }
+
+\stopluacode
+
+\startMPextensions
+
+    % Settings, per decoration. They scale with the unit, and so do the kinds, as
+    % their sizes are given in units. The randomness is the range of angles over
+    % which the controls of a grown element are rotated. Beyond some 45 degrees the
+    % bends get so sharp that the offsets, and so the gap, are less exact.
+
+    numeric mfun_deco_unit, mfun_deco_gap, mfun_deco_step, mfun_deco_precision, mfun_deco_cell,
+            mfun_deco_piece, mfun_deco_span, mfun_deco_nudge, mfun_deco_randomness ;
+
+    mfun_deco_nudge := 1/50 ; % a step along a sprout, past where it leaves its parent
+
+    def mfun_deco_setunit(expr u) =
+        mfun_deco_unit      := u ;
+        mfun_deco_gap       := .32u ;
+        mfun_deco_step      := .60u ;
+        mfun_deco_precision := .15u ;
+        mfun_deco_cell      := 4u ;
+        mfun_deco_piece     := 4u ;
+        mfun_deco_span      := 12u ;
+    enddef ;
+
+    % Kinds. A kind is a template path that is drawn in one of four ways (1 =
+    % stroke, 2 = fill, 3 = outline, 4 = detached: a fill that is drawn smaller, so
+    % that it keeps the gap from its parent as well), with a size range and the
+    % fraction of its length within which it has to leave its parent. A stroke can
+    % end in a knob (its diameter in line widths), a fill can have an eye: a hole
+    % with a diameter in template units, when the element is at least eyesize
+    % large. Budlines run from one fraction of the path to another, on its left (1)
+    % or right (-1).
+
+    numeric mfun_deco_kinds ; mfun_deco_kinds := 0 ;
+
+    string  mfun_deco_kind_name[] ;
+    path    mfun_deco_kind_path[] ;
+    boolean mfun_deco_kind_closed[] ;
+    pair    mfun_deco_kind_eyecenter[] ;
+    numeric mfun_deco_kind_alternative[], mfun_deco_kind_min[], mfun_deco_kind_max[], mfun_deco_kind_lead[],
+            mfun_deco_kind_tail[], mfun_deco_kind_knob[], mfun_deco_kind_eye[], mfun_deco_kind_eyesize[],
+            mfun_deco_kind_branches[], mfun_deco_kind_from[][], mfun_deco_kind_to[][], mfun_deco_kind_side[][] ;
+
+    vardef mfun_deco_kindindex(expr name) =
+        save r ; r := 0 ;
+        for k=1 upto mfun_deco_kinds :
+            if mfun_deco_kind_name[k] = name : r := k ; fi
+        endfor
+        r
+    enddef ;
+
+    vardef mfun_deco_definekind(expr name, p, alternative, smin, smax, lead, knob, eye, eyecenter, eyesize) =
+        save k, l ;
+        k := mfun_deco_kindindex(name) ;
+        if k = 0 :
+            mfun_deco_kinds := mfun_deco_kinds + 1 ;
+            k := mfun_deco_kinds ;
+        fi
+        l := arclength p ;
+        mfun_deco_kind_name       [k] := name ;
+        mfun_deco_kind_path       [k] := p ;
+        mfun_deco_kind_closed     [k] := cycle p ;
+        mfun_deco_kind_alternative[k] := if alternative = "fill" : 2 elseif alternative = "outline" : 3 elseif alternative = "detached" : 4 else : 1 fi ;
+        mfun_deco_kind_min        [k] := smin ;
+        mfun_deco_kind_max        [k] := smax ;
+        mfun_deco_kind_lead       [k] := arctime (lead*l) of p ;
+        mfun_deco_kind_tail       [k] := arctime (lead*l) of reverse p ;
+        mfun_deco_kind_knob       [k] := knob ;
+        mfun_deco_kind_eye        [k] := eye ;
+        mfun_deco_kind_eyecenter  [k] := eyecenter ;
+        mfun_deco_kind_eyesize    [k] := eyesize ;
+        mfun_deco_kind_branches   [k] := 0 ;
+        k
+    enddef ;
+
+    def mfun_deco_kindbranch(expr k, from, to, side) =
+        mfun_deco_kind_branches[k] := mfun_deco_kind_branches[k] + 1 ;
+        mfun_deco_kind_from[k][mfun_deco_kind_branches[k]] := from*length mfun_deco_kind_path[k] ;
+        mfun_deco_kind_to  [k][mfun_deco_kind_branches[k]] := to*length mfun_deco_kind_path[k] ;
+        mfun_deco_kind_side[k][mfun_deco_kind_branches[k]] := side ;
+    enddef ;
+
+    % Templates. A spiral starts at the origin heading right, lifted by some
+    % degrees, and winds counterclockwise around (0,1/2) while its radius shrinks
+    % by the ratio per turn.
+
+    vardef mfun_deco_spiral(expr turns, ratio, lift) =
+        save n, a ;
+        n := ceiling (6*turns) ;
+        a := 360*turns/n ;
+        origin {dir lift} for i=1 upto n : .. ((0,1/2) + (ratio**(i*a/360)/2)*dir(i*a-90)) endfor
+    enddef ;
+
+    vardef mfun_deco_roundleaf(expr c, r) = % a comma with a round head
+        origin {dir 95} .. (c + r*dir 175) .. (c + r*dir 90) .. (c + r*dir 10) .. (c + r*dir(-65)) .. {dir 225} cycle
+    enddef ;
+
+    vardef mfun_deco_pointleaf(expr t) = % a leaf with a pointed tip
+        origin {dir 100} .. (.10,.45) .. {dir 50} t {dir(-70)} .. (.45,.40) .. {dir 230} cycle
+    enddef ;
+
+    path mfun_deco_circle ; mfun_deco_circle := fullcircle rotated -90 shifted (0,1/2) ; % standing on the origin
+
+    path mfun_deco_heart ; mfun_deco_heart := % standing on its tip
+        origin {dir 135} .. (-.35,.55) .. (-.22,.92) .. {dir -70} (0,.74) {dir 70} .. (.22,.92) .. (.35,.55) .. {dir 225} cycle ;
+
+    % The default kinds. Curls, twirls and scrolls branch on both sides: further
+    % out on the outer side and closer to the stem on the inner side. Tendrils are
+    % small fillers, sticks and posts straight lines that branch on both sides.
+    % Leaves, drops, hearts and berries are filled and hang on their parent, dots
+    % are detached. A sprout has to clear its parent by the gap, so a kind can't be
+    % much smaller than a few gaps.
+
+    numeric mfun_deco_k ;
+
+    mfun_deco_k := mfun_deco_definekind("curl",mfun_deco_spiral(1.15,.28,16),"stroke",2,9,.25,2.4,0,origin,0) ;
+    mfun_deco_kindbranch(mfun_deco_k,.12,.70,-1) ;
+    mfun_deco_kindbranch(mfun_deco_k,.10,.45,1) ;
+
+    mfun_deco_k := mfun_deco_definekind("twirl",mfun_deco_spiral(1.60,.45,12),"stroke",2,7,.20,2.4,0,origin,0) ;
+    mfun_deco_kindbranch(mfun_deco_k,.10,.55,-1) ;
+    mfun_deco_kindbranch(mfun_deco_k,.08,.35,1) ;
+
+    mfun_deco_k := mfun_deco_definekind("scroll",mfun_deco_spiral(.90,.30,22),"stroke",3,11,.25,3,0,origin,0) ;
+    mfun_deco_kindbranch(mfun_deco_k,.12,.80,-1) ;
+    mfun_deco_kindbranch(mfun_deco_k,.10,.55,1) ;
+
+    mfun_deco_k := mfun_deco_definekind("tendril",mfun_deco_spiral(1.40,.40,24),"stroke",1.5,3,.35,2.4,0,origin,0) ;
+    mfun_deco_kindbranch(mfun_deco_k,.12,.60,-1) ;
+
+    mfun_deco_k := mfun_deco_definekind("stick",origin -- dir 60,"stroke",1.5,8,.30,0,0,origin,0) ;
+    mfun_deco_kindbranch(mfun_deco_k,.15,1,1) ;
+    mfun_deco_kindbranch(mfun_deco_k,.15,1,-1) ;
+
+    mfun_deco_k := mfun_deco_definekind("post",origin -- dir 88,"stroke",1.5,8,.30,0,0,origin,0) ;
+    mfun_deco_kindbranch(mfun_deco_k,.15,1,1) ;
+    mfun_deco_kindbranch(mfun_deco_k,.15,1,-1) ;
+
+    mfun_deco_k := mfun_deco_definekind("leaf",mfun_deco_roundleaf((.36,.64),.30),"fill",.7,1.9,.30,0,.22,(.38,.66),1.5) ;
+
+    mfun_deco_k := mfun_deco_definekind("drop",mfun_deco_pointleaf((.58,1)),"fill",.7,1.7,.30,0,0,origin,0) ;
+
+    mfun_deco_k := mfun_deco_definekind("heart",mfun_deco_heart,"fill",.8,2.2,.30,0,0,origin,0) ;
+
+    mfun_deco_k := mfun_deco_definekind("berry",mfun_deco_circle,"fill",.5,1.1,.30,0,0,origin,0) ;
+
+    mfun_deco_k := mfun_deco_definekind("dot",mfun_deco_circle,"detached",1.4,2,.30,0,0,origin,0) ;
+    mfun_deco_kindbranch(mfun_deco_k,.15,.85,-1) ;
+
+    % State. The rail, owner and current group belong to the budline that is tried,
+    % the template to the kind that is tried, the left and right rail to the last
+    % hull that was made.
+
+    numeric mfun_deco_n, mfun_deco_m, mfun_deco_visit, mfun_deco_groups, mfun_deco_current, mfun_deco_owner,
+            mfun_deco_symmetries, mfun_deco_order[] ;
+    boolean mfun_deco_seedimages, mfun_deco_symcheck ;
+    path    mfun_deco_rail, mfun_deco_template, mfun_deco_l, mfun_deco_r ;
+
+    def mfun_deco_reset =
+        mfun_deco_n := 0 ;
+        mfun_deco_m := 0 ;
+        mfun_deco_visit := 0 ;
+        mfun_deco_groups := 0 ;
+        mfun_deco_symmetries := 0 ;
+        mfun_deco_seedimages := false ;
+        mfun_deco_symcheck := false ;
+        path      mfun_deco_path[], mfun_deco_hull[], mfun_deco_bl_rail[] ;
+        pair      mfun_deco_ll[], mfun_deco_ur[], mfun_deco_bl_pos[][] ;
+        boolean   mfun_deco_shown[], mfun_deco_bl_used[][] ;
+        transform mfun_deco_placement[], mfun_deco_symmetry[] ;
+        numeric   mfun_deco_kind[], mfun_deco_stamp[], mfun_deco_parent[], mfun_deco_group[], mfun_deco_size[],
+                  mfun_deco_role[], mfun_deco_gn[][], mfun_deco_gi[][][], mfun_deco_copy[][],
+                  mfun_deco_bl_side[], mfun_deco_bl_n[], mfun_deco_bl_owner[], mfun_deco_bl_first[],
+                  mfun_deco_bl_last[], mfun_deco_bl_dir[][], mfun_deco_bl_order[][], mfun_deco_bl_cap[][][] ;
+        mfun_deco_setunit(1mm) ;
+        mfun_deco_randomness := 0 ;
+    enddef ;
+
+    vardef mfun_deco_shuffle(suffix a)(expr n) = % a random permutation of 1..n
+        save j, t ;
+        for i=1 upto n : a[i] := i ; endfor
+        for i=n downto 2 :
+            j := floor(uniformdeviate i) + 1 ;
+            t := a[i] ; a[i] := a[j] ; a[j] := t ;
+        endfor
+    enddef ;
+
+    % Offsets at distance d to the left (d > 0) or right (d < 0). The end points
+    % of a segment move along the normal and its control arms are scaled as for
+    % the circular arc with the same chord and turning angle. At a corner the
+    % offsets are cut where they meet (inside) or joined around the corner (outside)
+    % by lines that touch the circle with radius d, so that the offset never comes
+    % closer than d.
+
+    vardef mfun_deco_turn(expr a, b) = % from direction a to b, between -180 and 180
+        angle (b zscaled (xpart a,-ypart a))
+    enddef ;
+
+    vardef mfun_deco_armscale(expr a, b, c, d) =
+        if (abs c > eps) and (abs a > 0) and (abs b > 0) :
+            min(3,max(1/10,1 - 2d*sind(mfun_deco_turn(a,b)/2)/abs c))
+        else :
+            1
+        fi
+    enddef ;
+
+    vardef mfun_deco_offset(expr p, d) =
+        save n, l, c, s, e, f, w, a, b, m, q, r, u, v, j, k ; pair e, f, w[], a[], b[], m, q[], r[], u[], v[], j[], k[] ;
+        n := length p ;
+        for i within p : % faster than point i of p, which walks the path from its start
+            exitif i = n ; % the last point of an open path starts no segment
+            e := pathpostcontrol - pathpoint ;
+            m := deltaprecontrol 1 - pathpostcontrol ;
+            f := deltapoint 1 - deltaprecontrol 1 ;
+            a[i] := if abs e < eps : if abs m < eps : f else : m fi else : e fi ;
+            b[i] := if abs f < eps : if abs m < eps : a[i] else : m fi else : f fi ;
+        endfor
+        for i=0 upto n-1 : % a segment that is just a point continues its neighbour
+            if abs a[i] < eps :
+                if i > 0 :
+                    a[i] := b[i-1] ;
+                else :
+                    for h=1 upto n-1 : exitif abs a[0] > eps ; a[0] := a[h] ; endfor
+                fi
+                b[i] := a[i] ;
+            fi
+        endfor
+        for i within p :
+            exitif i = n ;
+            w[i] := pathpoint ;
+            s    := mfun_deco_armscale(a[i],b[i],deltapoint 1 - w[i],d) ;
+            q[i] := w[i] + d*(unitvector a[i] rotated 90) ;
+            r[i] := deltapoint 1 + d*(unitvector b[i] rotated 90) ;
+            u[i] := s*(pathpostcontrol - w[i]) ;
+            v[i] := s*(deltapoint 1 - deltaprecontrol 1) ;
+        endfor
+        for i=if cycle p : 0 else : 1 fi upto n-1 :
+            l := if i = 0 : n-1 else : i-1 fi ;
+            if abs (q[i] - r[l]) > abs(d)/20 :
+                c := b[l] crossprod a[i] ;
+                s := if c*d > 0 : ((q[i] - r[l]) crossprod a[i])/c else : 0 fi ;
+                if (s < 0) and (abs(s*b[l]) < abs(r[l] - q[l])) :
+                    r[l] := r[l] + s*b[l] ;
+                    q[i] := r[l] ;
+                else :
+                    c := angle (r[l] - w[i]) ;
+                    s := mfun_deco_turn(r[l] - w[i],q[i] - w[i]) ;
+                    j[i] := w[i] + (abs(d)/cosd(s/4))*dir(c + s/4) ;
+                    k[i] := w[i] + (abs(d)/cosd(s/4))*dir(c + 3s/4) ;
+                fi
+            fi
+        endfor
+        q[0] for i=0 upto n-1 :
+            .. controls (q[i] + u[i]) and (r[i] - v[i]) .. r[i]
+            if known j[i+1] : -- j[i+1] -- k[i+1] -- q[i+1] fi
+        endfor
+        if known j[0] : -- j[0] -- k[0] -- q[0] fi
+    enddef ;
+
+    vardef mfun_deco_cap(expr k, u, d) = % around a half circle at k in direction u, from left to right
+        save e ; e := d/cosd(30) ;
+        (k + e*(u rotated 60)) -- (k + e*u) -- (k + e*(u rotated -60))
+    enddef ;
+
+    % The hull of a sprout: around a closed shape only the outer rail matters, an
+    % open one gets both rails and caps at both ends, so that nothing that sprouts
+    % from the same parent near its stem can slip in. The rails are kept for the
+    % budlines.
+
+    vardef mfun_deco_hullof(expr c, k) =
+        mfun_deco_l := mfun_deco_offset(c,mfun_deco_gap) ;
+        mfun_deco_r := mfun_deco_offset(c,-mfun_deco_gap) ;
+        if mfun_deco_kind_closed[k] :
+            if turningnumber c > 0 : mfun_deco_r else : mfun_deco_l fi
+        else :
+            mfun_deco_l -- mfun_deco_cap(point infinity of c,unitvector(direction infinity of c),mfun_deco_gap) --
+            reverse mfun_deco_r -- mfun_deco_cap(point 0 of c,-unitvector(direction 0 of c),mfun_deco_gap) -- cycle
+        fi
+    enddef ;
+
+    % Is q inside the closed path p? A ray to the right that is a bit tilted, so that
+    % it doesn't run along a horizontal line, crosses p an odd number of times.
+
+    vardef mfun_deco_inside(expr q, p) =
+        save r, l ; path l ;
+        r := xpart urcorner p + 1 ;
+        l := (q -- (r, ypart q + (r - xpart q)/73)) intersectiontimeslist p ;
+        if xpart point 0 of l < 0 : false else : odd (length l + 1) fi
+    enddef ;
+
+    % Registering an element puts its hull in the grid.
+
+    vardef mfun_deco_register(expr p, h, k, shown) =
+        save e, a, b ; pair a, b ;
+        mfun_deco_n := mfun_deco_n + 1 ;
+        e := mfun_deco_n ;
+        a := llcorner h ;
+        b := urcorner h ;
+        mfun_deco_path [e] := p ;
+        mfun_deco_hull [e] := h ;
+        mfun_deco_ll   [e] := a ;
+        mfun_deco_ur   [e] := b ;
+        mfun_deco_kind [e] := k ;
+        mfun_deco_shown[e] := shown ;
+        mfun_deco_stamp[e] := 0 ;
+        mfun_deco_group[e] := e ;
+        for gx=floor(xpart a/mfun_deco_cell) upto floor(xpart b/mfun_deco_cell) :
+            for gy=floor(ypart a/mfun_deco_cell) upto floor(ypart b/mfun_deco_cell) :
+                if unknown mfun_deco_gn[gx][gy] : mfun_deco_gn[gx][gy] := 0 ; fi
+                mfun_deco_gn[gx][gy] := mfun_deco_gn[gx][gy] + 1 ;
+                mfun_deco_gi[gx][gy][mfun_deco_gn[gx][gy]] := e ;
+            endfor
+        endfor
+        e
+    enddef ;
+
+    % A budline has buds at equal distances along p. The rail is what a sprout has
+    % to cross to leave its parent.
+
+    vardef mfun_deco_budline(expr p, side, rail, owner) =
+        save m, n, a, v ; pair v ;
+        n := floor(arclength p/mfun_deco_step) ;
+        if n > 0 :
+            mfun_deco_m := mfun_deco_m + 1 ;
+            m := mfun_deco_m ;
+            mfun_deco_bl_side [m] := side ;
+            mfun_deco_bl_rail [m] := rail ;
+            mfun_deco_bl_owner[m] := owner ;
+            mfun_deco_bl_first[m] := m ;
+            mfun_deco_bl_last [m] := m ;
+            mfun_deco_bl_n    [m] := n + 1 ;
+            a := 0 ;
+            for i within arcpointlist n of p :
+                v := pathdirection ;
+                if abs v > 0 : a := angle v ; fi
+                mfun_deco_bl_pos [m][i+1] := pathpoint ;
+                mfun_deco_bl_dir [m][i+1] := a ;
+                mfun_deco_bl_used[m][i+1] := false ;
+            endfor
+            mfun_deco_shuffle(mfun_deco_bl_order[m])(n+1) ;
+        fi
+    enddef ;
+
+    % Seed lines are cut in short pieces, so that the bounding boxes of their hulls
+    % stay small, and in longer spans that become budlines: each span gets one
+    % sprout per round. The side is -1 (grow to the right), 1 (left), 2 (both) or
+    % 0 (no growth). All pieces of a line, and their images in a periodic pattern,
+    % form one group. The role (0 = vine, 1 = frame, 2 = text) sets the color.
+
+    vardef mfun_deco_cut(expr p, l, i, n) = % piece i of n of a path with arclength l
+        subpath (if i = 1 : 0 else : arctime ((i-1)*l/n) of p fi, if i = n : length p else : arctime (i*l/n) of p fi) of p
+    enddef ;
+
+    % The hull of a piece is made from the offsets of a slightly longer piece, so
+    % that they are joined around a corner where pieces meet, as at the start of a
+    % closed line (where a contour of a glyph can have empty segments). The ends of
+    % an open line get caps.
+
+    vardef mfun_deco_time(expr p, l, x) = % at arclength x, also past the end of a closed path
+        if (x > l) and cycle p : arctime (x - l) of p + length p else : arctime x of p fi
+    enddef ;
+
+    vardef mfun_deco_seedpiece(expr p, l, i, n, shown) =
+        save d, q, a, b, h ; path q, a, b, h ;
+        d := mfun_deco_gap ;
+        q := subpath (mfun_deco_time(p,l,(i-1)*l/n - d/16),mfun_deco_time(p,l,i*l/n + d/16)) of p ;
+        a := mfun_deco_offset(q,d) ;
+        b := mfun_deco_offset(q,-d) ;
+        h := a && b ;
+        q := mfun_deco_cut(p,l,i,n) ;
+        if not cycle p :
+            if i = 1 :
+                h := h && ((point 0 of b) -- mfun_deco_cap(point 0 of q,-unitvector(direction 0 of q),d) -- (point 0 of a)) ;
+            fi
+            if i = n :
+                h := h && ((point infinity of a) -- mfun_deco_cap(point infinity of q,unitvector(direction infinity of q),d) -- (point infinity of b)) ;
+            fi
+        fi
+        mfun_deco_register(q,h,0,shown)
+    enddef ;
+
+    vardef mfun_deco_line(expr p, shown, side, role) =
+        save n, l, e, f, ll, rr ; path ll, rr ;
+        l := arclength p ;
+        f := mfun_deco_n + 1 ;
+        n := max(1,ceiling(l/mfun_deco_piece)) ;
+        mfun_deco_groups := mfun_deco_groups + 1 ;
+        for i=1 upto n :
+            e := mfun_deco_seedpiece(p,l,i,n,shown) ;
+            mfun_deco_group[e] := - mfun_deco_groups ;
+            mfun_deco_role [e] := role ;
+            if mfun_deco_seedimages :
+                for j=1 upto mfun_deco_symmetries :
+                    mfun_deco_copy[e][j] := mfun_deco_register(mfun_deco_path[e] transformed mfun_deco_symmetry[j],mfun_deco_hull[e] transformed mfun_deco_symmetry[j],0,shown) ;
+                    mfun_deco_group[mfun_deco_copy[e][j]] := - mfun_deco_groups ;
+                    mfun_deco_role [mfun_deco_copy[e][j]] := role ;
+                endfor
+            fi
+        endfor
+        if side <> 0 :
+            ll := mfun_deco_offset(p,mfun_deco_gap) ;
+            rr := mfun_deco_offset(p,-mfun_deco_gap) ;
+            n := max(1,round(l/mfun_deco_span)) ;
+            e := mfun_deco_m + 1 ;
+            for i=1 upto n :
+                for s=if side = 2 : 1, -1 else : side fi :
+                    mfun_deco_budline(mfun_deco_cut(p,l,i,n),s,if s > 0 : ll else : rr fi,f) ;
+                endfor
+            endfor
+            for i=e upto mfun_deco_m :
+                mfun_deco_bl_first[i] := e ;
+                mfun_deco_bl_last [i] := mfun_deco_m ;
+            endfor
+        fi
+    enddef ;
+
+    % Where a sprout of size s at bud b of budline m goes: x runs along the budline
+    % and y points to the free side.
+
+    vardef mfun_deco_budtransform(expr m, b, s) =
+        identity yscaled mfun_deco_bl_side[m] scaled s rotated mfun_deco_bl_dir[m][b] shifted mfun_deco_bl_pos[m][b]
+    enddef ;
+
+    % Does c stay clear of all registered hulls? For elements of the parent group g
+    % only the free part r, after leaving the parent, counts.
+
+    vardef mfun_deco_clear(expr c, r, g) =
+        save e, a, b, h ; pair a, b ; boolean h ;
+        h := false ;
+        a := llcorner c ;
+        b := urcorner c ;
+        mfun_deco_visit := mfun_deco_visit + 1 ;
+        for gx=floor(xpart a/mfun_deco_cell) upto floor(xpart b/mfun_deco_cell) :
+            for gy=floor(ypart a/mfun_deco_cell) upto floor(ypart b/mfun_deco_cell) :
+                if known mfun_deco_gn[gx][gy] :
+                    for j=1 upto mfun_deco_gn[gx][gy] :
+                        e := mfun_deco_gi[gx][gy][j] ;
+                        if mfun_deco_stamp[e] <> mfun_deco_visit :
+                            mfun_deco_stamp[e] := mfun_deco_visit ;
+                            if  (xpart b >= xpart mfun_deco_ll[e]) and (xpart a <= xpart mfun_deco_ur[e])
+                            and (ypart b >= ypart mfun_deco_ll[e]) and (ypart a <= ypart mfun_deco_ur[e]) :
+                                h := xpart ((if mfun_deco_group[e] = g : r else : c fi) intersectiontimes mfun_deco_hull[e]) >= 0 ;
+                            fi
+                        fi
+                        exitif h ;
+                    endfor
+                fi
+                exitif h ;
+            endfor
+            exitif h ;
+        endfor
+        not h
+    enddef ;
+
+    vardef mfun_deco_near(expr p, q) =
+        (xpart urcorner p + 2mfun_deco_gap >= xpart llcorner q) and (xpart llcorner p - 2mfun_deco_gap <= xpart urcorner q) and
+        (ypart urcorner p + 2mfun_deco_gap >= ypart llcorner q) and (ypart llcorner p - 2mfun_deco_gap <= ypart urcorner q)
+    enddef ;
+
+    % The parent group of the image of a sprout of element e under symmetry s: a
+    % seed line maps onto itself (or onto its images, which share the group), other
+    % elements onto their image.
+
+    vardef mfun_deco_imagegroup(expr e, s) =
+        if mfun_deco_group[e] < 0 : mfun_deco_group[e] elseif known mfun_deco_copy[e][s] : mfun_deco_copy[e][s] else : 0 fi
+    enddef ;
+
+    % The time at which c crosses the rail of its parent within its first l, or -1.
+    % The partial last segment of the subpath runs from 0 to 1 again, so its times
+    % are mapped back.
+
+    vardef mfun_deco_exit(expr c, l) =
+        save t ; t := xpart ((subpath (0,l) of c) intersectiontimes mfun_deco_rail) ;
+        if t > floor l : floor l + (t - floor l)*(l - floor l) else : t fi
+    enddef ;
+
+    % The test: the candidate has to leave the hull of its parent early on, and
+    % after that it may not cross that hull again. Other hulls may not be crossed
+    % at all. With symmetry the candidate may not touch its own images: it may not
+    % cross their hulls, nor start inside them (near an axis), and when the seeds
+    % can be asymmetric (symcheck) the images have to fit as well.
+
+    vardef mfun_deco_fits(expr c, k) =
+        save t, u, r, q, h ; path r, q ; boolean h ;
+        t := mfun_deco_exit(c,mfun_deco_kind_lead[k]) ;
+        h := t < 0 ;
+        if not h :
+            if mfun_deco_kind_closed[k] :
+                u := mfun_deco_exit(reverse c,mfun_deco_kind_tail[k]) ;
+                h := u < 0 ;
+                if not h :
+                    r := subpath (t + mfun_deco_nudge,length c - u - mfun_deco_nudge) of c ;
+                fi
+            else :
+                r := subpath (t + mfun_deco_nudge,length c) of c ;
+            fi
+        fi
+        if not h :
+            h := not mfun_deco_clear(c,r,mfun_deco_current) ;
+        fi
+        if not h :
+            for s=1 upto mfun_deco_symmetries :
+                if mfun_deco_near(c,c transformed mfun_deco_symmetry[s]) :
+                    if unknown q : q := mfun_deco_hullof(c,k) ; fi
+                    h := (xpart (c intersectiontimes (q transformed mfun_deco_symmetry[s])) >= 0)
+                      or mfun_deco_inside(point 0 of c,q transformed mfun_deco_symmetry[s]) ;
+                fi
+                if mfun_deco_symcheck and not h :
+                    h := not mfun_deco_clear(c transformed mfun_deco_symmetry[s],r transformed mfun_deco_symmetry[s],mfun_deco_imagegroup(mfun_deco_owner,s)) ;
+                fi
+                exitif h ;
+            endfor
+        fi
+        not h
+    enddef ;
+
+    vardef mfun_deco_candidate(expr m, b, s) =
+        mfun_deco_template transformed mfun_deco_budtransform(m,b,s)
+    enddef ;
+
+    % A path that doesn't cross a closed hull can still lie inside it, and then it
+    % could cross a line without crossing a rail. So a bud that is inside the hull
+    % of an element outside group g is not used (hulls don't go away).
+
+    vardef mfun_deco_covered(expr p, g) =
+        save e, h, gx, gy ; boolean h ;
+        h := false ;
+        gx := floor(xpart p/mfun_deco_cell) ;
+        gy := floor(ypart p/mfun_deco_cell) ;
+        if known mfun_deco_gn[gx][gy] :
+            for j=1 upto mfun_deco_gn[gx][gy] :
+                e := mfun_deco_gi[gx][gy][j] ;
+                if (mfun_deco_kind[e] > 0) and (mfun_deco_group[e] <> g) :
+                    if  (xpart p > xpart mfun_deco_ll[e]) and (xpart p < xpart mfun_deco_ur[e])
+                    and (ypart p > ypart mfun_deco_ll[e]) and (ypart p < ypart mfun_deco_ur[e]) :
+                        h := mfun_deco_inside(p,mfun_deco_hull[e]) ;
+                    fi
+                fi
+                exitif h ;
+            endfor
+        fi
+        h
+    enddef ;
+
+    % Find the largest element of kind k that fits on budline m and place it. Buds
+    % remember the largest size that fitted (or an upper bound when nothing did),
+    % and a bud is only tried when it can beat the best one so far. With some
+    % randomness each try gets its own variant of the template: rotating the
+    % controls around their points keeps it smooth and starting at the bud.
+
+    vardef mfun_deco_try(expr m, k) =
+        save best, bestb, cap, lo, hi, mid, smin, smax, b ;
+        smin := mfun_deco_unit*mfun_deco_kind_min[k] ;
+        smax := mfun_deco_unit*mfun_deco_kind_max[k] ;
+        best := 0 ;
+        bestb := 0 ;
+        mfun_deco_template := mfun_deco_kind_path[k] if mfun_deco_randomness > 0 : randomrotatedcontrols mfun_deco_randomness fi ;
+        mfun_deco_rail := mfun_deco_bl_rail[m] ;
+        mfun_deco_owner := mfun_deco_bl_owner[m] ;
+        mfun_deco_current := mfun_deco_group[mfun_deco_owner] ;
+        for j=1 upto mfun_deco_bl_n[m] :
+            b := mfun_deco_bl_order[m][j] ;
+            if not mfun_deco_bl_used[m][b] :
+                cap := if known mfun_deco_bl_cap[m][b][k] : mfun_deco_bl_cap[m][b][k] else : smax fi ;
+                lo := max(best + mfun_deco_precision,smin) ;
+                if cap >= lo :
+                    if mfun_deco_covered(mfun_deco_bl_pos[m][b],mfun_deco_current) :
+                        mfun_deco_bl_used[m][b] := true ;
+                    elseif mfun_deco_fits(mfun_deco_candidate(m,b,lo),k) :
+                        if (cap > lo) and mfun_deco_fits(mfun_deco_candidate(m,b,cap),k) :
+                            lo := cap ;
+                        else :
+                            hi := cap ;
+                            forever :
+                                exitif hi - lo <= mfun_deco_precision ;
+                                mid := (lo + hi)/2 ;
+                                if mfun_deco_fits(mfun_deco_candidate(m,b,mid),k) : lo := mid ; else : hi := mid ; fi
+                            endfor
+                        fi
+                        mfun_deco_bl_cap[m][b][k] := lo ;
+                        best := lo ;
+                        bestb := b ;
+                    else :
+                        mfun_deco_bl_cap[m][b][k] := lo - mfun_deco_precision/2 ;
+                    fi
+                fi
+            fi
+            exitif best >= smax ;
+        endfor
+        if bestb > 0 :
+            mfun_deco_place(m,bestb,k,best) ;
+        fi
+    enddef ;
+
+    def mfun_deco_block(expr m, p) = % the buds near p on all spans of the same line and side
+        for j=mfun_deco_bl_first[m] upto mfun_deco_bl_last[m] :
+            if mfun_deco_bl_side[j] = mfun_deco_bl_side[m] :
+                for i=1 upto mfun_deco_bl_n[j] :
+                    if abs (mfun_deco_bl_pos[j][i] - p) < 2.5mfun_deco_step :
+                        mfun_deco_bl_used[j][i] := true ;
+                    fi
+                endfor
+            fi
+        endfor
+    enddef ;
+
+    % Placing an element registers its hull, blocks the buds near its stem and adds
+    % the budlines of its kind, but only where it is out of the hull of its parent
+    % (inside it a sprout would start in the hull of its grandparent). Its images
+    % are registered as well (they don't grow) and block the buds near their stems.
+
+    vardef mfun_deco_place(expr m, b, k, s) =
+        save t, c, h, e, f, p, u, v ; transform t ; path c, h ; pair p ;
+        t := mfun_deco_budtransform(m,b,s) ;
+        c := mfun_deco_template transformed t ;
+        h := mfun_deco_hullof(c,k) ;
+        e := mfun_deco_register(c,h,k,true) ;
+        mfun_deco_placement[e] := t ;
+        mfun_deco_parent[e] := mfun_deco_bl_owner[m] ;
+        mfun_deco_size[e] := s ;
+        p := mfun_deco_bl_pos[m][b] ;
+        mfun_deco_block(m,p) ;
+        u := mfun_deco_exit(c,mfun_deco_kind_lead[k]) + mfun_deco_nudge ;
+        v := length c - if mfun_deco_kind_closed[k] : mfun_deco_exit(reverse c,mfun_deco_kind_tail[k]) + mfun_deco_nudge else : 0 fi ;
+        for i=1 upto mfun_deco_kind_branches[k] :
+            if max(u,mfun_deco_kind_from[k][i]) < min(v,mfun_deco_kind_to[k][i]) :
+                f := mfun_deco_bl_side[m]*mfun_deco_kind_side[k][i] ;
+                mfun_deco_budline(subpath (max(u,mfun_deco_kind_from[k][i]),min(v,mfun_deco_kind_to[k][i])) of c,f,if f > 0 : mfun_deco_l else : mfun_deco_r fi,e) ;
+            fi
+        endfor
+        for i=1 upto mfun_deco_symmetries :
+            mfun_deco_copy[e][i] := mfun_deco_register(c transformed mfun_deco_symmetry[i],h transformed mfun_deco_symmetry[i],k,true) ;
+            mfun_deco_parent   [mfun_deco_copy[e][i]] := 0 ;
+            mfun_deco_size     [mfun_deco_copy[e][i]] := s ;
+            mfun_deco_placement[mfun_deco_copy[e][i]] := t transformed mfun_deco_symmetry[i] ;
+            mfun_deco_block(m,p transformed mfun_deco_symmetry[i]) ;
+        endfor
+    enddef ;
+
+    % A stage is a number of rounds in which every budline, in random order, gets
+    % a chance to place an element of one of the kinds of the stage, chosen at
+    % random with the given weights.
+
+    numeric mfun_deco_stage_n, mfun_deco_stage_kind[], mfun_deco_stage_weight[] ;
+
+    def mfun_deco_stagekind(expr name, weight) =
+        mfun_deco_stage_n := mfun_deco_stage_n + 1 ;
+        mfun_deco_stage_kind  [mfun_deco_stage_n] := mfun_deco_kindindex(name) ;
+        mfun_deco_stage_weight[mfun_deco_stage_n] := weight ;
+    enddef ;
+
+    vardef mfun_deco_growstage(expr rounds) =
+        save total, nb, w, k ;
+        total := 0 ;
+        for i=1 upto mfun_deco_stage_n : total := total + mfun_deco_stage_weight[i] ; endfor
+        for r=1 upto rounds :
+            nb := mfun_deco_m ;
+            mfun_deco_shuffle(mfun_deco_order)(nb) ;
+            for j=1 upto nb :
+                w := uniformdeviate total ;
+                k := mfun_deco_stage_n ;
+                for i=1 upto mfun_deco_stage_n :
+                    w := w - mfun_deco_stage_weight[i] ;
+                    if w < 0 : k := i ; fi
+                    exitif w < 0 ;
+                endfor
+                mfun_deco_try(mfun_deco_order[j],mfun_deco_stage_kind[k]) ;
+            endfor
+        endfor
+    enddef ;
+
+    % Symmetries are transforms around the origin. Periodic ones (tiles) shift by
+    % the size of the tile and also copy the seeds.
+
+    def mfun_deco_addsymmetry(expr t) =
+        mfun_deco_symmetries := mfun_deco_symmetries + 1 ;
+        mfun_deco_symmetry[mfun_deco_symmetries] := t ;
+    enddef ;
+
+    vardef mfun_deco_setsymmetry(expr s, n, w, h) =
+        if s = "point" :
+            mfun_deco_addsymmetry(identity rotated 180) ;
+        elseif s = "mirror" :
+            mfun_deco_addsymmetry(identity xscaled -1) ;
+        elseif s = "flip" :
+            mfun_deco_addsymmetry(identity yscaled -1) ;
+        elseif s = "quad" :
+            mfun_deco_addsymmetry(identity xscaled -1) ;
+            mfun_deco_addsymmetry(identity yscaled -1) ;
+            mfun_deco_addsymmetry(identity rotated 180) ;
+        elseif (s = "rotate") or (s = "dihedral") :
+            for i=1 upto n-1 : mfun_deco_addsymmetry(identity rotated (i*360/n)) ; endfor
+            if s = "dihedral" :
+                for i=0 upto n-1 : mfun_deco_addsymmetry(identity xscaled -1 rotated (i*360/n)) ; endfor
+            fi
+        elseif (s = "tile") or (s = "xtile") or (s = "ytile") :
+            mfun_deco_seedimages := true ;
+            for i=-1 upto 1 :
+                for j=-1 upto 1 :
+                    if (i <> 0) or (j <> 0) :
+                        if (s = "tile") or ((s = "xtile") and (j = 0)) or ((s = "ytile") and (i = 0)) :
+                            mfun_deco_addsymmetry(identity shifted (i*w,j*h)) ;
+                        fi
+                    fi
+                endfor
+            endfor
+        fi
+    enddef ;
+
+    % Text. A contour that lies inside an odd number of others is a hole (a counter
+    % in type design). Outer contours become counterclockwise and holes clockwise,
+    % whatever the font does, so that away from the ink is always to the right.
+
+    numeric mfun_deco_cn ;
+    path    mfun_deco_cp[] ;
+    boolean mfun_deco_ch[] ;
+
+    vardef mfun_deco_contours(expr pic) =
+        save d ;
+        mfun_deco_cn := 0 ;
+        for i within pic :
+            mfun_deco_cn := mfun_deco_cn + 1 ;
+            mfun_deco_cp[mfun_deco_cn] := pathpart i ;
+        endfor
+        for i=1 upto mfun_deco_cn :
+            d := 0 ;
+            for j=1 upto mfun_deco_cn :
+                if j <> i :
+                    if mfun_deco_inside(point 0 of mfun_deco_cp[i],mfun_deco_cp[j]) : d := d + 1 ; fi
+                fi
+            endfor
+            mfun_deco_ch[i] := odd d ;
+        endfor
+        for i=1 upto mfun_deco_cn :
+            if (turningnumber mfun_deco_cp[i] > 0) = mfun_deco_ch[i] :
+                mfun_deco_cp[i] := reverse mfun_deco_cp[i] ;
+            fi
+        endfor
+    enddef ;
+
+    % Shapes, centered at the origin and counterclockwise. Moved inwards a shape
+    % keeps its corners concentric, a given path is scaled.
+
+    vardef mfun_deco_shape(expr s, w, h, r) =
+        if s = "circle" :
+            fullcircle xyscaled (w,h)
+        elseif (s = "round") and (r > 0) :
+            fullsquare xyscaled (w,h) smoothed r
+        else :
+            fullsquare xyscaled (w,h)
+        fi
+    enddef ;
+
+    vardef mfun_deco_inset(expr p, d) =
+        if hasparameter "path" :
+            p shifted -center p xscaled (1 - 2d/bbwidth p) yscaled (1 - 2d/bbheight p) shifted center p
+        else :
+            mfun_deco_shape(getparameter "shape",bbwidth p - 2d,bbheight p - 2d,(getparameter "radius") - d)
+        fi
+    enddef ;
+
+    vardef mfun_deco_insideside(expr p) =
+        if turningnumber p > 0 : 1 else : -1 fi
+    enddef ;
+
+    % Rendering. Elements are collected per category, so that the result has a few
+    % big paths instead of many small ones: strokes, outlines, knobs, filled shapes
+    % with their eyes as holes (filled and stroked in one go so that each path is
+    % written once) and seed lines per role. The seed lines come last, so that
+    % sprouts seem to come from behind them.
+
+    vardef mfun_deco_collect(suffix p)(expr q) =
+        if known p : p := p && q ; else : p := q ; fi
+    enddef ;
+
+    vardef mfun_deco_render(expr strokecolor, leafcolor, framecolor, textcolor, lw) =
+        save k, c, strokes, outlines, knobs, fills, lines ; pair c ; path strokes, outlines, knobs, fills, lines[] ;
+        image (
+            for e=1 upto mfun_deco_n :
+                if mfun_deco_shown[e] :
+                    k := mfun_deco_kind[e] ;
+                    if k = 0 :
+                        mfun_deco_collect(lines[mfun_deco_role[e]])(mfun_deco_path[e]) ;
+                    elseif mfun_deco_kind_alternative[k] = 1 :
+                        mfun_deco_collect(strokes)(mfun_deco_path[e]) ;
+                        if mfun_deco_kind_knob[k] > 0 :
+                            mfun_deco_collect(knobs)(fullcircle scaled (mfun_deco_kind_knob[k]*lw) shifted point infinity of mfun_deco_path[e]) ;
+                        fi
+                    elseif mfun_deco_kind_alternative[k] = 3 :
+                        mfun_deco_collect(outlines)(mfun_deco_path[e]) ;
+                    else :
+                        c := center mfun_deco_path[e] ;
+                        mfun_deco_collect(fills)(if mfun_deco_kind_alternative[k] = 4 :
+                            mfun_deco_path[e] shifted -c scaled (1 - mfun_deco_gap/abs(point 0 of mfun_deco_path[e] - c)) shifted c
+                        else :
+                            mfun_deco_path[e]
+                        fi) ;
+                        if (mfun_deco_kind_eye[k] > 0) and (mfun_deco_size[e] >= mfun_deco_unit*mfun_deco_kind_eyesize[k]) :
+                            mfun_deco_collect(fills)(fullcircle scaled mfun_deco_kind_eye[k] shifted mfun_deco_kind_eyecenter[k] transformed mfun_deco_placement[e]) ;
+                        fi
+                    fi
+                fi
+            endfor
+            if known strokes  : draw strokes withpen pencircle scaled lw withcolor strokecolor ; fi
+            if known outlines : draw outlines withpen pencircle scaled lw withcolor leafcolor ; fi
+            if known knobs    : fill knobs && cycle withcolor strokecolor ; fi
+            if known fills    : eofillup fills && cycle withpen pencircle scaled (lw/2) withcolor leafcolor ; fi
+            if known lines[0] : draw lines[0] withpen pencircle scaled lw withcolor strokecolor ; fi
+            if known lines[1] : draw lines[1] withpen pencircle scaled lw withcolor framecolor ; fi
+            if known lines[2] : draw lines[2] withpen pencircle scaled lw withcolor textcolor ; fi
+        )
+    enddef ;
+
+    % The interface. A decoration fills a shape (or a given closed path) centered at
+    % the origin. A frame line at some offset from the edge grows inwards, the
+    % contours of a text grow away from the ink, the line around a panel (a free
+    % area in the middle) grows outwards, and extra paths grow on both sides. Paths
+    % in parameter lists need parentheses when they are more than a primary, as in
+    % { ((0,0) .. (1cm,1cm)) }. In a periodic pattern there is no frame and without
+    % seeds a wavy line runs across.
+    %
+    % Growth happens in stages, each with a list of kinds (with optional weights)
+    % and a number of rounds. A zero gap depends on the unit and the rule thickness.
+    % With some randomness every grown element is a variant of its kind, while the
+    % seeds stay as they are.
+    % Colors can be names or values; empty ones fall back on the color and an empty
+    % background is not drawn. The style of the text is one as used elsewhere (bold,
+    % \bf, \tfb ...). The text is scaled so that its cap height is textscale times
+    % the height inside the frame line and its box is centered. With a strut
+    % (anything that \setupstrut accepts) that box is the one of a line, so that
+    % letters share their baseline and tails like the one of a Q go below it. The
+    % text is drawn last.
+    %
+    % A versal is made at its base size and then scaled, so that a large one looks
+    % like an enlarged small one. Its other dimensions are given for that size.
+
+    presetparameters "decoration" [
+        width           = 4cm,
+        height          = 4cm,
+        shape           = "square",   % round circle
+        radius          = 2mm,
+        offset          = 1mm,        % from the edge to the frame line
+        frame           = true,       % draw the frame line and grow from it
+        text            = "",
+        style           = "",
+        strut           = "no",       % yes cap fit line or a character
+        textscale       = .55,
+        outline         = true,       % draw the contours of the text
+        holes           = true,       % grow in the holes of letters
+        paths           = { },        % extra seed paths, growing on both sides
+        panel           = 0,          % inset of a central panel that is kept free
+        symmetry        = "none",     % point mirror flip quad rotate dihedral tile xtile ytile
+        rotations       = 6,          % for rotate and dihedral
+        seed            = 1,
+        unit            = 1mm,
+        gap             = 0,
+        randomness      = 0,          % in degrees
+        stages          = {
+            [ kinds = { "curl", "twirl" }, rounds = 3 ],
+            [ kinds = { "leaf", "drop" }, rounds = 3 ]
+        },
+        color           = "white",
+        backgroundcolor = "black",
+        leafcolor       = "",
+        framecolor      = "",
+        textcolor       = "",
+        panelcolor      = "",
+        rulethickness   = .5pt,
+    ] ;
+
+    presetparameters "versal" "decoration" [
+        basesize        = 15mm,
+        radius          = 1mm,
+        offset          = .35mm,
+    ] ;
+
+    presetparameters "decorationkind" [
+        name            = "",
+        path            = (origin -- (1,1)),
+        alternative     = "stroke",   % fill outline detached
+        minsize         = 2,          % in units
+        maxsize         = 8,
+        lead            = .25,
+        knob            = 0,
+        eye             = 0,
+        eyecenter       = origin,
+        eyesize         = 1.5,
+        branches        = { },        % { [ from = .1, to = .7, side = -1 ], ... }
+    ] ;
+
+    def lmt_decoration     = applyparameters "decoration"     "lmt_do_decoration"     enddef ;
+    def lmt_versal         = applyparameters "versal"         "lmt_do_versal"         enddef ;
+    def lmt_decorationkind = applyparameters "decorationkind" "lmt_do_decorationkind" enddef ;
+
+    vardef lmt_do_decoration =
+        image (
+            pushparameters "decoration" ;
+            mfun_deco_build(getparameter "width",getparameter "height") ;
+            popparameters ;
+        )
+    enddef ;
+
+    vardef lmt_do_versal =
+        save w, h, f ;
+        image (
+            pushparameters "versal" ;
+            w := getparameter "width" ;
+            h := getparameter "height" ;
+            f := min(w,h)/(getparameter "basesize") ;
+            draw image (mfun_deco_build(w/f,h/f) ;) scaled f ;
+            popparameters ;
+        )
+    enddef ;
+
+    % Kinds can be defined (or redefined) at any time. Kinds for cached graphics are
+    % defined in the definitions environment, so that the separate run knows them.
+
+    vardef lmt_do_decorationkind =
+        save k ;
+        pushparameters "decorationkind" ;
+        k := mfun_deco_definekind(getparameter "name",getparameter "path",getparameter "alternative",getparameter "minsize",
+            getparameter "maxsize",getparameter "lead",getparameter "knob",getparameter "eye",getparameter "eyecenter",
+            getparameter "eyesize") ;
+        for i=1 upto getparametercount "branches" :
+            mfun_deco_kindbranch(k,getparameter "branches" i "from",getparameter "branches" i "to",getparameter "branches" i "side") ;
+        endfor
+        popparameters ;
+    enddef ;
+
+    % Colors can be strings or values, so they are fetched when needed.
+
+    vardef mfun_deco_color(expr c, d) =
+        if string c : if c = "" : d else : c fi else : c fi
+    enddef ;
+
+    vardef mfun_deco_filled(expr c) =
+        if string c : c <> "" else : true fi
+    enddef ;
+
+    vardef mfun_deco_fg         = mfun_deco_color(getparameter "color",black)             enddef ;
+    vardef mfun_deco_leafcolor  = mfun_deco_color(getparameter "leafcolor",mfun_deco_fg)  enddef ;
+    vardef mfun_deco_framecolor = mfun_deco_color(getparameter "framecolor",mfun_deco_fg) enddef ;
+    vardef mfun_deco_textcolor  = mfun_deco_color(getparameter "textcolor",mfun_deco_fg)  enddef ;
+
+    vardef mfun_deco_build(expr w, h) =
+        save ww, hh, o, q, s, edge, rim, panel, a, b, periodic, txt, pic, lw ;
+        path edge, rim, panel ; pair a, b ; boolean periodic ; string txt ; picture pic ;
+        randomseed := getparameter "seed" ;
+        mfun_deco_reset ;
+        mfun_deco_setunit(getparameter "unit") ;
+        mfun_deco_randomness := getparameter "randomness" ;
+        lw := getparameter "rulethickness" ;
+        mfun_deco_gap := if (getparameter "gap") > 0 : getparameter "gap" else : max(mfun_deco_gap,lw + .12mfun_deco_unit) fi ;
+        o := getparameter "offset" ;
+        q := getparameter "panel" ;
+        txt := getparameter "text" ;
+        edge := if hasparameter "path" : getparameter "path" else : mfun_deco_shape(getparameter "shape",w,h,getparameter "radius") fi ;
+        ww := bbwidth edge ;
+        hh := bbheight edge ;
+        rim := mfun_deco_inset(edge,o) ;
+        panel := mfun_deco_inset(edge,q) ;
+        mfun_deco_setsymmetry(getparameter "symmetry",getparameter "rotations",ww,hh) ;
+        periodic := mfun_deco_seedimages ;
+        mfun_deco_symcheck := (not periodic) and ((txt <> "") or ((getparametercount "paths") > 0)) ;
+        if not periodic :
+            if getparameter "frame" :
+                mfun_deco_line(rim,true,mfun_deco_insideside(rim),1) ;
+            else : % still a border
+                mfun_deco_line(rim,false,0,1) ;
+            fi
+        fi
+        if q > 0 :
+            mfun_deco_line(panel,true,-mfun_deco_insideside(panel),1) ;
+        fi
+        if txt <> "" :
+            pic := outlinetext.p("\dousestyleparameter{" & (getparameter "style") & "}H") ; % takes the rest of the statement
+            s := (getparameter "textscale")*(hh-2o)/(ypart urcorner pic) ; % an H has no depth
+            pic := outlinetext.p("\dousestyleparameter{" & (getparameter "style") & "}\setupstrut[" & (getparameter "strut") & "]\strut " & txt) ;
+            mfun_deco_contours(pic) ;
+            a := (xpart llcorner mfun_deco_cp[1],ypart llcorner pic) ; % the ink horizontally, the box vertically
+            b := (xpart urcorner mfun_deco_cp[1],ypart urcorner pic) ;
+            for i=2 upto mfun_deco_cn :
+                a := (min(xpart a,xpart llcorner mfun_deco_cp[i]),ypart a) ;
+                b := (max(xpart b,xpart urcorner mfun_deco_cp[i]),ypart b) ;
+            endfor
+            for i=1 upto mfun_deco_cn :
+                mfun_deco_cp[i] := mfun_deco_cp[i] shifted -1/2[a,b] scaled s ;
+                mfun_deco_line(mfun_deco_cp[i],getparameter "outline",if mfun_deco_ch[i] and not (getparameter "holes") : 0 else : -1 fi,2) ;
+            endfor
+        fi
+        for i=1 upto getparametercount "paths" :
+            mfun_deco_line(getparameter "paths" i,true,2,0) ;
+        endfor
+        if periodic and (txt = "") and ((getparametercount "paths") = 0) :
+            mfun_deco_line((-ww/2,0) {right} .. (-ww/4,hh/6) .. (ww/4,-hh/6) .. {right} (ww/2,0),true,2,0) ;
+        fi
+        for i=1 upto getparametercount "stages" :
+            mfun_deco_stage_n := 0 ;
+            for j=1 upto getparametercount "stages" i "kinds" :
+                mfun_deco_stagekind(getparameter "stages" i "kinds" j,
+                    if (getparametercount "stages" i "weights") >= j : getparameter "stages" i "weights" j else : 1 fi) ;
+            endfor
+            mfun_deco_growstage(getparameter "stages" i "rounds") ;
+        endfor
+        pic := image (
+            draw mfun_deco_render(mfun_deco_fg,mfun_deco_leafcolor,mfun_deco_framecolor,mfun_deco_textcolor,lw) ;
+            if txt <> "" :
+                for i=1 upto mfun_deco_cn :
+                    if i < mfun_deco_cn : nofill else : eofill fi mfun_deco_cp[i] withcolor mfun_deco_textcolor ;
+                endfor
+            fi
+        ) ;
+        if periodic :
+            clip pic to edge ;
+        fi
+        if mfun_deco_filled(getparameter "backgroundcolor") :
+            fill edge if periodic : enlarged .1pt fi withcolor getparameter "backgroundcolor" ; % no hairlines between copies
+        fi
+        if (q > 0) and mfun_deco_filled(getparameter "panelcolor") :
+            fill panel withcolor getparameter "panelcolor" ;
+        fi
+        draw pic ;
+        setbounds currentpicture to edge ;
+    enddef ;
+
+    permanent lmt_decoration, lmt_versal, lmt_decorationkind ;
+
+\stopMPextensions
+
+\unprotect
+
+%D The \TEX\ interface. A versal, in manuscripts the decorated capital that opens a
+%D verse or paragraph, is a decoration with a letter. Unless a height is given it
+%D runs from the cap height of the first line down to the baseline of the \type
+%D {n}th one and it is square unless a width is given. The \type {\placeversal}
+%D command puts it in front of the first lines of the paragraph that follows,
+%D and these lines are not split over two pages. Colors are passed as values, so
+%D that they also work in the run that makes a cached graphic.
+
+\installcorenamespace {decoration}
+
+\installcommandhandler \??decoration {decoration} \??decoration
+
+\definebuffer[decorationdefinitions]
+
+\setupdecoration
+  [\c!width=4cm,
+   \c!height=4cm,
+   basesize=15mm,
+   shape=square,
+   \c!radius=2mm,
+   \c!offset=1mm,
+   \c!frame=\v!on,
+   \c!style=,
+   \c!strut=\v!no,
+   textscale=.55,
+   outline=\v!yes,
+   holes=\v!yes,
+   paths=,
+   panel=\zeropoint,
+   symmetry=\v!none,
+   rotations=6,
+   seed=1,
+   \c!unit=1mm,
+   gap=\zeropoint,
+   randomness=0,
+   stages=,
+   \c!color=white,
+   \c!backgroundcolor=black,
+   leafcolor=,
+   \c!framecolor=,
+   \c!textcolor=,
+   panelcolor=,
+   \c!rulethickness=.5pt,
+   \c!cache=\v!yes,
+   environment=,
+   \c!n=3,
+   \c!distance=.5\emwidth]
+
+\definedecoration
+  [versal]
+  [\c!width=,
+   \c!height=,
+   \c!radius=1mm,
+   \c!offset=.35mm]
+
+\newbox      \b_meta_decoration
+\newdimension\d_meta_decoration_indent
+\newinteger  \c_meta_decoration_lines
+
+% Colors are passed as values, because the separate run that makes a cached graphic
+% doesn't know the colors that are defined in the document.
+
+\def\meta_decoration_color#1%
+  {\iftok{#1}{}""\else\MPcolor{#1}\fi}
+
+\def\meta_decoration_setup#1#2#3% default, name or settings, settings
+  {\ifhastok={#2}%
+     \cdef\currentdecoration{#1}%
+     \setupcurrentdecoration[#2]%
+   \else
+     \cdef\currentdecoration{#2}%
+     \ifempty\currentdecoration\cdef\currentdecoration{#1}\fi
+     \setupcurrentdecoration[#3]%
+   \fi}
+
+\def\meta_decoration_graphic#1#2#3#4% macro width height text
+  {\clf_decorationgraphic
+     backgroundcolor {\meta_decoration_color{\decorationparameter\c!backgroundcolor}}%
+     basesize        {\decorationparameter{basesize}}%
+     cache           {\decorationparameter\c!cache}%
+     color           {\meta_decoration_color{\decorationparameter\c!color}}%
+     definitions     {\thedefinedbuffer{decorationdefinitions}}%
+     environment     {\decorationparameter{environment}}%
+     font            {\fontclass}%
+     frame           {\decorationparameter\c!frame}%
+     framecolor      {\meta_decoration_color{\decorationparameter\c!framecolor}}%
+     gap             {\decorationparameter{gap}}%
+     height          {#3}%
+     holes           {\decorationparameter{holes}}%
+     leafcolor       {\meta_decoration_color{\decorationparameter{leafcolor}}}%
+     macro           {#1}%
+     offset          {\decorationparameter\c!offset}%
+     outline         {\decorationparameter{outline}}%
+     panel           {\decorationparameter{panel}}%
+     panelcolor      {\meta_decoration_color{\decorationparameter{panelcolor}}}%
+     paths           {\decorationparameter{paths}}%
+     radius          {\decorationparameter\c!radius}%
+     randomness      {\decorationparameter{randomness}}%
+     rotations       {\decorationparameter{rotations}}%
+     rulethickness   {\decorationparameter\c!rulethickness}%
+     seed            {\decorationparameter{seed}}%
+     shape           {\decorationparameter{shape}}%
+     stages          {\decorationparameter{stages}}%
+     strut           {\decorationparameter\c!strut}%
+     style           {\decorationparameter\c!style}%
+     symmetry        {\decorationparameter{symmetry}}%
+     text            {#4}%
+     textcolor       {\meta_decoration_color{\decorationparameter\c!textcolor}}%
+     textscale       {\decorationparameter{textscale}}%
+     unit            {\decorationparameter\c!unit}%
+     width           {#2}%
+   \relax}
+
+\permanent\tolerant\protected\def\decoration[#1]#*[#S#2]%
+  {\dontleavehmode
+   \hbox\bgroup
+   \meta_decoration_setup{}{#1}{#2}%
+   \meta_decoration_graphic{lmt_decoration}{\decorationparameter\c!width}{\decorationparameter\c!height}{}%
+   \egroup}
+
+\permanent\tolerant\protected\def\decorationoverlay[#1]%
+  {\decoration[#1][\c!width=\overlaywidth,\c!height=\overlayheight]}
+
+\def\meta_decoration_versal#1#2#3%
+  {\meta_decoration_setup{versal}{#1}{#2}%
+   \edef\p_height{\decorationparameter\c!height}%
+   \edef\p_width{\decorationparameter\c!width}%
+   \scratchheight{\ifempty\p_height\capheight+\decorationparameter\c!n lh-1lh\else\p_height\fi}%
+   \scratchwidth{\ifempty\p_width\scratchheight\else\p_width\fi}%
+   \setbox\b_meta_decoration\hbox{\meta_decoration_graphic{lmt_versal}\scratchwidth\scratchheight{\detokenize{#3}}}%
+   \wd\b_meta_decoration\scratchwidth
+   \ht\b_meta_decoration\scratchheight
+   \dp\b_meta_decoration\zeropoint}
+
+\permanent\tolerant\protected\def\versal[#1]#*[#S#2]#:#3%
+  {\dontleavehmode
+   \begingroup
+   \meta_decoration_versal{#1}{#2}{#3}%
+   \box\b_meta_decoration
+   \endgroup}
+
+\permanent\tolerant\protected\def\placeversal[#1]#*[#S#2]#:#3%
+  {\par
+   \begingroup
+   \meta_decoration_versal{#1}{#2}{#3}%
+   \scratchdistance{\decorationparameter\c!distance}%
+   \global\c_meta_decoration_lines{\decorationparameter\c!n}%
+   \global\d_meta_decoration_indent{\wd\b_meta_decoration+\scratchdistance}%
+   \global\setbox\b_meta_decoration\hpack{\lower{\ht\b_meta_decoration-\capheight}\box\b_meta_decoration\kern\scratchdistance}%
+   \ht\b_meta_decoration\zeropoint
+   \dp\b_meta_decoration\zeropoint
+   \endgroup
+   \hangindent\d_meta_decoration_indent
+   \hangafter-\c_meta_decoration_lines
+   \noindent
+   \begingroup
+   \shapingpenalty\plustenthousand
+   \shapingpenaltiesmode"FF
+   \updateparagraphpenalties
+   \endgroup
+   \llap{\box\b_meta_decoration}%
+   \ignorespaces}
+
+\permanent\tolerant\protected\def\defineversal[#1]#*[#S#2]%
+  {\definedecoration[#1][versal][#2]}
+
+\permanent\tolerant\protected\def\setupversal[#1]#*[#S#2]%
+  {\ifarguments\or\setupdecoration[versal][#1]\or\setupdecoration[#1][#2]\fi}
+
+\defineversal
+  [rubricated]
+  [\c!color=black,
+   \c!backgroundcolor=,
+   \c!textcolor=darkred,
+   \c!framecolor=darkred,
+   \c!rulethickness=.4pt,
+   stages={curl+twirl:3,leaf*2+drop*2+berry:3}]
+
+\defineversal
+  [ironwork]
+  [\c!color=black,
+   \c!backgroundcolor=,
+   \c!rulethickness=.6pt,
+   stages={scroll*3+curl*2+twirl:6,tendril:3}]
+
+\protect
+
+\continueifinputfile{meta-imp-decorations.mkxl}
+
+\setupbodyfont[ebgaramond,12pt]
+
+\setuplayout
+  [backspace=25mm,
+   width=middle,
+   topspace=20mm,
+   header=0pt,
+   footer=10mm,
+   height=middle]
+
+\setupalign[mathbookpasses]
+
+\setupwhitespace[medium]
+
+\setuphead
+  [section]
+  [style=\tfb]
+
+\setuppagenumbering
+  [state=start,
+   location=footer]
+
+\setuptyping
+  [margin=standard]
+
+\setupcombination
+  [style=\tfx]
+
+\definecolor[decoration:vine] [r=.60,g=.76,b=.60]
+\definecolor[decoration:berry][r=.95,g=.66,b=.66]
+\definecolor[decoration:gold] [r=.96,g=.80,b=.36]
+
+% A kind of our own, in a buffer so that we can also show it.
+
+\startbuffer[demo-definitions]
+\startdecorationdefinitions
+    lmt_decorationkind [
+        name        = "star",
+        path        = (for i=0 upto 9 :
+            ((0,1/2) + (if odd i : .2 else : .5 fi)*dir(36*i-90)) --
+        endfor cycle),
+        alternative = "detached",
+        minsize     = 1.2,
+        maxsize     = 3.2,
+        lead        = .3,
+    ] ;
+\stopdecorationdefinitions
+\stopbuffer
+
+\getbuffer[demo-definitions]
+
+\startbuffer[demo-cover]
+\defineversal
+  [cover]
+  [width=\paperwidth,
+   height=1.2\paperwidth,
+   basesize=\paperwidth,
+   offset=10mm,
+   style=,
+   textscale=0.7,
+   unit=5mm,
+   stages={curl+twirl:3,leaf+drop:1},
+   rulethickness=1.5pt,
+   backgroundcolor=darkred,
+   textcolor=white]
+
+\startpagemakeup[pagestate=start]
+    \versal[cover]{D}
+    \vfill
+    \midaligned{\color[darkred]{\scale[s=11]{ecorations}}}
+    \vfill
+    \blackrule[width=\textwidth,color=darkred,height=10mm]
+\stoppagemakeup
+\stopbuffer
+
+\startbuffer[demo-hearts]
+\defineversal
+  [hearts]
+  [color=decoration:vine,
+   backgroundcolor=,
+   leafcolor=decoration:berry,
+   framecolor=decoration:vine,
+   textcolor=darkred,
+   stages={curl+twirl:3,heart*3+berry:3}]
+\stopbuffer
+
+\getbuffer[demo-hearts]
+
+\startbuffer[demo-stars]
+\defineversal
+  [stars]
+  [backgroundcolor=darkblue,
+   leafcolor=decoration:gold,
+   textcolor=decoration:gold,
+   stages={scroll+curl:2,star*3+dot:4}]
+\stopbuffer
+
+\getbuffer[demo-stars]
+
+\starttext
+
+\getbuffer[demo-cover]
+
+\startsection[title={Introduction}]
+
+\placeversal{T}he initials in this document are versals, as the decorated
+capitals that open a verse or paragraph in manuscripts are called, and like the
+other decorations they are grown rather than drawn. The frame and the contours
+of the letter are the seeds: curls sprout from them, new curls sprout from the
+curls and finally leaves fill what is left. Every element is made as large as
+the free space allows, so the big curls come first and the small ones fill the
+gaps. The letter comes from the body font, here EB Garamond, and the versal is
+three lines high: from the cap height of the first line down to the baseline of
+the third one.
+
+\placeversal[rubricated][n=3]{R}ubricated initials go back to the manuscripts,
+where the initials were written in red. The predefined \type {rubricated} style
+has a dark red letter and frame, a black vine with leaves and berries, and no
+background, so the paper shows through. Like every graphic that is made at the
+\TEX\ end, it is typeset in a separate run the first time it is needed and
+simply included afterwards, so only the first run of a document pays for it.
+
+\placeversal[ironwork]{W}rought iron is the other predefined style: scrolls
+only, with heavier lines, large spirals with round ends and no leaves at all.
+Because a sprout has to keep its distance from its parent, and that distance
+grows with the width of the lines, these versals are airier than the classic
+ones.
+
+\placeversal[n=3,symmetry=mirror,seed=3]{M}irror symmetry suits letters that
+are symmetric themselves. Every element that is placed gets a mirrored copy, but
+only the original keeps growing, and a sprout may not touch its own copy. Other
+symmetries are point, flip, quad, rotate and dihedral (the last two with an
+order), and three periodic ones that make seamless tiles. The versals on this
+page are made with:
+
+\starttyping
+\placeversal{T}he initials ...
+\placeversal[rubricated][n=3]{R}ubricated ...
+\placeversal[ironwork]{W}rought iron ...
+\placeversal[n=3,symmetry=mirror,seed=3]{M}irror ...
+\stoptyping
+
+\placeversal[n=3,seed=12]{S}ergey Slyusarev made the decorated initials in his
+reproduction of Oliver Byrne's 1847 edition of Euclid's Elements, which he first
+typeset with \CONTEXT\ and later turned into the \LATEX\ package \type {byrne}.
+They are grown by his ornament engine, written in \METAPOST\ (see \hyphenatedurl
+{https://github.com/jemmybutton}). This module is an independent implementation,
+with an engine and shapes of its own, but the idea of letting curls and leaves
+sprout from a frame, from the contours of a letter and from each other comes from
+his work, and we thank him for it.
+
+\stopsection
+
+% \page
+
+\startsection[title={An alphabet}]
+
+A versal can also be used as a box, with a fixed height: \type
+{\versal[height=15mm]{A}} instead of a number of lines. All letters get the same
+cap height and are centered vertically:
+
+\startlinecorrection
+\begingroup
+    \setupalign[flushleft]
+    \lineskip 4mm
+    \lineskiplimit\zeropoint
+    \def\DemoVersal#1{\versal[height=15mm]{#1}\hskip3mm\relax}
+    \dontleavehmode
+    \processcommalist[A,B,C,D,E,F,G,H,I,J,K,L,M,N,O,P,Q,R,S,T,U,V,W,X,Y,Z,?]\DemoVersal
+    \par
+\endgroup
+\stoplinecorrection
+
+Because every letter is centered on its own, the tails of the J and the Q count
+as well, so these letters sit higher than the A. With \type {strut=yes} the box of
+a line is centered instead. The letters then share their baseline, the tails go
+below it and the capitals sit a bit above the middle. A strut is what you want
+when versals stand side by side and their letters have to line up:
+
+\startlinecorrection
+\startcombination[nx=2,ny=1,distance=12mm]
+    {\versal[rubricated][height=22mm]{J}\hskip2mm\relax
+     \versal[rubricated][height=22mm]{A}\hskip2mm\relax
+     \versal[rubricated][height=22mm]{Q}}
+    {\type{strut=no}}
+    {\versal[rubricated][height=22mm,strut=yes]{J}\hskip2mm\relax
+     \versal[rubricated][height=22mm,strut=yes]{A}\hskip2mm\relax
+     \versal[rubricated][height=22mm,strut=yes]{Q}}
+    {\type{strut=yes}}
+\stopcombination
+\stoplinecorrection
+
+\stopsection
+
+\startsection[title={Stages}]
+
+Growth happens in stages. A stage names one or more kinds and a number of rounds:
+\type {curl+twirl:3} is a stage of three rounds of curls and twirls. In a round,
+every place where something can sprout gets one chance: the frame line, the
+contours of the letter and the sides of every curl that was placed before. A kind
+is picked at random and the largest element of that kind that still fits there
+is placed. A weight, as in \type {leaf*2+drop}, makes a kind more likely. The
+stages run one after the other, so the default \type {curl+twirl:3,leaf+drop:3}
+first grows three rounds of curls and then fills the gaps with three rounds of
+leaves. As long as the seed is the same the random choices are the same, so an
+extra round only adds to what is there:
+
+\startlinecorrection
+\startcombination[5*1]
+    {\versal[height=28mm,stages={curl+twirl:1}]{S}}              {\type{curl+twirl:1}}
+    {\versal[height=28mm,stages={curl+twirl:2}]{S}}              {\type{curl+twirl:2}}
+    {\versal[height=28mm,stages={curl+twirl:3}]{S}}              {\type{curl+twirl:3}}
+    {\versal[height=28mm,stages={curl+twirl:3,leaf+drop:1}]{S}}  {\type{curl+twirl:3,}\crlf\type{leaf+drop:1}}
+    {\versal[height=28mm,stages={curl+twirl:3,leaf+drop:3}]{S}}  {\type{curl+twirl:3,}\crlf\type{leaf+drop:3}}
+\stopcombination
+\stoplinecorrection
+
+\stopsection
+
+\startsection[title={Kinds}]
+
+The stroked kinds are \type {curl}, \type {twirl}, \type {scroll}, \type
+{tendril}, \type {stick} and \type {post}, the filled ones \type {leaf}, \type
+{drop}, \type {heart}, \type {berry} and \type {dot}. A stick is a straight line
+that leaves its parent at sixty degrees, a post one that stands upright; both
+sprout on both sides. Dots are detached: they are drawn smaller than the space
+they take, so that they keep the gap also from the element they sprout from:
+
+\startlinecorrection
+\startcombination[4*1]
+    {\versal[height=30mm,stages={stick:8}]{S}}            {\type{stick:8}}
+    {\versal[height=30mm,stages={post:8}]{P}}             {\type{post:8}}
+    {\versal[height=30mm,stages={dot:12}]{D}}             {\type{dot:12}}
+    {\versal[height=30mm,stages={stick+post:5,dot:4}]{X}} {\type{stick+post:5,}\crlf\type{dot:4}}
+\stopcombination
+\stoplinecorrection
+
+The letter and the seed lines are drawn on top, so that the decoration seems to
+grow from behind them. With hearts and some lighter colors for the decoration the
+letters stand out:
+
+\typebuffer[demo-hearts]
+
+\startlinecorrection
+\versal[hearts][height=25mm]{H}\hskip5mm
+\versal[hearts][height=25mm,seed=2]{E}\hskip5mm
+\versal[hearts][height=25mm,seed=3]{A}\hskip5mm
+\versal[hearts][height=25mm,seed=4]{R}\hskip5mm
+\versal[hearts][height=25mm,seed=5]{T}
+\stoplinecorrection
+
+More kinds can be defined at the \METAPOST\ end. When that is done in a
+definitions environment, as below, they are also known in the separate runs:
+
+\typebuffer[demo-definitions]
+
+and used like any other kind (sizes are given in units, so that kinds scale with
+the unit):
+
+\typebuffer[demo-stars]
+
+\startlinecorrection
+\versal[stars][height=25mm]{S}\hskip5mm
+\versal[stars][height=25mm,seed=2]{T}\hskip5mm
+\versal[stars][height=25mm,seed=3]{A}\hskip5mm
+\versal[stars][height=25mm,seed=4]{R}
+\stoplinecorrection
+
+Every element is a scaled copy of its kind. With some \type {randomness}, a range
+of angles, each copy becomes a variant of its own, while the letter and the frame
+stay as they are. Up to about 45 degrees the curls stay round. Beyond that they
+get a sketchy look, and sharp bends can come a bit closer than the gap:
+
+\startlinecorrection
+\startcombination[4*1]
+    {\versal[height=30mm]{V}}               {\type{randomness=0}}
+    {\versal[height=30mm,randomness=20]{V}} {\type{randomness=20}}
+    {\versal[height=30mm,randomness=40]{V}} {\type{randomness=40}}
+    {\versal[height=30mm,randomness=60]{V}} {\type{randomness=60}}
+\stopcombination
+\stoplinecorrection
+
+\stopsection
+
+\startsection[title={Fine tuning}]
+
+\placeversal[n=2,distance=1em]{T}wo lines instead of three, and a full em instead
+of half an em between the versal and the text: this versal is placed with \type
+{n=2} and \type {distance=1em}. The examples below show what the other keys do;
+the ones for the letter and the base size only matter for versals.
+
+A different \type {seed} gives a different versal:
+
+\startlinecorrection
+\startcombination[4*1]
+    {\versal[rubricated][height=30mm]{R}}        {\type{seed=1}}
+    {\versal[rubricated][height=30mm,seed=2]{R}} {\type{seed=2}}
+    {\versal[rubricated][height=30mm,seed=3]{R}} {\type{seed=3}}
+    {\versal[rubricated][height=30mm,seed=4]{R}} {\type{seed=4}}
+\stopcombination
+\stoplinecorrection
+
+The letter is set in the body font in the given \type {style}, and \type
+{textscale} is its cap height relative to the height inside the frame line.
+Letters like the B also get decorations in their holes, unless \type {holes=no}:
+
+\startlinecorrection
+\startcombination[4*1]
+    {\versal[height=30mm]{B}}                {default}
+    {\versal[height=30mm,style=bold]{B}}     {\type{style=bold}}
+    {\versal[height=30mm,textscale=.75]{B}}  {\type{textscale=.75}}
+    {\versal[height=30mm,holes=no]{B}}       {\type{holes=no}}
+\stopcombination
+\stoplinecorrection
+
+The frame line is drawn at \type {offset} from the edge. With \type {frame=off}
+there is no frame line and the decoration only grows from the letter, up to where
+the line would be. The corners are then far from where it starts, so it takes
+more rounds of curls to reach them, here five instead of three:
+
+\startlinecorrection
+\startcombination[3*1]
+    {\versal[height=30mm]{E}}              {default}
+    {\versal[height=30mm,offset=1.5mm]{E}} {\type{offset=1.5mm}}
+    {\versal[height=30mm,frame=off,stages={curl+twirl:5,leaf+drop:3}]{E}}
+        {\type{frame=off}\crlf\type{curl+twirl:5,}\crlf\type{leaf+drop:3}}
+\stopcombination
+\stoplinecorrection
+
+Lines are \type {rulethickness} thick and the automatic gap between elements grows
+with them. The contours of the letter are drawn as well, which makes it a bit
+bolder, unless \type {outline=no}:
+
+\startlinecorrection
+\startcombination[3*1]
+    {\versal[height=37mm]{S}}                               {default}
+    {\versal[height=37mm,rulethickness=1pt]{S}}             {\type{rulethickness=1pt}}
+    {\versal[height=37mm,rulethickness=1pt,outline=no]{S}}  {\type{rulethickness=1pt}\crlf\type{outline=no}}
+\stopcombination
+\stoplinecorrection
+
+A versal is grown at its \type {basesize} and then scaled, so its dimensions, like
+the offset and the rule thickness above, are given for that size. Elements are
+sized in units of \type {unit}, and the \type {gap} between them is automatic
+unless set. A larger base size gives finer decorations, a larger unit coarser
+ones:
+
+\startlinecorrection
+\startcombination[4*1]
+    {\versal[height=30mm]{A}}                {default}
+    {\versal[height=30mm,basesize=30mm]{A}}  {\type{basesize=30mm}}
+    {\versal[height=30mm,unit=2mm]{A}}       {\type{unit=2mm}}
+    {\versal[height=30mm,gap=.5mm]{A}}       {\type{gap=.5mm}}
+\stopcombination
+\stoplinecorrection
+
+The separate run that makes a cached graphic (\type {cache=yes}) gets the body
+font, the colors and the kinds defined with \type {\startdecorationdefinitions}.
+Anything else that a style needs, like a font that is defined in an environment
+file, is loaded there with \type {environment}. With \type {cache=no} a graphic
+is made in the document run itself, which is handy while trying things out:
+
+\starttyping
+\setupversal[environment=my-fonts]
+\versal[cache=no]{F}
+\stoptyping
+
+\stopsection
+
+\startsection[title={Decorations}]
+
+Decorations are boxes of any size. A band can be as wide as the text:
+
+\startbuffer
+\decoration[width=\textwidth,height=14mm,seed=5]
+\stopbuffer
+
+\typebuffer \startlinecorrection \getbuffer \stoplinecorrection
+
+Extra seed lines are \METAPOST\ paths, given with \type {paths}, and they grow on
+both sides. Without a frame line and a background, and with less growth, such a
+band becomes a vine:
+
+\startbuffer
+\decoration
+  [width=\textwidth,height=20mm,frame=off,seed=17,
+   backgroundcolor=,color=darkgreen,leafcolor=darkred,
+   stages={curl+twirl:1,leaf+drop:2},
+   paths={((-75mm,0) .. (-40mm,4mm) .. (0,-4mm)
+             .. (40mm,4mm) .. (75mm,0))}]
+\stopbuffer
+
+\typebuffer \startlinecorrection \getbuffer \stoplinecorrection
+
+A panel is a free area in the middle. The line around it grows outwards, which
+gives a cartouche, and as an overlay the decoration takes the size of the framed
+box:
+
+\startbuffer
+\definedecoration
+  [cartouche]
+  [shape=round,
+   radius=4mm,
+   panel=11mm,
+   panelcolor=white,
+   symmetry=quad]
+
+\defineoverlay
+  [cartouche]
+  [\decorationoverlay[cartouche]]
+
+\definecharacterkerning
+  [cartouche]
+  [factor=0.06]
+
+\framed
+  [background=cartouche,
+   frame=off,
+   width=broad,
+   height=40mm,
+   align={middle,lohi},
+   foregroundstyle=\tfc\WORD\setcharacterkerning[cartouche]]
+  {Decorations with \METAFUN\par}
+\stopbuffer
+
+\typebuffer \startlinecorrection \getbuffer \stoplinecorrection
+
+The cover of this document is a versal as wide as the paper. A base size as large
+as the paper means that it is grown at its real size, a larger unit gives larger
+elements and a single round of leaves keeps it airy:
+
+\typebuffer[demo-cover]
+
+Symmetric medallions need a seed in the middle, and a small panel will do:
+
+\startbuffer
+\decoration
+  [width=45mm,height=45mm,shape=circle,
+   symmetry=rotate,rotations=6,panel=18.5mm]
+\hfill
+\decoration
+  [width=45mm,height=45mm,shape=circle,
+   symmetry=dihedral,rotations=8,panel=18.5mm,
+   color=darkred,backgroundcolor=,stages={curl+twirl:3,leaf+drop:2}]
+\hfill
+\decoration
+  [width=45mm,height=45mm,shape=round,radius=6mm,
+   symmetry=point,backgroundcolor=darkgreen,leafcolor=darkred,
+   stages={curl+twirl:3,heart*3+berry:3}]
+\stopbuffer
+
+\typebuffer \startlinecorrection \getbuffer \stoplinecorrection
+
+A periodic decoration fits against copies of itself. The four copies below are one
+and the same graphic:
+
+\startbuffer
+\definedecoration[tile][width=40mm,height=16mm,symmetry=xtile,seed=7]
+
+\dontleavehmode
+\decoration[tile]\decoration[tile]\decoration[tile]\decoration[tile]
+\stopbuffer
+
+\typebuffer \startlinecorrection \getbuffer \stoplinecorrection
+
+\stopsection
+
+\startsection[title={How it works}]
+
+The decorations are grown in \METAPOST\ from seed lines. The frame line grows
+inwards, the line around a panel outwards, extra paths on both sides and the
+contours of a letter away from the ink. The contours come from the font as
+outlines, and fonts differ in the direction of their contours, so they are
+reversed where needed: outer contours run counterclockwise and holes (contours
+inside an odd number of others) clockwise. The ink is then always on the left
+and growth on the right.
+
+Every element, from a piece of a seed line to the smallest berry, gets a hull: an
+outline around it at the distance \type {gap}. The main rule is that a new
+element may not cross a hull, except the one of its parent, which it has to leave
+close to its stem: within the fraction \type {lead} of its length. A path that
+starts outside a closed curve and does not cross it stays outside, so testing for
+crossings is enough, as long as buds that end up inside a hull are no longer
+used.
+
+New elements sprout from buds, at equal distances along budlines: stretches of
+the seed lines and of the elements, on one side. A kind is a template path with
+its bud at the origin, the parent along the horizontal axis and the free side up.
+A candidate is that path scaled, turned along the budline (and mirrored for its
+side) and moved to a bud. With some randomness the controls of the path are first
+rotated a bit around their points, as \type {randomrotatedcontrols} does, which
+keeps it smooth and its start on the bud. When a budline gets its chance, a
+binary search finds for each bud the largest size that fits, between the \type
+{minsize} and \type {maxsize} of the kind, and the best bud gets the element. The
+free space only shrinks, so a bud remembers what fitted and is skipped when it
+cannot beat the best bud so far. The new element blocks the buds near its stem
+and gets budlines of its own where it is outside the hull of its parent. These
+join in from the next round on. Nothing is moved or removed afterwards.
+
+Most of the time goes into the tests for crossings, so the hulls are kept in a
+grid: a candidate is only compared with the hulls nearby, and only when their
+bounding boxes overlap. For the same reason the seed lines are cut into short
+pieces, each with a hull of its own. Symmetry works as explained for the mirrored
+versals. In a periodic pattern the symmetries are shifts by the size of the tile
+and the seed lines are copied as well, so that what grows near one edge sees what
+grows near the opposite one. Finally the elements are collected per category in
+a few large paths, which keeps the output small.
+
+\stopsection
+
+\startsection[title={The \METAPOST\ end}]
+
+The graphics can also be made directly, with the same parameters (dimensions in
+\METAPOST\ units and stages as a list). These are not cached:
+
+\startbuffer
+\startMPcode
+    draw lmt_versal [
+        text = "G", style = "bold", width = 30mm, height = 30mm,
+        seed = 8, backgroundcolor = "darkblue"
+    ] ;
+    draw lmt_decoration [
+        width = 60mm, height = 30mm, shape = "round", radius = 3mm,
+        symmetry = "mirror", backgroundcolor = "", color = "darkblue",
+        stages = { [ kinds = { "scroll", "curl" }, rounds = 5 ] }
+    ] shifted (70mm,0) ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer \startlinecorrection \getbuffer \stoplinecorrection
+
+\stopsection
+
+\startsection[title={Parameters}]
+
+These keys can be set with \type {\setupversal}, \type {\setupdecoration} and the
+define commands, or passed to \type {\versal}, \type {\placeversal} and \type
+{\decoration}.
+
+\starttabulate[|T|p|]
+\NC n                  \NC lines spanned by a versal (3) \NC \NR
+\NC width height       \NC size; a versal is as high as the lines and square unless set \NC \NR
+\NC distance           \NC between a placed versal and the text \NC \NR
+\NC basesize           \NC size at which a versal is made and then scaled (15mm) \NC \NR
+\NC shape radius       \NC \type {square}, \type {round} or \type {circle}, and the corner radius \NC \NR
+\NC offset frame       \NC from the edge to the frame line, and whether that line is drawn and grows (\type {on}) \NC \NR
+\NC style textscale    \NC of the letter, as elsewhere (\type {bold}, \type {\bf}, \unknown), and its cap height relative to the height inside the frame line (.55) \NC \NR
+\NC strut              \NC what is centered: the letter itself (\type {no}), the box of a line (\type {yes}) or any other \type {\setupstrut} value \NC \NR
+\NC outline holes      \NC draw the contours of the letter, grow in its holes \NC \NR
+\NC panel panelcolor   \NC inset of a free central panel whose line grows outwards, and its color \NC \NR
+\NC paths              \NC extra seed paths (\METAPOST\ code), growing on both sides \NC \NR
+\NC symmetry rotations \NC \type {none point mirror flip quad rotate dihedral tile xtile ytile}, and the number of rotations (6) \NC \NR
+\NC seed randomness    \NC the random seed, and the range of angles over which the controls of grown elements are rotated (0) \NC \NR
+\NC unit gap           \NC unit of the sizes of elements (1mm), distance kept between them (automatic) \NC \NR
+\NC stages             \NC kinds, weights and rounds, as in \type {curl+twirl:3,leaf*2+drop:3} \NC \NR
+\NC color              \NC of the vine, also the default for the next ones \NC \NR
+\NC backgroundcolor    \NC empty for none \NC \NR
+\NC leafcolor framecolor textcolor \NC of filled kinds, the frame lines and the letter \NC \NR
+\NC rulethickness      \NC of the lines \NC \NR
+\NC cache environment  \NC typeset once in a separate run (\type {yes}), files to load there \NC \NR
+\stoptabulate
+
+\stopsection
+
+\stoptext

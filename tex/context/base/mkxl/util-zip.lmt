@@ -64,7 +64,7 @@ local openzipfile, closezipfile, unzipfile, foundzipfile, getziphash, getziplist
  -- https://pkware.cachefly.net/webdocs/casestudies/APPNOTE.TXT
 
     local function update(handle,data)
-        position = data.offset
+        local position = data.offset
         setposition(handle,position)
         local signature = readstring(handle,4)
         if signature == "PK\3\4" then -- 0x04034B50

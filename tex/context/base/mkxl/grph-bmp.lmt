@@ -6,6 +6,7 @@ if not modules then modules = { } end modules ['grph-bmp'] = {
     license   = "see context related readme files"
 }
 
+local type = type
 local random = math.random
 local concat = table.concat
 local context = context
@@ -208,7 +209,7 @@ do
 --         else
 --             content = concat(idat)
 --         end
-local content = idat(pngfile,true)
+        local content = idat(pngfile,true)
         content = zlibdecompress(content)
         if mask then
             content, mask = decodemask(content,xsize,ysize,colordepth,colorspace)
@@ -235,6 +236,36 @@ do
     end
 
     loaders.jpeg = loaders.jpg
+
+end
+
+do
+
+    loaders.tif = function(filename,parameters)
+        -- here the third argument tells to also load the data
+        local b = graphics.identifiers.tif(filename,nil,true)
+        if b and not b.error then
+            local data = b.data
+            if type(data) == "string" then
+                data = { data }
+            end
+            local nx, ny, nz, data = tinytiff.decode(
+                b.data,
+                b.xsize,
+                b.ysize,
+                b.samples_per_pixel,
+                b.compression,
+                b.bits_per_sample,
+                b.fill_order,
+                b.rows_per_strip,
+                b.predictor,
+                b.colormap
+            )
+            return nx, ny, nz, data
+        end
+    end
+
+    loaders.tiff = loaders.tif
 
 end
 

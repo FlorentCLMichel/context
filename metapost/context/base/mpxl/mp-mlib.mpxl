@@ -675,6 +675,15 @@ path    mfun_shade_bbox ;
 
 numeric mfun_shade_height, mfun_shade_width;
 
+% The frame is made of three knots that span the path: the first one, the one farthest away
+% from it, and the one farthest away from the line through these two. We pass them with their
+% (1 based) indices and the number of knots, so that the backend can figure out how the path
+% was transformed after the shade was defined.
+
+numeric mfun_shade_na, mfun_shade_nb, mfun_shade_nk, mfun_shade_dm ;
+pair    mfun_shade_po, mfun_shade_pa, mfun_shade_pb ;
+string  mfun_shade_frame ;
+
 % def mfun_with_shade_method_analyze(expr p) =
 %     mfun_shade_path   := p ;
 %     mfun_shade_bbox   := boundingbox p ;
@@ -721,6 +730,11 @@ def mfun_with_shade_method_analyze(expr p) =
     mfun_shade_ny     := 0 ;
     mfun_shade_dx     := abs(mfun_shade_fx - mfun_shade_lx) ;
     mfun_shade_dy     := abs(mfun_shade_fy - mfun_shade_ly) ;
+    mfun_shade_nk     := 0 ;
+    mfun_shade_na     := 1 ;
+    mfun_shade_po     := point 0 of p ;
+    mfun_shade_pa     := mfun_shade_po ;
+    mfun_shade_dm     := 0 ;
     for i within p :
         mfun_shade_tx := abs(mfun_shade_fx - xpart pathpoint) ;
         mfun_shade_ty := abs(mfun_shade_fy - ypart pathpoint) ;
@@ -734,7 +748,29 @@ def mfun_with_shade_method_analyze(expr p) =
             mfun_shade_ly := ypart pathpoint ;
             mfun_shade_dy := mfun_shade_ty ;
         fi ;
+        mfun_shade_nk := mfun_shade_nk + 1 ;
+        mfun_shade_tx := abs(pathpoint - mfun_shade_po) ;
+        if mfun_shade_tx > mfun_shade_dm :
+            mfun_shade_na := i + 1 ;
+            mfun_shade_pa := pathpoint ;
+            mfun_shade_dm := mfun_shade_tx ;
+        fi ;
     endfor ;
+    mfun_shade_nb := 1 ;
+    mfun_shade_pb := mfun_shade_po ;
+    mfun_shade_dm := 0 ;
+    for i within p :
+        mfun_shade_tx := abs((mfun_shade_pa - mfun_shade_po) crossprod (pathpoint - mfun_shade_po)) ;
+        if mfun_shade_tx > mfun_shade_dm :
+            mfun_shade_nb := i + 1 ;
+            mfun_shade_pb := pathpoint ;
+            mfun_shade_dm := mfun_shade_tx ;
+        fi ;
+    endfor ;
+    mfun_shade_frame := "1 " & ddecimal mfun_shade_po
+        & " " & decimal mfun_shade_na & " " & ddecimal mfun_shade_pa
+        & " " & decimal mfun_shade_nb & " " & ddecimal mfun_shade_pb
+        & " " & decimal mfun_shade_nk ;
 enddef ;
 
 % todo: native bbox
@@ -793,12 +829,24 @@ primarydef p withshademethod m =
     withprescript "sh_first=" & ddecimal point 0 of p % used for support scaling
     withprescript "sh_set_x=" & ddecimal (mfun_shade_nx,mfun_shade_lx) %
     withprescript "sh_set_y=" & ddecimal (mfun_shade_ny,mfun_shade_ly) %
+    withprescript "sh_frame=" & mfun_shade_frame
     if m = "linear" :
         withprescript "sh_type=linear"
         withprescript "sh_factor=1"
         withprescript "sh_center_a=" & ddecimal llcorner p
         withprescript "sh_center_b=" & ddecimal urcorner p
+    % for meshes the path is the mesh, so the above is not used (todo: skip it)
+    elseif (m = "coons") or (m = "tensor") or (m = "triangles") or (m = "lattice") :
+        withprescript "sh_type=" & m
+    % for a function x and y run from 0 upto 1 over the box
+    elseif m = "function" :
+        withprescript "sh_type=function"
+        withprescript "sh_center_a=" & ddecimal llcorner p
+        withprescript "sh_center_b=" & ddecimal urcorner p
     else :
+        if m <> "circular" :
+            hide(report("shades","unknown method " & m & ", circular used"))
+        fi
         withprescript "sh_type=circular"
         withprescript "sh_factor=1.2"
         withprescript "sh_center_a=" & ddecimal center p
@@ -848,6 +896,21 @@ def withshadetransformation expr a =
         decimal (yypart a) & " " &
         decimal (xpart  a) & " " &
         decimal (ypart  a)
+enddef ;
+
+% The centers and radii of the shade are given in its own space, which the transform maps onto
+% the shape, after the path has been used for clipping, so a circular shade can become an ellipse.
+% A macro that calculates the transform from the shape (as in mp-lmtx) does that after its
+% withprescript: an expr argument is evaluated before withshademethod has looked at the shape.
+
+vardef mfun_shade_matrix_do expr a =
+    decimal (xxpart a) & " " & decimal (yxpart a) & " " &
+    decimal (xypart a) & " " & decimal (yypart a) & " " &
+    decimal (xpart  a) & " " & decimal (ypart  a)
+enddef ;
+
+def withshadematrix expr a =
+    withprescript "sh_matrix=" & mfun_shade_matrix_do a
 enddef ;
 
 pair shadedup    ; shadedup    := (0.5,2.5) ;
@@ -901,6 +964,55 @@ def withshadecolors (expr a, b) =
         withprescript "sh_color_a=" & colordecimals a
         withprescript "sh_color_b=" & colordecimals b
     fi
+enddef ;
+
+% The lists of meshes can be long, so they go out in chunks of numbered prescripts (sh_colors_1
+% etc): one long concatenation would copy the growing string over and over again.
+
+string  mfun_shade_list_s ;
+numeric mfun_shade_list_n, mfun_shade_list_k ;
+
+def mfun_shade_list_add (expr s) =
+    hide (
+        mfun_shade_list_s := mfun_shade_list_s & if mfun_shade_list_n > 0 : " " & fi s ;
+        mfun_shade_list_n := mfun_shade_list_n + 1 ;
+    )
+enddef ;
+
+vardef mfun_shade_list_chunk (expr key) =
+    save s ; string s ;
+    mfun_shade_list_k := mfun_shade_list_k + 1 ;
+    s := key & "_" & decimal mfun_shade_list_k & "=" & mfun_shade_list_s ;
+    mfun_shade_list_s := "" ;
+    mfun_shade_list_n := 0 ;
+    s
+enddef ;
+
+def mfun_shade_list (expr key) (text t) =
+    hide(mfun_shade_list_s := "" ; mfun_shade_list_n := 0 ; mfun_shade_list_k := 0 ;)
+    for v = t :
+        mfun_shade_list_add(colordecimals v)
+        if mfun_shade_list_n = 100 : withprescript mfun_shade_list_chunk(key) fi
+    endfor
+    if mfun_shade_list_n > 0 : withprescript mfun_shade_list_chunk(key) fi
+enddef ;
+
+% For meshes: the colors of the corners (or vertices), in path order, or values that are mapped
+% onto colors by withshadecolors or withshadestep. The values from the first to the second number
+% of withshadedomain (default 0 and 1) span these colors; fractions are fractions of that span.
+
+def withshadecolorlist (text t) = mfun_shade_list("sh_colors")(t) enddef ;
+def withshadevalues    (text t) = mfun_shade_list("sh_values")(t) enddef ;
+
+% For withshademethod "function": an expression in x and y (as with lmt_contour), mapped like the
+% values of a mesh, and the number of samples in each direction.
+
+def withshadefunction expr s =
+    withprescript "sh_function=" & s
+enddef ;
+
+def withshaderesolution expr n =
+    withprescript "sh_resolution=" & decimal n
 enddef ;
 
 primarydef a shadedinto b = % withcolor red shadedinto green
@@ -967,6 +1079,8 @@ permanent withshademethod, withshaderadius, withshadeorigin, withshadevector, wi
     withshadetransform, withshadedomain, withshadefactor, withshadecenter, withshadefraction, withshadestep,
     withshadecolors, shadedinto, withshade, shaded, shadedup, shadeddown, shadedleft, shadedright,
     shownshadevector, shownshadedirection, shownshadecenter, shownshadeorigin ;
+
+permanent withshadecolorlist, withshadevalues, withshadefunction, withshaderesolution, withshadematrix ;
 
 % Old macros:
 

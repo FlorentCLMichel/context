@@ -1,0 +1,85 @@
+local common  = fonts.goodies.load("common-math.lfg")
+local presets = common.mathematics.tweaks.presets
+
+-- Newsreader Math comes in three designs (Caption, Regular, Display) with the same glyphs,
+-- so one goodie serves all three; the corners and pairs are measured per design.
+--
+-- The designs have the x-height and cap height of the text at opsz 7, 11 and about 14, so
+-- a size gets the nearest one: Caption up to 9pt, Regular up to 12.5pt, Display above.
+
+return {
+    name        = "newsreader-math",
+    version     = "1.00",
+    comment     = "Goodies that complement Newsreader Math.",
+    author      = "Hans Hagen & Mikael Sundqvist",
+    copyright   = "ConTeXt development team",
+    designsizes = {
+        ["NewsreaderMath"] = {
+            ["9pt"]    = "NewsreaderMathCaptionRegular",
+            ["12.5pt"] = "NewsreaderMathRegular",
+            ["14pt"]   = "NewsreaderMathDisplayRegular",
+            default    = "NewsreaderMathRegular"
+        },
+    },
+    mathematics = {
+        tweaks = {
+            aftercopying = {
+                {
+                    tweak = "checkspacing",
+                },
+                presets.fallbacks     { },
+                presets.moveitalics   { correct = true, corners = "balanced", pairs = true },
+                presets.moveitalics   { correct = true, letters = true },
+                presets.moveintegrals { },
+                presets.wipeitalics   { },
+                {
+                    tweak    = "kerns",
+                    -- the fixes of the check (mtx-context-mathfont), for the Regular design
+                    balanced = {
+                        ["0x1D562.smaller"] = { bottomright = 0.050 }, -- {}^{𝕢 _ 𝐽 ^ 𝐽} 0.0047 em (1 pair)
+                    },
+                },
+                {
+                    tweak = "simplifykerns",
+                },
+                {
+                    tweak = "checkaccents",
+                },
+                {
+                    tweak = "extendaccents",
+                },
+                {
+                    tweak = "flattenaccents",
+                },
+                {
+                    tweak = "copyaccents",
+                },
+                {
+                    tweak = "checkspacing",
+                },
+                {
+                    tweak = "addscripts",
+                },
+                {
+                    tweak = "accentdimensions",
+                },
+                {
+                    tweak = "wipecues",
+                },
+                {
+                    tweak = "addactuarian",
+                },
+                {
+                    tweak = "addequals",
+                },
+                {
+                    tweak   = "addfourier",
+                    variant = 1,
+                },
+                {
+                    tweak = "addprimed",
+                },
+            },
+        },
+    },
+}

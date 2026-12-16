@@ -37,6 +37,11 @@ scripts.google  = scripts.google or { }
 local report    = logs.reporter("google fonts")
 local formatted = string.formatted
 
+local lower     = string.tolower
+local find      = string.find
+local match     = string.match
+local topattern = string.topattern
+
 if not client then
     report("this only works with luametatex")
 end
@@ -132,7 +137,7 @@ local function getlist(pattern)
     if not pattern or pattern == "" then
         pattern = "."
     else
-        pattern = string.topattern(pattern)
+        pattern = topattern(pattern)
     end
     local status, data = client.httprequest {
         url = baseurl,
@@ -145,7 +150,7 @@ local function getlist(pattern)
             for i=1,#list do
                 local li = list[i]
                 local id = li.id
-                if id and string.find(id,pattern) then
+                if id and find(id,pattern) then
                     if #id > size then
                         size = #id
                     end
@@ -188,7 +193,7 @@ local function getfont(fullurl,d)
     local weight = d.weight
     local suffix = file.suffix(fullurl)
     local hash   = url.hashed(fullurl)
-    local name   = hash.path:match("^s/([^/]+)/")
+    local name   = match(hash.path,"^s/([^/]+)/")
     if style and style ~= "" then
         name = name .. "-" .. style
     end
@@ -243,7 +248,7 @@ function scripts.google.download(pattern,force)
         local h  = hash[id]
         local d  = getdetails(id)
         if d then
-            local lfgname = id .. ".lfg"
+            local lfgname = "google-" .. id .. ".lfg"
             if lfs.isfile(lfgname) then
                 local g = table.load(lfgname)
                 local f = g.googlefont
@@ -263,6 +268,19 @@ function scripts.google.download(pattern,force)
                     googlefont = d,
                 }
                 table.save(lfgname,g)
+                local conflicts = { }
+                resolvers.load()
+                local function collect(name,what)
+                    local list = resolvers.findfiles(file.replacesuffix(name,what),"fonts")
+                    if list then
+                        for i=1,#list do
+                            local n = list[i]
+                            if lower(n) ~= lower(name) then
+                                conflicts[#conflicts+1] = n
+                            end
+                        end
+                    end
+                end
                 for j=1,#d do
                     local d = d[j]
                     local u = d.otf or d.ttf
@@ -271,11 +289,22 @@ function scripts.google.download(pattern,force)
                         if okay then
                             yes = yes + 1
                             siz = siz + n
+                            collect(name,"otf")
+                            collect(name,"ttf")
                         else
                             nop = nop + 1
                         end
                         report(fmt,i,j,okay and "+" or "-",id,name)
                     end
+                end
+                if #conflicts > 0 then
+                    report()
+                    report("%2i conflicts:",#conflicts)
+                    report()
+                    for i=1,#conflicts do
+                        report("   %s",conflicts[i])
+                    end
+                    report()
                 end
             else
                 report("collection %a is up-to-date",id)

@@ -27,7 +27,7 @@
 
 \usemodule[art-01]
 
-% \setupbodyfont[libertine]
+\setupbodyfont[libertine]
 
 \setuplanguage[de][goodies={lang-de.llg}]
 \setuplanguage[en][goodies={lang-en.llg}]

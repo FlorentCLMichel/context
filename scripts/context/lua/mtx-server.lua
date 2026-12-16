@@ -1,5 +1,5 @@
 if not modules then modules = { } end modules ['mtx-server'] = {
-    version   = 1.001,
+    version   = 1.002,
     comment   = "companion to mtxrun.lua",
     author    = "Hans Hagen & Taco Hoekwater",
     copyright = "PRAGMA ADE / ConTeXt Development Team",
@@ -12,7 +12,7 @@ local helpinfo = [[
  <metadata>
   <entry name="name">mtx-server</entry>
   <entry name="detail">Simple Webserver For Helpers</entry>
-  <entry name="version">0.10</entry>
+  <entry name="version">1.00</entry>
  </metadata>
  <flags>
   <category name="basic">
@@ -54,14 +54,14 @@ local messages   = server.messages
 
 local f_content_length = formatters["Content-Length: %s\r\n"]
 local f_content_type   = formatters["Content-Type: %s\r\n"]
-local f_error_title    = formatters["<head><title>%s %s</title></head><html><h2>%s %s</h2></html>"]
+local f_error_title    = formatters["<html><head><title>%s %s</title></head><body><h2>%s %s</h2></body></html>"]
 
 local handlers = { }
 
 local function errormessage(client,configuration,n)
     local data = f_error_title(n,messages[n],n,messages[n])
     report("handling error %s: %s",n,messages[n])
-    return handlers.generic(client,configuration,data,nil,true)
+    return handlers.generic(client,configuration,data,'html',true,n)
 end
 
 local validpaths, registered = { }, { }
@@ -75,8 +75,9 @@ function scripts.webserver.registerpath(name)
     end
 end
 
-function handlers.generic(client,configuration,data,suffix,iscontent)
+function handlers.generic(client,configuration,data,suffix,iscontent,status)
     local name = data
+    local status = status or 200
     if not iscontent then
         report("requested file: %s",name)
         local fullname = joinpath(configuration.root,name)
@@ -96,7 +97,7 @@ function handlers.generic(client,configuration,data,suffix,iscontent)
     end
     if data and data ~= "" then
         return {
-            status = 200,
+            status = status,
             body   = data,
             mime   = suffix and mimetypes[suffix],
 --             headers = {
@@ -148,7 +149,7 @@ function handlers.lua(client,configuration,filename,suffix,iscontent,hashed) -- 
             end
         else
             report("problematic script: %s",filename)
-            return errormessage(client,configuration,404)
+            return errormessage(client,configuration,500)
         end
     end
     if result then
@@ -170,7 +171,7 @@ function handlers.lua(client,configuration,filename,suffix,iscontent,hashed) -- 
                 return action(client,configuration,result.filename,suffix,false) -- filename
             else
                 report("no content of filename in result")
-                return errormessage(client,configuration,404)
+                return errormessage(client,configuration,204)
             end
         else
             report("no valid result")
@@ -260,7 +261,7 @@ function scripts.webserver.run(configuration)
                         return action(client,configuration,filename,suffix,false,hashed) -- filename and no content
                     else
                         report("invalid action: %s",filename)
-                        return errormessage(client,configuration,404)
+                        return errormessage(client,configuration,400)
                     end
                 elseif filename then
                     report("requested action: %s",filename or "?")
@@ -278,11 +279,11 @@ function scripts.webserver.run(configuration)
                         return action(client,configuration,filename,suffix,false,hashed) -- filename and no content
                     else
                         report("invalid action: %s",filename or "?")
-                        return errormessage(client,configuration,404)
+                        return errormessage(client,configuration,500)
                     end
                 else
                     report("invalid request")
-                    return errormessage(client,configuration,404)
+                    return errormessage(client,configuration,400)
                 end
             end
         end

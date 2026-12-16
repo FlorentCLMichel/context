@@ -127,7 +127,7 @@
 # define luametatex_release          10
 # define luametatex_version_string   "2.11.10"
 # define luametatex_version_number   211.10
-# define luametatex_functionality    20261029
+# define luametatex_functionality    20261214
 # define luametatex_distribution     "regular" /* LMT_DISTRIBUTION_USED */
 # define luametatex_name_camelcase   "LuaMetaTeX"
 # define luametatex_name_lowercase   "luametatex"
@@ -305,6 +305,7 @@ extern version_state_info lmt_version_state;
 
 # define delayed_glue_supported 0
 
+# include "utilities/auxstream.h"
 # include "utilities/auxarithmetic.h"
 # include "utilities/auxmemory.h"
 # include "utilities/auxposit.h"
@@ -325,6 +326,7 @@ extern version_state_info lmt_version_state;
 
 # include "libraries/hnj/hnjhyphen.h"
 
+# include "tex/texdumpdata.h"
 # include "tex/texexpand.h"
 # include "tex/texmarks.h"
 # include "tex/texconditional.h"
@@ -346,9 +348,9 @@ extern version_state_info lmt_version_state;
 # include "tex/texlocalboxes.h"
 # include "tex/texpackaging.h"
 # include "tex/texscanning.h"
+# include "tex/texmatcher.h"
 # include "tex/texbuildpage.h"
 # include "tex/texmaincontrol.h"
-# include "tex/texdumpdata.h"
 # include "tex/texnodes.h"
 # include "tex/texspecifications.h"
 # include "tex/texdirections.h"
@@ -362,6 +364,7 @@ extern version_state_info lmt_version_state;
 # include "tex/texfont.h"
 # include "tex/texbalance.h"
 # include "tex/texlanguage.h"
+# include "tex/texideas.h"
 # include "lua/lmtcallbacklib.h"
 # include "lua/lmttokenlib.h"
 # include "lua/lmtnodelib.h"

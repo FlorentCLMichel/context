@@ -436,6 +436,7 @@
    \c!height=\textheight,
    \c!command=, % \noteparameter\c!numbercommand, % (command in enumeration) too messy, called twice
    \c!separator=,%
+  %\c!compress=\v!no,
    \c!textcommand=\high,
    \c!textstyle=\tx,
   %\c!textcolor=,
@@ -818,12 +819,49 @@
    \hpack to .5\emwidth{}%
    \glettonothing\lastnotesymbol}
 
+% hlist:n insert
+% hlist:n insert hlist:s hlist:n insert
+% hlist:n insert hlist:s hlist:n insert hlist:s hlist:n insert
+
+% todo: push pop drop shortcuts
+% todo: \localcontrolledrepeat
+% todo: \localcontrolledloop
+
+\protected\def\strc_notes_compress_separator
+  {\begingroup
+   \scratchcounter\zerocount
+   \doloop {%
+     \ifnum\lastnodetype=\insertnodecode
+       \advance\scratchcounter\plusone
+       \clf_pickupnode action {push}\relax
+     \orelse\ifnum\lastnodetype=\hlistnodecode
+       \clf_pickupnode action {push}\relax
+     \orelse\ifnum\lastnodetype=\penaltynodecode
+       \clf_pickupnode
+    %\orelse\ifnum\lastnodetype=\glyphnodecode
+     \else
+       \exitloop
+     \fi}%
+   \dorecurse\scratchcounter{%
+     \ifnum\recurselevel=\plusone
+       \clf_pickupnode action  {pop}\relax % number
+     \else
+       \clf_pickupnode action {drop}\relax % number
+       \clf_pickupnode action {drop}\relax % separator
+       \hpack{}% placeholder
+       \hpack{}% placeholder
+     \fi
+     \clf_pickupnode action  {pop}\relax}% insert
+   \endgroup}
+
 \protected\def\strc_notes_inject_separator % patch by WS due to request on list
   {\edef\p_textseparator{\noteparameter\c!textseparator}%
    \ifempty\p_textseparator
      \kern{\noteparameter\c!distance}%
    \else
-     % skip or kern
+     \ifcstok{\noteparameter\c!compress}\v!yes
+        \strc_notes_compress_separator
+     \fi
      \nobreak
      \hbox\bgroup
        \usenotestyleandcolor\c!textstyle\c!textcolor

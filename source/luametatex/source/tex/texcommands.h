@@ -903,6 +903,8 @@ typedef enum xray_codes {
     show_code_stack_code, /*tex |\showcodestack| */
     show_tokens_code,     /*tex |\showtokens|, must be odd! */
     show_ifs_code,        /*tex |\showifs| */
+    /* */
+    show_private_idea_code,
 } xray_codes;
 
 # define last_xray_code show_ifs_code
@@ -1425,6 +1427,7 @@ typedef enum tex_math_script_codes {
     ignore_empty_super_script_code  = 0x10,
     ignore_empty_sub_script_code    = 0x20,
     ignore_empty_prime_script_code  = 0x40,
+    aligned_pre_scripts_code        = 0x80,
 } tex_math_script_codes;
 
 /*tex

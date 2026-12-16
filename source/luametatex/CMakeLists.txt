@@ -34,6 +34,10 @@ endif ()
 
 set(CMAKE_C_STANDARD_REQUIRED OFF) # OFF is default
 
+if (UNIX AND NOT APPLE)
+    add_compile_definitions(_GNU_SOURCE)
+endif()
+
 # set(CMAKE_C_EXTENSIONS ON) # ON is default
 
 # https://sourceforge.net/p/predef/wiki/OperatingSystems/
@@ -231,6 +235,27 @@ if (MSVC)
 
         add_compile_definitions(LMT_COMPILER_USED="clang")
 
+        if (CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|x86_64|amd64|X86_64)$")
+            set(_lmt_rt_arch "x86_64")
+        elseif (CMAKE_SYSTEM_PROCESSOR MATCHES "^(ARM64|aarch64|arm64)$")
+            set(_lmt_rt_arch "aarch64")
+        else()
+            set(_lmt_rt_arch "${CMAKE_SYSTEM_PROCESSOR}")
+        endif()
+
+        execute_process(
+            COMMAND "${CMAKE_C_COMPILER}" "-print-file-name=clang_rt.builtins-${_lmt_rt_arch}.lib"
+            OUTPUT_VARIABLE _lmt_builtins_lib
+            OUTPUT_STRIP_TRAILING_WHITESPACE
+            ERROR_QUIET
+        )
+
+        if (_lmt_builtins_lib AND EXISTS "${_lmt_builtins_lib}")
+            link_libraries("${_lmt_builtins_lib}")
+        else()
+            link_libraries("clang_rt.builtins-${_lmt_rt_arch}.lib")
+        endif()
+
     else()
 
         add_compile_options(
@@ -326,6 +351,7 @@ else()
 
         -Wcast-align
         -Wcast-qual
+        -Wjump-misses-init
 
         -Wno-unknown-pragmas
         -Wno-unused-result
@@ -336,7 +362,7 @@ else()
     #
     # add_compile_definitions(__STDC_WANT_LIB_EXT2__=1)
 
-    if (((DEFINED LMT_OPTIMIZE) OR (DEFINED LMT_STRIP)) AND NOT LMT_DEBUG)
+    if (((DEFINED LMT_OPTIMIZE) OR (DEFINED LMT_STRIP)) AND NOT LMT_DEBUG AND NOT MSVC)
         if (${CMAKE_SYSTEM_NAME} MATCHES "Darwin")
             # skip
         elseif (${CMAKE_SYSTEM_NAME} MATCHES "ARM64")
@@ -448,12 +474,12 @@ if ((DEFINED LMT_OPTIMIZE) AND NOT LMT_DEBUG)
         #
         set(CMAKE_C_VISIBILITY_PRESET hidden)
 
-        if (CMAKE_C_COMPILER_ID MATCHES "Clang")
-            # already -03
+        if (MSVC AND CMAKE_C_COMPILER_ID MATCHES "Clang")
+            add_link_options(/mllvm:-import-instr-limit=250)
+        elseif (CMAKE_C_COMPILER_ID MATCHES "Clang")
             add_compile_options(-mllvm -import-instr-limit=250)
             add_link_options(-mllvm -import-instr-limit=250)
         elseif (CMAKE_C_COMPILER_ID STREQUAL "GNU")
-            # already -03
             add_link_options(-fwhole-program)
         elseif (MSVC)
             add_link_options(/LTCG:STATUS /OPT:REF /OPT:ICF)
@@ -489,6 +515,10 @@ elseif (MSVC)
 elseif (CMAKE_C_COMPILER MATCHES "musl-gcc")
     # Disable mimalloc for musl static builds to prevent allocator symbol collisions
   # unset(luametatex_use_mimalloc)
+elseif (APPLE AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$" AND NOT ("x86_64" IN_LIST CMAKE_OSX_ARCHITECTURES))
+    # Keith, 18 Nov 2026: tested on osx arm64 (format made, book set, identical print);
+    # not for intel or universal builds
+    set(luametatex_use_mimalloc 1)
 elseif (CMAKE_HOST_APPLE AND NOT (${CMAKE_C_COMPILER} MATCHES "arm"))
     # fails on the osx intel
 elseif (${CMAKE_SYSTEM_PROCESSOR} MATCHES "armv7l")
@@ -533,6 +563,7 @@ include(cmake/qrcodegen.cmake)
 include(cmake/nanojpeg.cmake)
 include(cmake/triangles.cmake)
 include(cmake/xzembedded.cmake)
+include(cmake/tiff_g4.cmake)
 
 # include(cmake/qhull.cmake)
 

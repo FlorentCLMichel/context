@@ -117,7 +117,8 @@
 %D We inherit some settings:
 
 \setuplayoutelement
-  [  \c!leftstyle=\layoutelementparameter\c!style,
+  [      \c!reset=\v!normal, % new per 2026-11-20 (WS)
+     \c!leftstyle=\layoutelementparameter\c!style,
    \c!middlestyle=\layoutelementparameter\c!style,
     \c!rightstyle=\layoutelementparameter\c!style,
      \c!leftcolor=\layoutelementparameter\c!color,
@@ -126,6 +127,7 @@
      \c!leftwidth=\layoutelementparameter\c!width,
    \c!middlewidth=\layoutelementparameter\c!width,
     \c!rightwidth=\layoutelementparameter\c!width]
+
 
 %D \macros
 %D  {noheaderandfooterlines,notopandbottomlines}
@@ -412,12 +414,29 @@
 \def\page_layouts_reset_element_status_current
   {\xtoksapp\t_page_layouts_texts{\page_layouts_set_element_status_current{\currentlayoutelement}}}
 
+% \protected\def\page_layouts_set_element_status_normal#vertical%
+%   {\gletcsname\namedlayoutelementhash{#vertical}\c!state\endcsname\v!normal
+%    \page_layouts_synchronize_element{#vertical}}
+
+% \protected\def\page_layouts_set_element_status_current#current%
+%   {\gletcsname\namedlayoutelementhash{#current}\c!state\endcsname\v!normal}
+
 \protected\def\page_layouts_set_element_status_normal#vertical%
-  {\gletcsname\namedlayoutelementhash{#vertical}\c!state\endcsname\v!normal
+  {\gdefcsname\namedlayoutelementhash{#vertical}\c!state\endcsname{\namedlayoutelementparameter{#vertical}\c!reset}%
    \page_layouts_synchronize_element{#vertical}}
 
 \protected\def\page_layouts_set_element_status_current#current%
-  {\gletcsname\namedlayoutelementhash{#current}\c!state\endcsname\v!normal}
+  {\gdefcsname\namedlayoutelementhash{#current}\c!state\endcsname{\namedlayoutelementparameter{#current}\c!reset}}
+
+\appendtoks
+    \ifcstok{\layoutelementparameter\c!state}\v!normal
+      \letlayoutelementparameter\c!reset\v!normal
+    \orelse\iflastnamedcs\v!start
+      \letlayoutelementparameter\c!reset\v!normal
+    \orelse\iflastnamedcs\v!stop
+      \letlayoutelementparameter\c!reset\v!stop
+    \fi
+\to \everysetuplayoutelement
 
 \permanent\protected\def\resetlayouttextlines % public
   {\ifempty\t_page_layouts_texts

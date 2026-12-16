@@ -126,7 +126,7 @@ function parsers.settings_to_hash(str,existing)
             for k, v in next, str do
                 existing[k] = v
             end
-            return exiting
+            return existing
         else
             return str
         end
@@ -157,7 +157,7 @@ function parsers.settings_to_hash_tolerant(str,existing)
             for k, v in next, str do
                 existing[k] = v
             end
-            return exiting
+            return existing
         else
             return str
         end
@@ -176,7 +176,7 @@ function parsers.settings_to_hash_strict(str,existing)
             for k, v in next, str do
                 existing[k] = v
             end
-            return exiting
+            return existing
         else
             return str
         end

@@ -410,6 +410,7 @@ typedef enum specification_codes {
     orphan_line_factors_code,
     math_forward_penalties_code,
     math_backward_penalties_code,
+    hyphen_demerits_code,
     integer_list_code,
     dimension_list_code,
     posit_list_code,
@@ -417,7 +418,7 @@ typedef enum specification_codes {
 } specification_codes;
 
 # define first_specification_code       par_shape_code
-# define last_specification_code        math_backward_penalties_code
+# define last_specification_code        hyphen_demerits_code
 # define first_specification_list_code  integer_list_code
 # define last_specification_list_code   posit_list_code
 
@@ -529,6 +530,7 @@ typedef enum int_codes {
     no_output_box_error_code,
     new_line_char_code,
     end_line_char_code,
+    lua_line_char_code,
     language_code,
     font_code,
     hyphenation_mode_code,
@@ -540,6 +542,7 @@ typedef enum int_codes {
     local_hang_after_code,
     adjust_spacing_code,
     protrude_chars_code,
+    protrusion_factor_code,
     glyph_options_code,
     discretionary_options_code,
     overload_mode_code,
@@ -635,6 +638,7 @@ typedef enum int_codes {
     default_hyphen_char_code,           /*tex value of |\hyphenchar| when a font is loaded */
     default_skew_char_code,             /*tex value of |\skewchar| when a font is loaded */
  // end_line_char_code,                 /*tex character placed at the right end of the buffer */
+ // lua_line_char_code,                 /*tex character interpreted as an end of line in a lua string */
  // new_line_char_code,                 /*tex character that prints as |print_ln| */
  // language_code,                      /*tex current language */
  // font_code,                          /*tex current font */
@@ -991,7 +995,7 @@ extern void tex_initialize_equivalents  (void);
 extern void tex_synchronize_equivalents (void);
 extern void tex_initialize_undefined_cs (void);
 extern void tex_dump_equivalents_mem    (dumpstream f);
-extern void tex_undump_equivalents_mem  (dumpstream f);
+extern void tex_undump_equivalents_mem  (undumpstream f);
 
 /*tex
     The more low level |_field| shortcuts are used when we (for instance) work with copies, as done
@@ -1557,6 +1561,7 @@ extern void tex_word_define        (int g, halfword p, halfword w);
 # define double_hyphen_demerits_par       integer_parameter(double_hyphen_demerits_code)
 # define double_penalty_mode_par          integer_parameter(double_penalty_mode_code)
 # define end_line_char_par                integer_parameter(end_line_char_code)
+# define lua_line_char_par                integer_parameter(lua_line_char_code)
 # define error_context_lines_par          integer_parameter(error_context_lines_code)
 # define error_recovery_mode_par          integer_parameter(error_recovery_mode_code)
 # define escape_char_par                  integer_parameter(escape_char_code)
@@ -1663,6 +1668,7 @@ extern void tex_word_define        (int g, halfword p, halfword w);
 # define pre_short_inline_penalty_par     integer_parameter(pre_short_inline_penalty_code)
 # define pre_tolerance_par                integer_parameter(pre_tolerance_code)
 # define protrude_chars_par               integer_parameter(protrude_chars_code)
+# define protrusion_factor_par            integer_parameter(protrusion_factor_code)
 # define right_hyphen_min_par             integer_parameter(right_hyphen_min_code)
 # define right_twin_demerits_par          integer_parameter(right_twin_demerits_code)
 # define saving_hyph_codes_par            integer_parameter(saving_hyph_codes_code)
@@ -1759,6 +1765,7 @@ extern void tex_word_define        (int g, halfword p, halfword w);
 # define output_routine_par               toks_parameter(output_routine_code)
 
 # define adjacent_demerits_par            specification_parameter(adjacent_demerits_code)
+# define hyphen_demerits_par              specification_parameter(hyphen_demerits_code)
 # define balance_passes_par               specification_parameter(balance_passes_code)
 # define balance_shape_par                specification_parameter(balance_shape_code)
 # define balance_final_penalties_par      specification_parameter(balance_final_penalties_code)

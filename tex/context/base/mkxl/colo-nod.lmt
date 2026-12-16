@@ -7,17 +7,15 @@ if not modules then modules = { } end modules ['node-tra'] = {
 }
 
 local nuts              = nodes.nuts
-
 local setattrs          = nuts.setattrs
-
 local privateattributes = attributes.private
 
-local a_colormodel      <const> = privateattributes('colormodel')
-local a_color           <const> = privateattributes('color')
-local a_transparency    <const> = privateattributes('transparency')
+local a_colormodel   <const> = privateattributes('colormodel')
+local a_color        <const> = privateattributes('color')
+local a_transparency <const> = privateattributes('transparency')
 
-local colors            = { }
-nuts.colors             = colors
+local colors = { }
+nuts.colors  = colors
 
 function colors.set(n,ma,ca,ta) -- we could also do layers here
     if ca then
@@ -33,7 +31,8 @@ function colors.set(n,ma,ca,ta) -- we could also do layers here
         end
     elseif ta then
         if ta > 0 then
-            setattr(n,a_transparency,ta)
+            -- We could use the singular but we seldom end up here.
+            setattrs(n,a_transparency,ta)
         end
     end
     return n

@@ -317,8 +317,10 @@ do -- png | jpg | profiles
 
     -- [[convert %?colorspace: -colorspace "%colorspace%" ?%]]
 
-    local rgbprofile  = "srgb_v4_icc_preference.icc" -- srgb.icc
-    local cmykprofile = "isocoated_v2_eci.icc"       -- isocoated_v2_300_eci.icc
+    -- the defaults are shipped (as colo-imp-*)
+
+    local rgbprofile  = "srgb-v4.icc"         -- srgb_v4_icc_preference.icc srgb.icc
+    local cmykprofile = "fogra39l_coated.icc" -- isocoated_v2_eci.icc isocoated_v2_300_eci.icc
 
     directives.register("graphics.conversion.rgbprofile", function(v) rgbprofile  = type(v) == "string" and v or rgbprofile  end)
     directives.register("graphics.conversion.cmykprofile",function(v) cmykprofile = type(v) == "string" and v or cmykprofile end)

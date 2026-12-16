@@ -15,7 +15,7 @@ if not modules then modules = { } end modules ['math-act'] = {
 -- we go).
 
 local type, next, tonumber, tostring, rawget = type, next, tonumber, tostring, rawget
-local fastcopy, copytable, insert, remove, concat = table.fastcopy, table.copy, table.insert, table.remove, table.concat
+local fastcopy, copytable, insert, remove, concat, merged = table.fastcopy, table.copy, table.insert, table.remove, table.concat, table.merged
 local gsub, lower = string.gsub, string.lower
 local byte = string.byte
 local max = math.max
@@ -74,6 +74,7 @@ local d_scratchrightoffset <const> = tex.isdimen("scratchrightoffset")
 
 local use_math_goodies = true   directives.register("math.nogoodies",    function(v) use_math_goodies = not v end)
 local checkitalics     = false  trackers  .register("math.checkitalics", function(v) checkitalics     =     v end)
+local cornerkerns      = false  directives.register("math.cornerkerns",  function(v) cornerkerns      =     v end) -- preset or none
 
 local function registerdone(done,unicode)
     if not trace_tweaking then
@@ -279,7 +280,7 @@ local function privatemath(t,k)
     local v = 1
     if m then
         v = rawget(t,m) or 1
---         print("mapped",k,m)
+--  ("mapped",k,m)
     end
     t[k] = v
     return v
@@ -321,8 +322,8 @@ setmetatableindex(factors,privatemath)
                                 if trace_defining and oldvalue ~= newvalue then
                                     report_math("overloading math parameter %a: %S => %S",name,oldvalue or 0,newvalue)
                                 end
-newvalue = newvalue * (factors and factors[name] or 1)
--- print("!!!!!!",name,oldvalue,newvalue,(factors and factors[name] or 1))
+                                newvalue = newvalue and newvalue * (factors and factors[name] or 1) -- a string comes below
+                             -- print("!!!!!!",name,oldvalue,newvalue,(factors and factors[name] or 1))
                                 mathparameters[name] = newvalue
                             end
                             for name, value in next, parameters do
@@ -539,6 +540,8 @@ local detail  do
                             end
                         elseif list == "flataccent" then
                             return c.flataccent
+                        elseif list == "smaller" then
+                            return c.smaller -- the script size, as for 0x1D45E.smaller
                         end
                     end
                 end
@@ -629,6 +632,9 @@ end
 -- end
 
 do
+
+    -- We tested with generated top- and bottom anchors but font an/or manual anchoring
+    -- combined with tweaks is superior.
 
     local stepper     = utilities.parsers.stepper
     local count       = 0
@@ -1022,23 +1028,28 @@ do
             local targetcharacters   = target.characters
             local originalcharacters = original.characters
             local done               = false
+            local tweaked            = target.tweakedpairs or { } -- these win over measured ones
 
             local function add(v,n)
-                local chardata = targetcharacters[mathgaps[n] or n]
+                local slot     = mathgaps[n] or n
+                local chardata = targetcharacters[slot]
                 if chardata then
                     local width = chardata.width
                     if width then
                         local kerns = chardata.kerns or { }
+                        local seen  = tweaked[slot] or { }
                         for kk, vv in next, v do
                             stepper(kk,function(nn) -- todo: also make stepper accept a table
                                 local t = mathgaps[nn] or nn
                                 if t then
                                     kerns[t] = vv * width
+                                    seen[t]  = true
                                     done = registerdone(done,t)
                                 end
                             end)
                         end
                         chardata.kerns = kerns
+                        tweaked[slot]  = seen
                     end
                 end
             end
@@ -1067,6 +1078,7 @@ do
          --     end
          -- end
 
+            target.tweakedpairs = tweaked
             feedback_tweak("kernpairs",target,original,done)
         end
     end
@@ -1500,11 +1512,1225 @@ do
 
     function mathtweaks.moveitalics(target,original,parameters)
         wipe("moveitalics",target,original,parameters,"italic",true)
+        if parameters.corners then
+            -- measured after all tweaks, see cornerkerns
+            target.cornerkerns = parameters.corners
+        end
+        if parameters.pairs then
+            -- idem, the kern pairs that go with them (true or a factor)
+            target.cornerpairs = parameters.pairs
+        end
     end
 
  -- function mathtweaks.fixdigits(target,original,parameters)
  --     mathtweaks.fixanchors(target,original,{ list = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 } })
  -- end
+
+end
+
+do
+
+    -- In LuaMetaTeX (and ConTeXt) we use cornerkerns to position pre and postscripts. When a
+    -- font has staircase kerns we reduce these to cornerkerns. The italic correction is added
+    -- to the width and becomes a negative right bottom kern. As usual, in the goodie file one
+    -- can overload these kerns.
+    --
+    -- We also have inter-character kerns and these are mostly there to compensate for left
+    -- and right side bearings that are a compromise.
+    --
+    -- As side effect of more advanced expansion, protrusion and character kerning we also took
+    -- a look at cornerkerns and math kerns. A few weeks of coding and testing with the help
+    -- of various llm based tools we got a subsystem that makes for better kerns, which saves
+    -- us the trouble of defining all by hand.
+    --
+    -- The code below is therefore a co-product with comments taken from conversations with
+    -- these tools. The code is a mixed bag because getting efficient code is something that
+    -- is needed in a TeX environment and that's up to us as we know how all bits and pieces
+    -- work together. There's also the visual aspect: numbers tell a lot but not the whole
+    -- story, so one needs to carefully plan and prompt.
+
+    -- Corner kerns are deduced from the shapes. The option corners of moveitalics (a preset,
+    -- like "balanced" or a table with factor and limit) asks for them and they are measured
+    -- after all tweaks (see tweakaftercopyingfont), so with the final widths, offsets and
+    -- effects taken into account; a goodie can also end with this tweak. All glyphs get them
+    -- but a few that other rules place (see below). Per corner we take the least white between
+    -- the ink and the edge of the box over the rows where a script meets that corner:
+    --
+    --   top left     : from the lowest bottom of a superscript up, SuperscriptBottomMin
+    --   top right    : from halfway between that and the normal bottom of a superscript up,
+    --                  (SuperscriptShiftUp + SuperscriptBottomMin) / 2
+    --   bottom right : up to the highest top of a lone subscript, SubscriptTopMax
+    --   bottom left  : up to the x-height, AccentBaseHeight, so a short superscript as a whole
+    --
+    -- These are the defaults of the math parameters TopLeftKernBottom, TopRightKernBottom,
+    -- BottomRightKernTop and BottomLeftKernTop, which a goodie can set; the engine uses the same.
+    -- When the other glyph reaches beyond the band of a corner, the engine lets that corner use
+    -- the whole side, the larger of its two kerns on that side: the top left corner of a
+    -- subscript and the top right one of a presubscript when the nucleus reaches below, the
+    -- bottom right one of a presuperscript and the bottom left one of a superscript when the
+    -- nucleus reaches above, and the top right one of a nucleus when its superscript reaches
+    -- below. Capitals hardly reach above an x-height superscript, so A^V keeps its tuck.
+    --
+    -- A corner closes by factor times the white beyond normal, the larger of the white of "n" in
+    -- that corner and the sidebearing of the glyph on that side, at most limit (em), and it opens
+    -- by the factor of balanced times the white that it lacks with respect to the sidebearing of
+    -- n on that side, at most the limit of balanced, in all presets: a preset says how far a
+    -- script may come in, an opening only gives back white. Ink that sticks out of the box opens
+    -- the corner that much more than ink at the edge does, so that the script keeps its white.
+    -- The kerns replace the four corner kerns, also the -italic that moveitalics put in the
+    -- bottom right one, so goodies need not set these for letters, and the staircase kerns of
+    -- the font, which the engine would otherwise take for that corner while the script has a
+    -- measured one. A corner that a kerns tweak sets keeps that value, so a goodie can fix one
+    -- (best at the end of the tweaks, where the width is final), and the fixes that a kerns
+    -- tweak has for a preset (moderate, balanced, extreme next to its list) come after the
+    -- measurement of that preset.
+
+    local corners         = fonts.rendering.corners
+    local cornersrows     = corners.rows
+    local cornerswhites   = corners.whites
+    local cornersplace    = corners.place
+    local cornerscombined = corners.combined
+
+    -- The above helpers use functions from the render library that renders and analyzes the glyph
+    -- in a way that suits our purpose(s). Rendering is only interfaced in MetaFun so that we can
+    -- visualize matters.
+
+    local cornerpresets = {
+        moderate = { factor = 0.50, limit = 0.15 },
+        balanced = { factor = 0.75, limit = 0.25 },
+        extreme  = { factor = 1.00, limit = 0.35 },
+    }
+
+    mathematics.cornerpresets = cornerpresets
+
+    -- These are the options with which a glyph is rendered in the frame of a letter or, for
+    -- a fence glyph, of its ink, with as many pixels per unit. The target_height is a adapted
+    -- to actual glyph.
+
+    local measuring = {
+        version       = 10,
+        target_height = 270, -- pixels for 1.35 em, so about 0.005 em per pixel
+        grid          = 4,
+        steps         = 12,
+        ink_threshold = 0.50,
+    }
+
+    -- What gets measured is what math uses. That is every character with a shape (also in a
+    -- private slot: a smaller variant, an alternate, the calligraphic alphabets of math-map),
+    -- but those that run right to left, combining marks, and those that characters.data gives
+    -- a class whose scripts other rules place: large operators, integrals, radicals, primes,
+    -- accents and the over and under braces (see measurable); and no dingbats, box drawing,
+    -- accented or Cyrillic text letters, nor glyphs of the font that nothing reaches (see
+    -- mathused). Size variants and the parts of extensibles are left out, but for those of the
+    -- fences (open, close, middle, delimiter): these get their size variants and the top and
+    -- bottom part of their extensible measured, in bands of their own.
+
+    local rtl     = { al = true, an = true, r = true }
+    local marks   = { mn = true, me = true }
+    local fences  = { open = true, close = true, middle = true, delimiter = true }
+    local skipped = {
+        operator  = true, integral  = true, root         = true, radical = true, prime = true,
+        topaccent = true, botaccent = true, bottomaccent = true, over    = true, under = true,
+    }
+
+    -- A fence class anywhere makes a fence. Otherwise the math class, the usual meaning,
+    -- decides, and without one a spec (another use by name) that is not left out is enough. We
+    -- need to keep odd cases in mind: the italic T is a variable that can also be the transpose,
+    -- ⊥ has only specs, √ can also be ordinary, alphabets have gaps. The integrals stay out,
+    -- also those that have no class (the subset of the tweaks).
+
+    local integrals = table.tohash(mathtweaks.subsets.integrals)
+
+    local function measurable(d) -- "glyph", "fence" or nothing
+        if rtl[d.direction] or marks[d.category] or integrals[d.unicodeslot] then
+            return
+        end
+        local class = d.mathclass
+        local spec  = d.mathspec
+        local what  = (class and not skipped[class] or not (class or spec)) and "glyph"
+        if fences[class] then
+            return "fence"
+        end
+        if spec then
+            for i=1,#spec do
+                local s = spec[i].class
+                if fences[s] then
+                    return "fence"
+                elseif not (class or skipped[s]) then
+                    what = "glyph"
+                end
+            end
+        end
+        return what
+    end
+
+    -- What the last loop of cornerlist measures, with the alternates that go with it: what has
+    -- a class or a spec, letters and digits without one only of Basic Latin, Greek, the math
+    -- alphabets and the letterlike symbols (and dotless i and j), and other characters only as
+    -- math symbol. A glyph of the font without a code (or in the private area) is measured only
+    -- as such an alternate. The slots that tweaks and math-map fill come after those of the font.
+
+    local firsthidden = fonts.privateoffsets.textbase      -- glyphs of the font without a code
+    local lasthidden  = fonts.privateoffsets.textextrabase -- then slots of tweaks
+
+    local function mathused(u)
+        if u >= 0xE000 and u < 0xF900 or u >= firsthidden and u < lasthidden then
+            return false
+        end
+        local d = rawget(chardata,u)
+        if not d or d.mathclass or d.mathspec then
+            return true
+        end
+        local c = d.category
+        if c == "lu" or c == "ll" or c == "nd" then
+            return u <= 0x7A or (u >= 0x391 and u <= 0x3F5) or (u >= 0x1D400 and u <= 0x1D7FF)
+                or (u >= 0x2100 and u <= 0x214F) or u == 0x131 or u == 0x237
+        end
+        return c == "sm"
+    end
+
+    local fields = { "tl", "tr", "bl", "br" }
+    local names  = { tl = "topleft", tr = "topright", bl = "bottomleft", br = "bottomright" }
+    local sides  = { tl = "left",    tr = "right",    bl = "left",       br = "right" }
+
+    -- The cache is indexed by unicode, the slot of the character (or of its smaller variant),
+    -- as those of protrusion and expansion are, and not by glyph index: a slot can be virtual
+    -- (an alphabet from another font) and the kerns belong to the character. A slot that a
+    -- tweak adds (helpers.addprivate) gets its number in the order in which a run asks for
+    -- it, so there the cache uses its name.
+
+    local cornerscache = containers.define("fonts","cornerkerns",measuring.version,true)
+    local makehash     = fonts.handlers.otf.readers.helpers.shapehash
+    local fontshapes   = fonts.hashes.shapes
+    local fontdata     = fonts.hashes.identifiers
+    local round        = math.round
+    local min          = math.min
+    local floor        = math.floor
+    local huge         = math.huge
+    local sort         = table.sort
+    local byte         = string.byte
+    local privateslot  = helpers.privateslot
+
+ -- local emwidths     = fonts.hashes.emwidths -- we have more in the hashes so that is normally a single step lookup when we have the id
+
+    -- The helpers below are shared by the tweak and cornerdetails, all in font units.
+
+    -- Measuring is a preset and doesn't change and is only accessed here; the options table
+    -- is reused: it is only handed to the engine (which reads it on the spot) and never
+    -- stored, so a constructor per call would be wasted.
+
+    local usedmeasuring = {
+        target_height = 0,
+        grid          = measuring.grid,
+        steps         = measuring.steps,
+        ink_threshold = measuring.ink_threshold,
+        max_height    = 0,
+        max_depth     = 0,
+    }
+
+    local function corneroptions(glyph,units,fence)
+        local lo = - 0.35 * units
+        local hi = units
+        if fence then
+            local bbox = glyph.boundingbox
+            lo = min(lo,bbox[2])
+            hi = max(hi,bbox[4])
+        end
+        -- round can be done elsewhere (at c end)
+        usedmeasuring.target_height = round(measuring.target_height * (hi - lo) / (1.35 * units))
+        usedmeasuring.max_height    = hi
+        usedmeasuring.max_depth     = - lo
+        return usedmeasuring
+    end
+
+    local function presetoptions(preset)
+        return type(preset) == "table" and merged(cornerpresets.balanced,preset) or cornerpresets[preset]
+    end
+
+    local function cornerbands(mp,factor,units)
+        local bottom = mp.SuperscriptBottomMin or 0
+        local huge   = 10 * units
+        return {
+            tr = { (mp.TopRightKernBottom or ((mp.SuperscriptShiftUp or 0) + bottom) / 2) / factor, huge },
+            br = { - huge, (mp.BottomRightKernTop or mp.SubscriptTopMax  or 0) / factor },
+            tl = { (mp.TopLeftKernBottom  or bottom) / factor, huge },
+            bl = { - huge, (mp.BottomLeftKernTop  or mp.AccentBaseHeight or 0) / factor },
+        }
+    end
+
+    -- The time and size of a font file, as the cache of protrusions and expansions checks them.
+
+    local function filestamp(filename)
+        local attr = lfs.attributes(filename)
+        return attr and attr.modification or 0, attr and attr.size or 0
+    end
+
+    local function renamed(t,map)
+        if t then
+            local r = { }
+            for k, v in next, t do
+                r[map[k] or k] = v
+            end
+            return r
+        end
+    end
+
+    -- A glyph that a font shares between characters gets an index of its own beyond the glyphs
+    -- of the font, which keeps the one in the font as dupindex (font-otl.lmt), as the backend
+    -- does when it embeds.
+
+    local function cornerglyph(glyphs,index,description)
+        return glyphs[index] or (description and description.index == index and glyphs[description.dupindex])
+    end
+
+    -- the glyph, the factor for its units and an id for the cache: of this font or, for a
+    -- replaced alphabet, of the font of the slot command; d is the description of c
+
+    local function cornersource(c,d,glyphs,tfonts,factor)
+        local commands = c.commands
+        if not commands then
+            local index = c.index
+            local glyph = index and cornerglyph(glyphs,index,d)
+            return glyph, 1, index
+        elseif #commands == 1 and commands[1][1] == "slot" then
+            local f     = tfonts and tfonts[commands[1][2]]
+            local id    = f and f.id
+            local fnt   = id and id > 0 and fontdata[id]
+            local u     = commands[1][3]
+            local chr   = fnt and fontchars[id][u]
+            local shp   = chr and chr.index and fontshapes[id]
+            local glyph = shp and shp.glyphs and cornerglyph(shp.glyphs,chr.index,fnt.descriptions[u])
+            if glyph then
+                local filename   = fnt.properties.filename
+                local time, size = filestamp(filename)
+                return glyph, fnt.parameters.factor / factor, formatted("%s:%s:%s:%s",filename,time,size,chr.index)
+            end
+        end
+    end
+
+    local function cornerbox(c,s,factor)
+        local effect = c.effect
+        return {
+            width   = (c.width   or 0) / factor,
+            xoffset = (c.xoffset or 0) / factor,
+            yoffset = (c.yoffset or 0) / factor,
+            units   = s,
+            scale   = c.scale or 1,
+            extend  = effect and effect.extend  or 1,
+            squeeze = effect and effect.squeeze or 1,
+            slant   = effect and effect.slant   or 0,
+        }
+    end
+
+    -- The rows of a glyph in the frame of a letter or, for a fence glyph, of its ink, with as
+    -- many pixels per unit.
+
+    local function cornerrows(glyph,units,fence)
+        return cornersrows(glyph,corneroptions(glyph,units,fence))
+    end
+
+    -- The bands of a fence glyph are those of a letter, moved up as far as a superscript and
+    -- down as far as a subscript go with a boxed nucleus of its height and depth: the engine puts
+    -- them a drop below its top and above its bottom. A top or bottom part of an extensible is
+    -- that top or bottom itself; its ink goes on where the extensible does, but the band is open
+    -- that way, so that the row at its end already counts.
+
+    -- There is no need to resolve these mp.* every time, ide, bands.* and max can be inlined but
+    -- this only happens once.
+
+    local function fencebands(bands,mp,factor,c,part)
+        local u = (c.height or 0) - (mp.SuperscriptBaselineDropMax or 0) - (mp.SuperscriptShiftUp or 0)
+        local v = (c.depth  or 0) + (mp.SubscriptBaselineDropMin   or 0) - (mp.SubscriptShiftDown or 0)
+        if part ~= "top" then
+            u = max(u,0)
+        end
+        if part ~= "bottom" then
+            v = max(v,0)
+        end
+        u = u / factor
+        v = v / factor
+        return {
+            tl = { bands.tl[1] + u, bands.tl[2]     },
+            tr = { bands.tr[1] + u, bands.tr[2]     },
+            bl = { bands.bl[1],     bands.bl[2] - v },
+            br = { bands.br[1],     bands.br[2] - v },
+        }
+    end
+
+    -- The four kerns (in the order of fields) from the whites w of a glyph and n of n, or nil
+    -- when all four are zero (these are not cached); the preset sets the closing, the opening
+    -- is that of balanced.
+
+    local function measuredkerns(w,n,options,units)
+        local f       = options.factor
+        local limit   = options.limit * units
+        local opening = cornerpresets.balanced
+        local g       = opening.factor
+        local most    = opening.limit * units
+        local k = { }
+        local b = false
+        for i=1,#fields do
+            local field  = fields[i]
+            local side   = sides[field]
+            local white  = w[field]
+            local normal = max(n[field] or 0,w[side] or 0)
+            local gap    = n[side] or 0
+            local krn
+            if not white then
+                krn = 0
+            elseif white > normal then
+                krn = round(- min(limit,f * (white - normal)))
+            elseif white < gap then
+                krn = round(max(min(most,g * (gap - white)),g * gap - white))
+            else
+                krn = 0
+            end
+            if krn ~= 0 then
+                b = true
+            end
+            k[i] = krn
+        end
+        return b and k or nil
+    end
+
+    -- Kern pairs from the shapes, for the option pairs of moveitalics (true or a factor), also
+    -- measured after all tweaks: for characters that follow each other within a group, the
+    -- Latin, Greek and digits of one style, with n of that style first; the italic group also
+    -- has the upright Greek capitals, as math sets these with italic letters (but not a pair
+    -- of two of them, that is one of the upright group). The body of a glyph is
+    -- its ink from the baseline up to the x-height for a lowercase letter, all of its ink
+    -- otherwise; what sticks out of the body is a tail. A pair comes together until the white
+    -- between the bodies or between any of the ink is that of two n of the style (t), by no
+    -- more than the tails facing each other stick out:
+    --
+    --   kern = - factor * max(0, min(bodygap - t, gap - t, tail right of a + tail left of b))
+    --
+    -- with gap the least white over rows of a hundredth em and their neighbours. So lowercase
+    -- letters without tails keep their white and no pair comes closer than t.
+    --
+    -- A capital is all body, so in the first four groups a pair of letters of which one is a
+    -- capital (Latin or Greek, also after a lowercase letter) has a rule of its own: it comes
+    -- together until the mean of its white over the rows where both have ink, each row counted
+    -- up to a depth, is the median of that of regular pairs of its kind (capital and capital,
+    -- capital and lowercase, lowercase and capital), by 0.6 of the way:
+    --
+    --   kern = - factor * min(0.6 * closing, gap - t)
+    --
+    -- but only when that is 0.030 em or more, as designers seldom kern less (and the tails rule
+    -- still counts when it is less).
+    --
+    -- Regular pairs have the facing sides straight or round (in the Latin of the group: H I M
+    -- N O Q D U and h m n o u b d p q a before, B D E F H I K L M N P R O Q C G U and b h i k l
+    -- m n p r o u e c d q after); the depth is 0.8 of the median mean white of regular pairs of
+    -- capitals, so it follows the spacing of the font (italic, with the italic correction in
+    -- the width, is looser in math than in text). Of the two rules the larger closing counts.
+    -- This is what text fonts of the same designs do with their kerns of such pairs, within
+    -- 0.017 em where they kern: a mean white over the rows explains them, the least white does
+    -- not, and they close about 0.6 of the way to that of regular pairs.
+    --
+    -- Characters whose gap is less than a hundredth em (serifs that meet, a diagonal over the
+    -- next) open to that, also in sans serif, script, fraktur and double-struck, groups that
+    -- only open. Two letters of the first four groups that come closer than half of t open to
+    -- that (but not to less than a hundredth) when this adds a hundredth em or more, as math
+    -- italics hardly set letters closer (as with A and Lambda); digits, which two groups share
+    -- with one pair each, only open what touches. As a pair with tails only takes white away,
+    -- a lowercase letter of the first four groups whose tail sticks out of its box on the right
+    -- by a hundredth em or more first gets a box that ends a side bearing of n (upright, the
+    -- right one) after that tail, as an italic correction would; so do its script sizes. The
+    -- engine applies the kern pairs of a font between two characters that follow each other
+    -- (not after one with scripts) and scales them with the size. The measured pairs replace
+    -- those that the font has of its own (made for its own widths), all of them within the
+    -- first four groups, but a kernpairs tweak wins.
+
+    local pairgroups = {
+        { 0x1D45B, { 0x1D434, 0x1D467 }, { 0x1D6E2, 0x1D71B }, { 0x391, 0x3A9, upright = true }, { 0x30, 0x39 }, latin = { 0x1D434, 0x1D44E } }, -- italic
+        { 0x0006E, { 0x00041, 0x0005A }, { 0x00061, 0x0007A }, { 0x391, 0x3A9 }, { 0x3B1, 0x3C9 }, { 0x30, 0x39 }, latin = { 0x41, 0x61 } },     -- upright
+        { 0x1D427, { 0x1D400, 0x1D433 }, { 0x1D6A8, 0x1D6E1 }, { 0x1D7CE, 0x1D7D7 }, latin = { 0x1D400, 0x1D41A } },                             -- bold
+        { 0x1D48F, { 0x1D468, 0x1D49B }, { 0x1D71C, 0x1D755 }, { 0x1D7CE, 0x1D7D7 }, latin = { 0x1D468, 0x1D482 } },                             -- bold italic
+        { 0x1D5A0, { 0x1D5A0, 0x1D5D3 }, { 0x1D7E2, 0x1D7EB }, open = true }, -- sans serif
+        { 0x1D49C, { 0x1D49C, 0x1D4CF }, open = true },                       -- script
+        { 0x1D504, { 0x1D504, 0x1D537 }, open = true },                       -- fraktur
+        { 0x1D538, { 0x1D538, 0x1D56B }, { 0x1D7D8, 0x1D7E1 }, open = true }, -- double-struck
+    }
+
+    -- The slots of the groups, true for a lowercase letter (not in a group that only opens),
+    -- also for its script sizes: the engine takes the corners of a script from the character
+    -- as given, scaled, while it draws the glyph of that size, so all these get closed alike.
+
+    local function pairslots(characters,list)
+        local slots = { }
+        for i=1,#pairgroups do
+            local group = pairgroups[i]
+            for j=2,#group do
+                local g = group[j]
+                for u=g[1],g[2] do
+                    local slot = mathgaps[u] or u
+                    if list[slot] then
+                        local d = chardata[slot]
+                        local lower = not group.open and d and d.category == "ll" or false
+                        slots[slot] = lower
+                        local smaller = characters[slot].smaller
+                        while smaller and list[smaller] and slots[smaller] == nil do
+                            slots[smaller] = lower
+                            smaller = characters[smaller].smaller
+                        end
+                    end
+                end
+            end
+        end
+        return slots
+    end
+
+    -- per glyph (placed rows, font units): its width, its ink left and right per row of a
+    -- hundredth em, its body and tails, and where its tails end on the right
+
+    local function pairprofile(rows,width,lower,xheight,step)
+        local bins = { }
+        local il, ir, bl, br, tr = huge, - huge, huge, - huge, - huge
+        for i=1,#rows do
+            local row = rows[i]
+            local y, l, r = row[1], row[2], row[3]
+            local k = floor(y / step)
+            local b = bins[k]
+            if b then
+                b[1] = min(b[1],l)
+                b[2] = max(b[2],r)
+            else
+                bins[k] = { l, r }
+            end
+            il = min(il,l)
+            ir = max(ir,r)
+            if not lower or (y >= 0 and y <= xheight) then
+                bl = min(bl,l)
+                br = max(br,r)
+            else
+                tr = max(tr,r)
+            end
+        end
+        if bl > br then
+            bl, br = il, ir
+        end
+        local left = { } -- per bin the leftmost ink of it and its neighbours, for pairgap
+        for k, b in next, bins do
+            local l = b[1]
+            for j=k-1,k+1 do
+                if l < (left[j] or huge) then
+                    left[j] = l
+                end
+            end
+        end
+        return { width = width, bins = bins, left = left, body = { bl, br }, tails = { bl - il, ir - br }, tail = tr }
+    end
+
+    local function pairgap(a,b)
+        local best = huge
+        local left = b.left
+        local w    = a.width
+        for k, ra in next, a.bins do
+            local l = left[k]
+            if l then
+                local g = w - ra[2] + l
+                if g < best then
+                    best = g
+                end
+            end
+        end
+        return best
+    end
+
+    -- for capitals: the white per row where both have ink, its mean with each row at most
+    -- depth, and the closing that brings that mean down to m (rows below depth plus the
+    -- closing count with their white less the closing, the others with depth)
+
+    local function rowwhites(a,b)
+        local w    = { }
+        local n    = 0
+        local bins = b.bins
+        local wa   = a.width
+        for k, ra in next, a.bins do
+            local rb = bins[k]
+            if rb then
+                n = n + 1
+                w[n] = wa - ra[2] + rb[1]
+            end
+        end
+        return w, n
+    end
+
+    local function meanwhite(w,n,depth)
+        local s = 0
+        for i=1,n do
+            local v = w[i]
+            s = s + (v < depth and v or depth)
+        end
+        return s / n
+    end
+
+    local function closingto(w,n,depth,m)
+        if meanwhite(w,n,depth) <= m then
+            return 0
+        end
+        sort(w)
+        local k = 0
+        local s = 0
+        while k < n and w[k+1] < depth do
+            k = k + 1
+            s = s + w[k]
+        end
+        if k == 0 then
+            k = 1
+            s = w[1]
+        end
+        while true do
+            local x = (s + (n - k) * depth - n * m) / k
+            if k == n or x <= w[k+1] - depth then
+                return x
+            end
+            k = k + 1
+            s = s + w[k]
+        end
+    end
+
+    local median = table.median or function(t)
+        local n = #t
+        if n > 0 then
+            sort(t)
+            return n % 2 == 1 and t[(n+1)/2] or (t[n/2] + t[n/2+1]) / 2
+        end
+    end
+
+    -- the depth and per kind the mean white of regular pairs, from the Latin of a group
+
+    local regularletters = {
+        { "HIMNOQDU",   "BDEFHIKLMNPROQCGU" }, -- capital and capital
+        { "HIMNOQDU",   "bhiklmnprouecdq"   }, -- capital and lowercase
+        { "hmnoubdpqa", "BDEFHIKLMNPROQCGU" }, -- lowercase and capital
+    }
+
+    local capitalkinds = { lulu = 1, lull = 2, lllu = 3 }
+    local letters      = { lu = true, ll = true }
+
+    local function capitalmeasures(latin,profiles)
+        local function profile(c)
+            local u = c < 0x61 and latin[1] + c - 0x41 or latin[2] + c - 0x61
+            return profiles[mathgaps[u] or u]
+        end
+        local function regular(kind,depth)
+            local rlkind = regularletters[kind]
+            local first  = rlkind[1]
+            local second = rlkind[2]
+            local means  = { }
+            for i=1,#first do
+                local a = profile(byte(first,i))
+                for j=1,#second do
+                    local b = profile(byte(second,j))
+                    if a and b then
+                        local w, n = rowwhites(a,b)
+                        if n > 0 then
+                            means[#means+1] = meanwhite(w,n,depth)
+                        end
+                    end
+                end
+            end
+            return median(means)
+        end
+        local mean = regular(1,huge)
+        if mean then
+            local depth = 0.8 * mean
+            return { depth = depth, regular(1,depth), regular(2,depth), regular(3,depth) }
+        end
+    end
+
+    local function measuredpairs(profiles,factor,step)
+        local result = { }
+        local count  = 0
+        for i=1,#pairgroups do
+            local group = pairgroups[i]
+            local n     = profiles[group[1]]
+            if n then
+                local t    = pairgap(n,n)
+                local half = not group.open and t / 2 -- letters closer than this open to it
+                local list = { }
+                local case = { }
+                local skip = { }
+                for j=2,#group do
+                    local range = group[j]
+                    for u=range[1],range[2] do
+                        local slot = mathgaps[u] or u
+                        if profiles[slot] then
+                            local d = chardata[slot]
+                            list[#list+1] = slot
+                            case[slot] = d and d.category or ""
+                            skip[slot] = range.upright
+                        end
+                    end
+                end
+                local capitals = group.latin and capitalmeasures(group.latin,profiles)
+                for _, u in next, list do
+                    local a = profiles[u]
+                    for _, v in next, list do
+                        if skip[u] and skip[v] then
+                            goto continue
+                        end
+                        local b     = profiles[v]
+                        local gap   = pairgap(a,b)
+                        local tails = a.tails[2] + b.tails[1]
+                        local kern  = 0
+                        local open  = step - gap -- what touches opens to a hundredth em
+                        if half and letters[case[u]] and letters[case[v]] and half - gap >= step then
+                            open = max(open,half - gap) -- never less than what touches gets
+                        end
+                        if open > 0 then
+                            kern = round(open)
+                        else
+                            local k = 0
+                            if tails >= step then
+                                k = factor * min(a.width - a.body[2] + b.body[1] - t,gap - t,tails)
+                            end
+                            local m    = capitals and capitals[capitalkinds[case[u] .. case[v]]]
+                            local room = factor * (gap - t) -- the most the capital rule closes
+                            if m and room >= 3 * step and room > k then
+                                local w, r = rowwhites(a,b)
+                                if r > 0 then
+                                    local c = factor * min(0.6 * closingto(w,r,capitals.depth,m),gap - t)
+                                    if c >= 3 * step and c > k then -- the least a capital pair closes
+                                        k = c
+                                    end
+                                end
+                            end
+                            if k >= step then
+                                kern = - round(k)
+                            end
+                        end
+                        if kern ~= 0 then
+                            local r = result[u]
+                            if not r then
+                                r = { }
+                                result[u] = r
+                            end
+                            r[v] = kern
+                            count = count + 1
+                        end
+                      ::continue::
+                    end
+                end
+            end
+        end
+        return count > 0 and result or nil, count
+    end
+
+    -- What is measured: the glyphs with their box (and the bands of a fence), n first as the
+    -- reference. First the fences with their variants and parts, then what is left out counts
+    -- as seen, also the variants and parts of other characters, unless they are characters of
+    -- their own (a minus in an arrow), and then of the rest what math uses (see mathused), with
+    -- its script sizes and alternates.
+
+    local function cornerlist(target,glyphs,bands)
+        local characters   = target.characters
+        local descriptions = target.descriptions
+        local tfonts       = target.fonts
+        local mp           = target.mathparameters
+        local factor       = target.parameters.factor
+        local getgsub      = fonts.handlers.otf.getgsub
+        local list         = { }
+        local seen         = { }
+        local function add(slot,fence)
+            local c = characters[slot]
+            if c and not seen[slot] and not seen[c] then
+                seen[slot] = true
+                local glyph, s = cornersource(c,descriptions[slot],glyphs,tfonts,factor)
+                if glyph then
+                    list[slot] = {
+                        glyph = glyph,
+                        box   = cornerbox(c,s,factor),
+                        bands = fence and fencebands(bands,mp,factor,c,fence),
+                    }
+                end
+                if c.smaller then
+                    add(c.smaller,fence)
+                end
+            end
+        end
+        add(0x6E) -- the reference
+        for unicode in next, characters do
+            if measurable(chardata[unicode]) == "fence" then
+                local c = characters[unicode]
+                add(unicode,"fence")
+                -- localize c.next, now 4 key lookups
+                while c.next and characters[c.next] do
+                    add(c.next,"fence")
+                    c = characters[c.next]
+                end
+                local p = c.parts
+                if p then
+                    add(p[#p].glyph,"top")
+                    add(p[1].glyph,"bottom")
+                end
+            end
+        end
+        -- the script sizes and alternates of what is left out go with it, all that features
+        -- give them: ssty (two sizes) and the alternates of the goodies (smaller operators),
+        -- also those with a random value (as integrals in pennstander); those of what is
+        -- measured are measured with it, also alternates of alternates, and those of what
+        -- is not measured (accented letters, parts) are not
+        local features = { ssty = true }
+        for _, goodie in next, target.goodies or { } do
+            local alternates = goodie.mathematics and goodie.mathematics.alternates
+            for _, a in next, alternates or { } do
+                if a.feature then
+                    features[a.feature] = true
+                end
+            end
+        end
+        local alternates = { }
+        for unicode in next, characters do
+            local c    = characters[unicode]
+            local mark = seen
+            if not measurable(chardata[unicode]) then
+                seen[unicode] = true
+                seen[c]       = true -- a tweak can give it another slot too (fixprimes)
+                if c.smaller then
+                    seen[c.smaller] = true
+                end
+                if c.flataccent then
+                    seen[c.flataccent] = true
+                end
+            else
+                mark = { }
+                alternates[unicode] = mark
+            end
+            for feature in next, features do
+                local found, kind = getgsub(target,unicode,feature,nil,"math","dflt")
+                if kind == "gsub_single" then
+                    mark[found] = true
+                elseif kind == "gsub_alternate" then
+                    for i=1,#found do
+                        mark[found[i]] = true
+                    end
+                end
+            end
+            while c.next and characters[c.next] do
+                if not rawget(chardata,c.next) then
+                    seen[c.next] = true
+                end
+                c = characters[c.next]
+            end
+            local p = c.parts
+            if p then
+                for i=1,#p do
+                    local g = p[i].glyph
+                    if not rawget(chardata,g) then
+                        seen[g] = true
+                    end
+                end
+            end
+        end
+        local done = { }
+        local function reach(unicode)
+            if not done[unicode] then
+                done[unicode] = true
+                add(unicode)
+                local a = alternates[unicode]
+                if a then
+                    for slot in next, a do
+                        reach(slot)
+                    end
+                end
+            end
+        end
+        for unicode in next, characters do
+            if mathused(unicode) then
+                reach(unicode)
+            end
+        end
+        return list
+    end
+
+    -- The measuring, when the cache has nothing yet: the kerns of every measured glyph (false
+    -- when all four are zero, so that applying the cache reaches them all), the closings and
+    -- the kern pairs.
+
+    local function cornermeasure(target,original,options,bands,pairfactor)
+        local shapes = fonts.handlers.otf.loadoutlinedata(original)
+        local glyphs = shapes and shapes.glyphs
+        if not glyphs then
+            return
+        end
+        statistics.starttiming(cornerscache)
+        local characters = target.characters
+        local mp         = target.mathparameters
+        local units      = target.parameters.units
+        local factor     = target.parameters.factor
+        local list       = cornerlist(target,glyphs,bands)
+        local whites     = { }
+        local slots      = pairfactor and pairslots(characters,list)
+        local profiles   = { }
+        local closings   = { }
+        local step       = units / 100
+        local xheight    = (mp.AccentBaseHeight or 0) / factor
+        local rsbn       = 0
+        local fullname   = original.properties.fullname
+        local function placed(slot)
+            local entry = list[slot]
+            return entry and cornersplace(cornerrows(entry.glyph,units,entry.bands),entry.box) or { }
+        end
+        report_math("identifying corner kerns of %a, this might take a while",fullname)
+        io.flush()
+        if slots then
+            -- the x-height from the x and the side bearing of n come first
+            local x = placed(mathgaps[0x1D465] or 0x1D465)
+            if #x > 0 then
+                xheight = 0
+                for i=1,#x do
+                    xheight = max(xheight,x[i][1])
+                end
+            end
+            local n = placed(0x6E)
+            for i=1,#n do
+                rsbn = max(rsbn,n[i][3])
+            end
+            rsbn = #n > 0 and max(0,list[0x6E].box.width - rsbn) or 0
+        end
+        report_math("profiling math kerns")
+        io.flush()
+        for slot, entry in next, list do
+            local whites_i,
+                  placed    = cornerscombined(entry.glyph,entry.box,entry.bands or bands,corneroptions(entry.glyph,units,entry.bands ~= nil))
+            local lower     = slots and slots[slot]
+            local box       = entry.box
+            local width     = box.width
+            local closed    = false
+            if lower ~= nil then
+                local p = pairprofile(placed,width,lower,xheight,step)
+                if lower and p.tail - p.width >= step then
+                    local extra = round(p.tail - p.width + rsbn)
+                          width = width + extra
+                    box.width = width
+                    p  .width = width
+                    closings[slot] = extra
+                    closed = true
+                end
+                profiles[slot] = p
+            end
+            -- when the box got wider, the whites to its right edge are measured
+            -- against the new width, so they are redone from the placed rows
+            whites[slot] = closed and cornerswhites(nil,box,entry.bands or bands,placed) or whites_i
+        end
+
+        report_math("measuring math corner kerns")
+        io.flush()
+        local n     = whites[0x6E] or { }
+        local kerns = { }
+        for slot, w in next, whites do
+            kerns[slot] = measuredkerns(w,n,options,units) or false -- applying clears its corners
+        end
+        report_math("measuring math kern pairs")
+        io.flush()
+        local kernpairs, count = nil, 0
+        if slots then
+            kernpairs, count = measuredpairs(profiles,pairfactor,step)
+        end
+        statistics.stoptiming(cornerscache)
+        -- what the kerns come from, as the caches of protrusions and expansions have it
+        local identify = merged(options,measuring)
+        identify.bands  = {
+            tl = bands.tl[1],
+            tr = bands.tr[1],
+            bl = bands.bl[2],
+            br = bands.br[2]
+        }
+        identify.glyphs = table.count(whites)
+        if slots then
+            identify.pairs      = count
+            identify.closings   = table.count(closings)
+            identify.pairfactor = pairfactor
+            report_math("corner kerns of %a: %i glyphs measured, %i closed, %i kern pairs in %.3f seconds",fullname,identify.glyphs,identify.closings,count,statistics.elapsedtime(cornerscache))
+        else
+            report_math("corner kerns of %a: %i glyphs measured in %.3f seconds",fullname,identify.glyphs,statistics.elapsedtime(cornerscache))
+        end
+        local named = table.swapped(helpers.sharedprivates)
+        return {
+            identify = identify,
+            kerns    = renamed(kerns,named),
+            closings = slots and next(closings) and renamed(closings,named) or nil,
+            pairs    = kernpairs,
+        }
+    end
+
+    -- The cache: one per font and features, named as for the shapes (its time and size are
+    -- checked) with a hash of the resolved features (they name the goodie), so instances of a
+    -- font with other features keep a cache each (the bold math of Lucida has the feature
+    -- boldmath and was measured again in every run, together with the regular one). In it is
+    -- the hash of what the kerns depend on: the settings and features, and the time and size of
+    -- the goodies, common-math.lfg with the presets, and the fonts that glyphs come from. When
+    -- that differs, after an edited goodie or an update, the font is measured again and its
+    -- cache overwritten, so these leave no old cache behind. What is measured and how
+    -- (char-def, this file) goes with the version.
+
+    local function cornername(target,original,options,bands,pairfactor)
+        local specification = target.specification
+        local features = fastcopy(specification and specification.features and specification.features.normal or { })
+        features.number = nil -- of this feature set in the run
+        features.effect = nil -- not seen by the measuring, so bold math shares the cache
+        local list = {
+            table.sequenced(options),
+            table.sequenced(measuring),
+            table.sequenced(features),
+            formatted("bands %.0f %.0f %.0f %.0f",bands.tl[1],bands.tr[1],bands.bl[2],bands.br[2]),
+            formatted("pairs %s",pairfactor or "none"),
+        }
+        local function stamp(filename)
+            if filename then
+                local time, size = filestamp(filename)
+                list[#list+1] = formatted("%s %s %s",file.basename(filename),time,size)
+            end
+        end
+        local goodies = target.goodies or { }
+        for i=1,#goodies do
+            stamp(goodies[i].fullname)
+        end
+        local common = fonts.goodies.load("common-math.lfg")
+        stamp(common and common.fullname)
+        local tfonts = target.fonts or { }
+        for i=1,#tfonts do
+            local id = tfonts[i].id
+            local properties = id and id > 0 and fontdata[id].properties
+            stamp(properties and properties.filename)
+        end
+        local metadata = original.shared.rawdata.metadata
+        local property = original.properties
+        local name     = makehash(property.filename,metadata and metadata.subfontindex,property.instance,property.extrahash)
+        local hash     = md5.HEX(concat(list,"\n"))
+        return formatted("%s-%s",name,md5.HEX(table.sequenced(features))), hash
+    end
+
+    local function slotof(key) -- a slot, or the name of one that a tweak adds
+        return type(key) == "string" and privateslot(key) or key
+    end
+
+    function mathtweaks.cornerkerns(target,original,parameters)
+        local options    = presetoptions(parameters.preset or "balanced")
+        local characters = target.characters
+        local tparams    = target.parameters
+        local mp         = target.mathparameters
+        local units      = tparams.units
+        local factor     = tparams.factor
+        local pairfactor = parameters.pairs == true and 1 or tonumber(parameters.pairs)
+        if not (options and mp and units and factor) then
+            report_mathtweak("no corner kerns for %a",target.properties.fullname)
+            return
+        end
+        local bands      = cornerbands(mp,factor,units)
+        local cachename, hash = cornername(target,original,options,bands,pairfactor)
+        local time, size = filestamp(original.properties.filename)
+        local data       = containers.read(cornerscache,cachename)
+        if not data or data.time ~= time or data.size ~= size or data.hash ~= hash then
+            data = cornermeasure(target,original,options,bands,pairfactor)
+            if not data then
+                report_mathtweak("no corner kerns for %a",target.properties.fullname)
+                return
+            end
+            data.time = time
+            data.size = size
+            data.hash = hash
+            containers.write(cornerscache,cachename,data)
+            data = containers.read(cornerscache,cachename) -- frees old mem
+        end
+        -- a closed box gets wider and the pairs replace kern pairs of the font (made for its
+        -- own widths), but those that a kernpairs tweak has set
+        local closings = data.closings
+        if closings then
+            for key, extra in next, closings do
+                local c = characters[slotof(key)]
+                if c then
+                    c.width = (c.width or 0) + extra * factor
+                end
+            end
+        end
+        local tweakedpairs = target.tweakedpairs or { }
+        if pairfactor then
+            -- within a group that closes all pairs of the font go, also where nothing is measured
+            for i=1,#pairgroups do
+                local group = pairgroups[i]
+                if not group.open then
+                    local list = { }
+                    for j=2,#group do
+                        for u=group[j][1],group[j][2] do
+                            local slot = mathgaps[u] or u
+                            if characters[slot] then
+                                list[#list+1] = slot
+                            end
+                        end
+                    end
+                    for _, u in next, list do
+                        local kerns = characters[u].kerns
+                        if kerns then
+                            local tweaked = tweakedpairs[u]
+                            for _, v in next, list do
+                                if not (tweaked and tweaked[v]) then
+                                    kerns[v] = nil
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        local kernpairs = data.pairs
+        if kernpairs then
+            for first, list in next, kernpairs do
+                local c = characters[first]
+                if c then
+                    local kerns   = c.kerns or { }
+                    local tweaked = tweakedpairs[first]
+                    for second, k in next, list do
+                        if not (tweaked and tweaked[second]) then
+                            kerns[second] = k * factor
+                        end
+                    end
+                    c.kerns = kerns
+                end
+            end
+        end
+        -- all that is measured gets its kerns (false when all four are zero), but for the
+        -- corners that a kerns tweak has set
+        local done    = false
+        local tweaked = target.tweakedkerns or { }
+        for key, k in next, data.kerns do
+            local slot = slotof(key)
+            local c    = characters[slot]
+            if c then
+                local t = tweaked[slot]
+                for i=1,#fields do
+                    local name = names[fields[i]]
+                    if not (t and t[name]) then
+                        c[name] = k and k[i] ~= 0 and k[i] * factor or nil
+                    end
+                end
+                c.mathkerns = nil -- a staircase of the font would win in the engine
+                done = registerdone(done,slot)
+            end
+        end
+        feedback_tweak("cornerkerns",target,original,done)
+        -- the fixes of the kerns tweaks for this preset, at the final width (see kerns)
+        local sets   = target.kernsets
+        local preset = parameters.preset or "balanced"
+        if sets and type(preset) == "string" then
+            for i=1,#sets do
+                local list = sets[i][preset]
+                if list then
+                    mathtweaks.kerns(target,original,{ list = list })
+                end
+            end
+        end
+        -- We only load the font once, so we don't need to cache the kerns in
+        -- memory.
+        cornerscache.storage[cachename] = nil
+    end
+
+    -- What the corners of a character of a loaded math font are measured from, for pictures
+    -- (s-fonts-identify): the rows of ink as placed in the box, the box, the bands, the whites
+    -- of the character and of n, its height and depth, and its kerns, all in font units. With
+    -- a preset the kerns are those that this preset gives.
+
+    -- we can use more fonts.hashes .. will do
+
+    function mathematics.cornerdetails(id,unicode,preset)
+        local tfmdata      = fontdata[id]
+        local shapes       = fontshapes[id]
+        local glyphs       = shapes and shapes.glyphs
+        local mp           = tfmdata.mathparameters
+        if not (glyphs and mp) then
+            return
+        end
+        local characters   = tfmdata.characters
+        local descriptions = tfmdata.descriptions
+        local tparams      = tfmdata.parameters
+        local factor       = tparams.factor
+        local units        = tparams.units
+        local bands        = cornerbands(mp,factor,units)
+        local function measure(u,fence)
+            local c = characters[u]
+            if not c then
+                return
+            end
+            local glyph, s = cornersource(c,descriptions[u],glyphs,tfmdata.fonts,factor)
+            if glyph then
+                local box  = cornerbox(c,s,factor)
+                local b    = fence and fencebands(bands,mp,factor,c,fence) or bands
+                local whites_i, placed = cornerscombined(glyph,box,b,corneroptions(glyph,units,fence))
+                return {
+                    rows   = placed or { },
+                    box    = box,
+                    whites = whites_i,
+                    bands  = b
+                }
+            end
+        end
+        local c = characters[unicode]
+        local u = chardata[unicode]
+        local d = measure(unicode,u and measurable(u) == "fence" and "fence")
+        local r = measure(0x6E)
+        if d and r then
+            local options = preset and presetoptions(preset)
+            local kerns   = options and (measuredkerns(d.whites,r.whites,options,units) or { 0, 0, 0, 0 })
+            d.reference = r.whites
+            d.units     = units
+            d.height    = (c.height or 0) / factor
+            d.depth     = (c.depth  or 0) / factor
+            d.kerns     = { }
+            for i=1,#fields do
+                local field = fields[i]
+                d.kerns[field] = kerns and kerns[i] or (c[names[field]] or 0) / factor
+            end
+            return d
+        end
+    end
+
+    -- Here is the summary of the process:
+    --
+    -- 1. The goodie's tweaks run. moveitalics puts the italic corrections inside
+    --    the boxes and only notes that corner kerns (and kern pairs) are wanted.
+    -- 2. The cache is looked up, after all tweaks are done. Its name combines the
+    --    font's shapes with a hash of the resolved features. In it is a hash of the
+    --    preset, the features, and the dates and sizes of the goodie, common-math.lfg
+    --    and any companion fonts. If the cache exists, the font file is unchanged and
+    --    that hash is the same, it jumps to step 8; with another hash the font is
+    --    measured anew and the cache overwritten.
+    -- 3. Choosing what to measure: n first, as the reference; then the fences with
+    --    their sizes and parts; then whatever math uses.
+    --     - Large operators, integrals, primes and accents are left out, together
+    --       with their smaller sizes and alternates.
+    --     - So are dingbats, accented or Cyrillic text letters, and glyphs that
+    --       nothing reaches.
+    -- 4. Each glyph, in the engine: its outline is drawn as pixels of about 0.005
+    --    em. For each row the leftmost and rightmost ink is placed as the glyph
+    --    sits in its box, and the least white in each corner band and at each side
+    --    is found.
+    -- 5. Letters and digits of the pair groups also get a profile: their ink in
+    --    rows of 0.01 em, plus their body and tails. A lowercase letter whose tail
+    --    sticks out on the right gets a wider box, and its whites are measured
+    --    again.
+    -- 6. Corner kerns: four per glyph, from its whites compared with those of n,
+    --    using the preset's factor and limit. A glyph with four zeros is still
+    --    stored, so that step 8 clears whatever older corners it had.
+    -- 7. Kern pairs, per group:
+    --     - pairs that touch open to 0.010 em;
+    --     - two letters closer than half the white between two n open to that half;
+    --     - pairs with tails close up to the length of the tails, and pairs with a
+    --       capital close by the capital rule (only when that is 0.030 em or more).
+    --     - Everything is written to the cache, with a report line.
+    -- 8. Applying, on every run (from the cache on later runs):
+    --     - the wider boxes are set;
+    --     - the font's own kern pairs inside the four main groups are dropped and
+    --       the measured ones set;
+    --     - the corner kerns are set and the font's staircase kerns dropped;
+    --     - anything a kerns or kernpairs tweak set stays, and the per-preset fixes
+    --       come last.
+    --
+    -- After that, the engine uses the corner kerns when it attaches scripts, and
+    -- the kern pairs between two characters that follow each other, scaled to the
+    -- size.
 
 end
 
@@ -1516,7 +2742,7 @@ do
         if list then
             local done = false
             for u, v in sortedhash(list) do
-                local c = characters[k]
+                local c = characters[u]
                 if c then
                     local w = c.width
                     if w and w ~= 0 then
@@ -1619,9 +2845,16 @@ do
     -- musical timestamp: March 2022, Antonio Sanches (Bad Hombre), live performance in NL
 
     function mathtweaks.kerns(target,original,parameters)
+        if parameters.moderate or parameters.balanced or parameters.extreme then
+            -- fixes for a preset of the corner kerns, its measurement applies them
+            local sets = target.kernsets or { }
+            sets[#sets+1] = parameters
+            target.kernsets = sets
+        end
         local kerns = parameters.list
         if kerns then
             local characters = target.characters
+            local tweaked    = target.tweakedkerns or { } -- these corners win over measured ones, a zero too
             local done       = false
             local function setone(uc,data)
                 local function set(unicode)
@@ -1629,10 +2862,12 @@ do
                     local chardata = characters[unicode]
                     if chardata then
                         local width = chardata.width  or 0
-                        local k = data.topleft     ; if k and k ~= 0 then chardata.topleft     = k * width end
-                        local k = data.topright    ; if k and k ~= 0 then chardata.topright    = k * width end
-                        local k = data.bottomleft  ; if k and k ~= 0 then chardata.bottomleft  = k * width end
-                        local k = data.bottomright ; if k and k ~= 0 then chardata.bottomright = k * width end
+                        local t     = tweaked[unicode] or { }
+                        local k = data.topleft     ; if k then chardata.topleft     = k * width ; t.topleft     = true end
+                        local k = data.topright    ; if k then chardata.topright    = k * width ; t.topright    = true end
+                        local k = data.bottomleft  ; if k then chardata.bottomleft  = k * width ; t.bottomleft  = true end
+                        local k = data.bottomright ; if k then chardata.bottomright = k * width ; t.bottomright = true end
+                        tweaked[unicode] = t
                         done = registerdone(done,unicode)
                     end
                 end
@@ -1649,6 +2884,7 @@ do
                 setone(unicode,data) -- withscriptcode(tfmdata,unicode,data,kernone)
                 -- also smaller
             end
+            target.tweakedkerns = tweaked
             feedback_tweak("kerns",target,original,done)
         end
     end
@@ -4633,6 +5869,13 @@ function mathematics.tweakaftercopyingfont(target,original)
     if use_math_goodies and tweakable(target) then
         applytweaks("aftercopying",target,original)
         target.properties.hasitalics = false
+        -- the corners come last, also when a goodie asks for them (the directive is for testing
+        -- and only applies to fonts with goodies, so the -nt ones stay as they are)
+        local goodies = original.goodies
+        local preset  = goodies and #goodies > 0 and cornerkerns or target.cornerkerns
+        if preset and preset ~= "none" then
+            mathtweaks.cornerkerns(target,original,{ preset = preset, pairs = target.cornerpairs })
+        end
     end
 end
 

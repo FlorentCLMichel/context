@@ -169,6 +169,8 @@ scanner_state_info lmt_scanner_state = {
     .last_cs_name      = 0,
     .arithmetic_error  = 0,
     .expression_depth  = 0,
+    .expected          = NULL,
+    .collected         = NULL,
 };
 
 /*tex
@@ -3697,6 +3699,7 @@ scaled tex_scan_dimension(int mu, int inf, int shortcut, int optional_equal, hal
             } else {
                 int cur_radix;
                 tex_back_input(cur_tok);
+                /* todo: \dimen0 p: we get a missing number error but woudl expect a dimen error */
                 cur_val = tex_scan_integer(0, &cur_radix, NULL);
                 if (cur_radix == 10 && tex_token_is_separator(cur_tok)) {
                     has_fraction = 1;

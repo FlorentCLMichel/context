@@ -340,7 +340,7 @@ function metapost.pushformat(specification,f,m) -- was: instance, name, method
     if not mpx then
         report_metapost("initializing instance %a using format %a and method %a",usedinstance,format,method)
         mpx = metapost.checkformat(format,method)
-        mpxformats  [usedinstance] = mpx
+        mpxformats[usedinstance] = mpx
         mpxextradata[mpx] = { }
         if mpp ~= "" then
             preamble = mpp
@@ -625,7 +625,7 @@ do
         }
         metapost.popformat()
         if result then
-            local stream = concat(result," ")
+            local stream = concat(result,"\n") -- a comment (% mps group) ends at a newline
             result = { } -- nil -- cleanup .. weird, we can have a dangling q
             return stream, width, height, depth, bbox
         else

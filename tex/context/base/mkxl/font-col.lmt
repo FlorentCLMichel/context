@@ -87,10 +87,18 @@ local list               = { }
 local current            = 0
 local enabled            = false
 
+-- Design size variants (font-dsz) are never the current font, so they use the fallbacks
+-- of the font they were made from.
+
+local function parentof(font)
+    local p = propdata[font]
+    return p and p.designparent or font
+end
+
 local validvectors       = table.setmetatableindex(function(t,k)
     local v = false
     if not mathparameters[k] then
-        v = vectors[k]
+        v = vectors[parentof(k)]
     end
     t[k] = v
     return v
@@ -569,7 +577,7 @@ local function process(head)
         if font ~= current then
             current = font
             vector  = validvectors[font]
-            scales  = rscales[font]
+            scales  = rscales[parentof(font)]
         end
         if vector then
             local vect = vector[char]
@@ -604,7 +612,7 @@ function collections.direct(n)
         if vector then
             local vect = vector[char]
             if vect then
-                apply(n,char,font,vector,vect,rscales[font])
+                apply(n,char,font,vector,vect,rscales[parentof(font)])
             end
         end
     end
@@ -617,7 +625,7 @@ function collections.found(font,char) -- this way we keep feature processing
     if chardata[font][char] then
         return true -- in normal font
     else
-        local v = vectors[font]
+        local v = vectors[parentof(font)]
         return v and v[char] and true or false
     end
 end

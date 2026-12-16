@@ -40,7 +40,7 @@ local getsubtype    = nuts.getsubtype
 local getreplace    = nuts.getreplace
 local getdiscpart   = nuts.getdiscpart
 local isnextglyph   = nuts.isnextglyph
-local nexthlist     = nuts.traversers.list
+local nextlist      = nuts.traversers.list
 local nextglyph     = nuts.traversers.glyph
 local traverse      = nuts.traverse
 
@@ -138,7 +138,7 @@ end
 function nodes.handlers.showhyphenation(head)
  -- local word = { }
     w = 0
-    for current, id, subtype, list in nexthlist, head do
+    for current, id, subtype, list in nextlist, head do
         if list and subtype == line_code then
          -- if #word > 0 then
             if w > 0 then
@@ -235,7 +235,7 @@ local color_n = { "red",     "green",     "blue"     }
 local color_l = { "darkred", "darkgreen", "darkblue" }
 
 function nodes.handlers.visualizehyphenation(head)
-    for current, id, subtype, list in nexthlist, head do
+    for current, id, subtype, list in nextlist, head do
         if list and subtype == line_code then
             if ligature_mode then
                 for n in nextglyph, list do

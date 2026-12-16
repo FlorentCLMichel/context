@@ -40,38 +40,43 @@ function moduledata.languages.system.showinstalled()
         ctx_NC() ctx_NR()
         context.FL()
         for k, v in sortedhash(registered) do
-            local parent    = v.parent
-            local resources = v.resources and v.resources[1]
-            local patterns  = resources and resources.patterns
-            ctx_NC()
---                 if tokens.isdefined(k) then
---                     context.tex(k)
---                 else
-                    context(k)
---                 end
-            ctx_NC()
-                for k, v in sortedhash(v.synonyms) do
+            if k ~= "null" then
+                local parent    = v.parent
+                local resources = v.resources and v.resources[1]
+                local patterns  = resources and resources.patterns
+                local synonyms  = v.synonyms
+                ctx_NC()
 --                     if tokens.isdefined(k) then
 --                         context.tex(k)
 --                     else
                         context(k)
 --                     end
-                    context.par()
+                ctx_NC()
+                if synonyms then
+                    for k, v in sortedhash(synonyms) do
+--                         if tokens.isdefined(k) then
+--                             context.tex(k)
+--                         else
+                            context(k)
+--                         end
+                        context.par()
+                    end
                 end
-            ctx_NC()
-                context(v.number)
-            ctx_NC()
-                context(parent)
-            ctx_NC()
-                context(v.patterns) -- file
-            if patterns then
-                ctx_NC() context(patterns.n)
-                ctx_NC() context("% t",utf.split(patterns.characters))
-            else
                 ctx_NC()
+                    context(v.number)
                 ctx_NC()
+                    context(parent)
+                ctx_NC()
+                    context(v.patterns) -- file
+                if patterns then
+                    ctx_NC() context(patterns.n)
+                    ctx_NC() context("% t",utf.split(patterns.characters))
+                else
+                    ctx_NC()
+                    ctx_NC()
+                end
+                ctx_NC() ctx_NR()
             end
-            ctx_NC() ctx_NR()
         end
         context.LL()
     context.stoptabulate()

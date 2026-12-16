@@ -40,8 +40,8 @@ if not modules then modules = { } end modules ['phys-dim'] = {
 --  RevPerMin                   = [[RPM]],
 
 local rawset, next = rawset, next
-local V, P, S, R, C, Cc, Cs, matchlpeg, lpegpatterns = lpeg.V, lpeg.P, lpeg.S, lpeg.R, lpeg.C, lpeg.Cc, lpeg.Cs, lpeg.match, lpeg.patterns
-local lower, gsub = string.lower, string.gsub
+local V, P, S, R, C, Cc, Cs, Cp, matchlpeg, lpegpatterns = lpeg.V, lpeg.P, lpeg.S, lpeg.R, lpeg.C, lpeg.Cc, lpeg.Cs, lpeg.Cp, lpeg.match, lpeg.patterns
+local lower, gsub, sub, collapsespaces = string.lower, string.gsub, string.sub, string.collapsespaces
 local appendlpeg = lpeg.append
 local utfchartabletopattern = lpeg.utfchartabletopattern
 local mergetable, mergedtable, keys, loweredkeys, sortedhash = table.merge, table.merged, table.keys, table.loweredkeys, table.sortedhash
@@ -790,6 +790,17 @@ logs.registerfinalactions(function()
     end
 end)
 
+-- Where the unit starts, after the number: tagging uses the rest of the string as the
+-- expansion of the unit (E), so "10 meter per second" is read as such instead of "10 m/s".
+
+local unitstart = false
+
+local function markunit(position)
+    if not unitstart then
+        unitstart = position
+    end
+end
+
 local function update_parsers(keepcase) -- todo: don't remap utf sequences
 
     local all_long_prefixes   = { }
@@ -968,7 +979,7 @@ local function update_parsers(keepcase) -- todo: don't remap utf sequences
                     * close,
             rule    = V("number")^-1
                     * (V("range") * V("number") + V("anumber"))^-1,
-            unit    = unitparser,
+            unit    = Cp() / markunit * unitparser,
             about   = about,
             range   = range,
             space   = space,
@@ -1007,6 +1018,7 @@ local v_reverse <const> = interfaces.variables.reverse
 local v_keep    <const> = interfaces.variables.keep
 
 local lastunitstring = ""
+local lastunittext   = ""
 
 local function makeunit(order,option,str)
     local reverse = order  == v_reverse
@@ -1032,10 +1044,12 @@ local function makeunit(order,option,str)
         parser = reverse and p_c_parser_lowercase or c_p_parser_lowercase
     end
     lastunitstring = str
+    unitstart = false
     if not matchlpeg(parser,str) then
         report_units("unable to parse: %s",str)
         context(str)
     end
+    lastunittext = unitstart and collapsespaces(sub(str,unitstart)) or ""
 end
 
 local function trigger(t,k,v)
@@ -1134,6 +1148,11 @@ implement {
     name    = "lastunitstring",
     public  = true,
     actions = function() context(lastunitstring) end,
+}
+
+implement {
+    name    = "lastunittext",
+    actions = function() context(lastunittext) end,
 }
 
 implement {

@@ -257,9 +257,9 @@ function install.identify()
 end
 
 local function disclaimer()
-    report("ConTeXt LMTX relies on LuaMetaTeX and mixed TeX, Lua and Metapost. When you get a")
-    report("at startup this can be due to a mismatch between Lua bytecode and the engine. In");
-    report("that case you can try the following:")
+    report("ConTeXt LMTX relies on LuaMetaTeX and mixes TeX, Lua and Metapost. When you")
+    report("get an error at startup this can be due to a mismatch between Lua bytecode")
+    report("and the engine. In that case you can try the following:")
     report("")
     report("  - wipe the texmf-cache directory")
     report("")

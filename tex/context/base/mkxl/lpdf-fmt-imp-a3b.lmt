@@ -23,6 +23,8 @@ return {
         jpeg2000     = true,
         compression  = true,
         attachments  = true,
+        layers       = true,
+        autostate    = false, -- no AS in the layer configuration
         metadata     = {
             {
                 "replacexmpinfo",

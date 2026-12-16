@@ -246,12 +246,45 @@ static int strlib_onlyascii(lua_State *L)
 
 */
 
-static inline int is_allowed(unsigned char c)
-{
-    return (c >= '0' && c <= '9') ||
-           (c >= 'A' && c <= 'Z') ||
-           (c >= 'a' && c <= 'z') ||
-           (c > 127);
+// static inline int is_allowed(unsigned char c)
+// {
+//     return (c >= '0' && c <= '9') ||
+//            (c >= 'A' && c <= 'Z') ||
+//            (c >= 'a' && c <= 'z') ||
+//            (c > 127);
+// }
+
+/* A while later I decided for: */
+
+static inline int is_allowed(unsigned char c) {
+    static const uint8_t allowed_table[256] = {
+        // 0x00 - 0x0F (Bytes 0-15)
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        // 0x10 - 0x1F (Bytes 16-31)
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        // 0x20 - 0x2F (Bytes 32-47: includes space and punctuation)
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        // 0x30 - 0x3F (Bytes 48-63: '0'-'9' are allowed, symbols are not)
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0,
+        // 0x40 - 0x4F (Bytes 64-79: '@' is 0, 'A'-'O' are allowed)
+        0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+        // 0x50 - 0x5F (Bytes 80-95: 'P'-'Z' are allowed, '[-\\_' are not)
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0,
+        // 0x60 - 0x6F (Bytes 96-111: '`' is 0, 'a'-'o' are allowed)
+        0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+        // 0x70 - 0x7F (Bytes 112-127: 'p'-'z' are allowed, '{}-DEL' are not)
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0,
+        // 0x80 - 0xFF (Bytes 128-255: all > 127 are allowed)
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1
+    };
+    return allowed_table[c];
 }
 
 static int strlib_filter_weird(lua_State *L)
@@ -650,6 +683,12 @@ static int strlib_linetable(lua_State *L)
     a price.
 */
 
+# if 1 
+
+# define strlib_aux_add_utfchar lmt_add_valid_utf8_char
+
+# else 
+
 static inline void strlib_aux_add_utfchar(luaL_Buffer *b, unsigned u)
 {
     if (u <= MAXUNICODE && (u < 0xD800 || u > 0xDFFF)) {
@@ -672,10 +711,7 @@ static inline void strlib_aux_add_utfchar(luaL_Buffer *b, unsigned u)
     }
 }
 
-static inline void strlib_aux_add_utfnumber(lua_State *L, luaL_Buffer *b, int index)
-{
-    strlib_aux_add_utfchar(b, (unsigned) lmt_tounsigned(L, index));
-}
+# endif
 
 /*tex
     When we loop over a table we push its elements, which is not permitted when a \LUA\ buffer has
@@ -793,6 +829,237 @@ static int strlib_utflength(lua_State *L)
         n++;
     }
     lua_pushinteger(L, (lua_Integer) n);
+    return 1;
+}
+
+/*tex 
+
+    We seldom need this but I wondered about this instead of some \LPEG\ magick which works okay 
+    for what we need and can make some dedicated pattern. I made a protyotype based on the length 
+    loop (just integrated) but then did some timing and asked Gemini about backward scanning so 
+    here is a co-product. After that it made sense to add a check for \ASCII\ as we already had 
+    that code present. It was kind of fun checking the differences in long and short mixed \UTF\
+    and pure \ASCII\ strings: win here and loose there so the nest one is kind of optimal for 
+    the often relatively short strings we feed. 
+
+*/
+
+static inline size_t utf8_next(const char *s, size_t ls, size_t pos)
+{
+    size_t next = pos;
+    strlib_aux_tounicode(s, ls, &next);
+    return (next <= pos) ? (pos + 1) : next;
+}
+
+static inline size_t utf8_prev(const char *s, size_t pos)
+{
+    if (pos == 0) {
+        return 0;
+    }
+    pos--;
+    while (pos > 0 && (((unsigned char) s[pos] & 0xC0) == 0x80)) {
+        pos--;
+    }
+    return pos;
+}
+
+static inline void push_slice_buffer(lua_State *L, const char *s, size_t start_byte, size_t end_byte)
+{
+    luaL_Buffer b;
+    luaL_buffinit(L, &b);
+    if (end_byte > start_byte) {
+        luaL_addlstring(&b, s + start_byte, end_byte - start_byte);
+    }
+    luaL_pushresult(&b);
+}
+
+static inline void push_ascii_slice(lua_State *L, const char *s, size_t ls, lua_Integer i, lua_Integer j)
+{
+    lua_Integer start = (i >= 0) ? i : ((lua_Integer) ls + i + 1);
+    lua_Integer end   = (j >= 0) ? j : ((lua_Integer) ls + j + 1);
+    if (start < 1) {
+        start = 1;
+    }
+    if (end > (lua_Integer)ls) {
+        end = (lua_Integer)ls;
+    }
+    luaL_Buffer b;
+    luaL_buffinit(L, &b);
+    if (start <= end && ls > 0) {
+        size_t off = (size_t) (start - 1);
+        size_t cnt = (size_t) (end - start + 1);
+        luaL_addlstring(&b, s + off, cnt);
+    }
+    luaL_pushresult(&b);
+}
+
+static int strlib_utfsubstring(lua_State *L)
+{
+    /* We have properly clamped integers. */
+
+    size_t      len = 0;
+    const char *str = luaL_checklstring(L, 1, &len);
+
+    if (len == 0) {
+        lua_pushlstring(L, "", 0);
+        return 1;
+    }
+
+    lua_Integer i = lmt_checkinteger(L, 2);
+    lua_Integer j = lmt_optinteger(L, 3, -1);
+
+    /* Fast path for pure ASCII: byte offsets equal character indices. */
+
+    if (aux_onlyascii(str, len)) {
+        push_ascii_slice(L, str, len, i, j);
+        return 1;
+    }
+
+    /* Forward path: both i and j are positive 1-based indices. */
+
+    if (i > 0 && j > 0) {
+        if (i > j) {
+            lua_pushlstring(L, "", 0);
+            return 1;
+        }
+
+        size_t need       = (size_t) (j - i + 1);
+        size_t pos        = 0;
+        size_t idx        = 1;
+        size_t start_byte = 0;
+        size_t end_byte   = len;
+        int    found      = 0;
+
+        while (pos < len) {
+            size_t next = utf8_next(str, len, pos);
+            if ((lua_Integer) idx == i) {
+                start_byte = pos;
+                found = 1;
+            }
+            if (found) {
+                end_byte = next;
+                if (--need == 0) {
+                    break;
+                }
+            }
+            pos = next;
+            idx++;
+        }
+
+        if (! found) {
+            lua_pushlstring(L, "", 0);
+            return 1;
+        }
+
+        push_slice_buffer(L, str, start_byte, end_byte);
+        return 1;
+    }
+
+    /* Backward path: both i and j are negative indices. */
+
+    if (i < 0 && j < 0) {
+        if (i > j) {
+            lua_pushlstring(L, "", 0);
+            return 1;
+        }
+
+        size_t pos         = len;
+        size_t back_to_end = (size_t) (-j) - 1;
+        for (size_t step = 0; step < back_to_end && pos > 0; step++) {
+            pos = utf8_prev(str, pos);
+        }
+
+        if (pos == 0 && back_to_end > 0) {
+            lua_pushlstring(L, "", 0);
+            return 1;
+        }
+
+        size_t end_byte = pos;
+        size_t span = (size_t)(j - i + 1);
+        for (size_t step = 0; step < span && pos > 0; step++) {
+            pos = utf8_prev(str, pos);
+        }
+
+        push_slice_buffer(L, str, pos, end_byte);
+        return 1;
+    }
+
+    /* General path: count UTF-8 characters when indices mix signs or include 0. */
+
+    size_t total = 0;
+    size_t ind   = 0;
+    while (ind < len) {
+        ind = utf8_next(str, len, ind);
+        total++;
+    }
+
+    lua_Integer start = (i >= 0) ? i : ((lua_Integer) total + i + 1);
+    lua_Integer end   = (j >= 0) ? j : ((lua_Integer) total + j + 1);
+
+    if (start < 1) {
+        start = 1;
+    }
+    if (end > (lua_Integer)total) {
+        end = (lua_Integer)total;
+    }
+
+    if (start > end || total == 0) {
+        lua_pushlstring(L, "", 0);
+        return 1;
+    }
+
+    size_t need       = (size_t) (end - start + 1);
+    size_t pos        = 0;
+    size_t char_idx   = 1;
+    size_t start_byte = 0;
+    size_t end_byte   = 0;
+    int    found      = 0;
+
+    while (pos < len && need > 0) {
+        size_t next = utf8_next(str, len, pos);
+        if ((lua_Integer) char_idx == start) {
+            start_byte = pos;
+            found      = 1;
+        }
+        if (found) {
+            end_byte = next;
+            need--;
+        }
+        pos = next;
+        char_idx++;
+    }
+
+    if (! found) {
+        lua_pushlstring(L, "", 0);
+        return 1;
+    }
+
+    push_slice_buffer(L, str, start_byte, end_byte);
+    return 1;
+}
+
+static int strlib_utfreverse(lua_State *L)
+{
+    size_t      len = 0;
+    const char *str = luaL_checklstring(L, 1, &len);
+    if (len <= 1) {
+        lua_pushlstring(L, str, len);
+        return 1;
+    }
+    luaL_Buffer b;
+    luaL_buffinit(L, &b);
+ // size_t end = len;
+ // while (end > 0) {
+ //     size_t start = utf8_prev(str, end);
+ //     luaL_addlstring(&b, str + start, end - start);
+ //     end = start;
+ // }
+    while (len > 0) {
+        size_t start = utf8_prev(str, len);
+        luaL_addlstring(&b, str + start, len - start);
+        len = start;
+    }
+    luaL_pushresult(&b);
     return 1;
 }
 
@@ -1020,6 +1287,12 @@ static int strlib_format_gd(lua_State *L)
 static const char hex_upper[] = "0123456789ABCDEF";
 static const char hex_lower[] = "0123456789abcdef";
 
+static inline void write_hex8(char *s, unsigned char val) 
+{
+    s[0] = hex_upper[(val >> 4) & 0xF];
+    s[1] = hex_upper[ val       & 0xF];
+}
+
 static inline void write_hex16(char *s, unsigned int val)
 {
     s[0] = hex_upper[(val >> 12) & 0xF];
@@ -1027,29 +1300,6 @@ static inline void write_hex16(char *s, unsigned int val)
     s[2] = hex_upper[(val >> 4)  & 0xF];
     s[3] = hex_upper[ val        & 0xF];
 }
-
-// static int strlib_tounicode16(lua_State *L)
-// {
-//     lua_Integer u = lua_tointeger(L, 1);   
-//     if (u < 0 || u > MAXUNICODE || invalid_unicode(u)) {
-//         lua_pushliteral(L, "FFFD");
-//     } else if (u <= 0xFFFF) {
-//         /* basic multilingual plane: single 16-bit word */
-//         char s[4];
-//         write_hex16(s, (unsigned int) u);
-//         lua_pushlstring(L, s, 4);
-//     } else {
-//         /* supplementary planes (U+10000 .. U+10FFFF): UTF-16 surrogate pair */
-//         char s[8];
-//         unsigned int v = (unsigned int) (u - 0x10000);
-//         unsigned int u1 = (v >> 10)   + 0xD800; /* high surrogate */
-//         unsigned int u2 = (v & 0x3FF) + 0xDC00; /* low  surrogate */
-//         write_hex16(s, u1);
-//         write_hex16(s + 4, u2);
-//         lua_pushlstring(L, s, 8);
-//     }
-//     return 1;
-// }
 
 /*tex 
 
@@ -1402,7 +1652,7 @@ static int strlib_utf16toutf8(lua_State *L)
             be = lua_toboolean(L, 3);
         }
         luaL_Buffer b;
-        luaL_buffinitsize(L, &b, (ls - i) * 3 / 2 + 1);
+        luaL_buffinitsize(L, &b, ((ls - i) * 3) / 2 + 1);
         unsigned int high_surrogate = 0;
         while (i < ls) {
             unsigned char c1   = (unsigned char) s[i++];
@@ -1616,6 +1866,102 @@ static int strlib_topdfstring(lua_State *L)
     return 1;
 }
 
+// static inline int needs_escape(unsigned char byte) 
+// {
+//     if (byte < 33 || byte > 126) { 
+//         return 1;
+//     } else { 
+//         switch (byte) {
+//             case '(': case ')':
+//             case '<': case '>':
+//             case '[': case ']':
+//             case '{': case '}':
+//             case '/': case '%': case '#': case '\\':
+//                 return 1;
+//             default:
+//                 return 0;
+//         }
+//     }
+// }
+
+static inline int needs_escape(unsigned char byte) {
+    static const uint8_t escape_table[256] = {
+        // 0x00 - 0x0F (Bytes 0-15: control chars < 33)
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+        // 0x10 - 0x1F (Bytes 16-31: control chars < 33)
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+        // 0x20 - 0x2F (Bytes 32-47: includes space, '#', '%', '(', ')', '/')
+        1, 0, 0, 1, 0, 1, 0, 0, 1, 1, 0, 0, 0, 0, 0, 1,
+        // 0x30 - 0x3F (Bytes 48-63: includes '<', '>')
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0,
+        // 0x40 - 0x4F (Bytes 64-79: A-O)
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        // 0x50 - 0x5F (Bytes 80-95: includes '[', '\', ']')
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 0, 0,
+        // 0x60 - 0x6F (Bytes 96-111: a-o)
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        // 0x70 - 0x7F (Bytes 112-127: includes '{', '}', and DEL at 127)
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 1,
+        // 0x80 - 0xFF (Bytes 128-255: all > 126)
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1
+    };
+    return escape_table[byte];
+}
+
+static int strlib_topdfname(lua_State *L) 
+{
+    size_t      len;
+    const char *str = luaL_checklstring(L, 1, &len);
+    if (len == 0) {
+        lua_pushstring(L, "/");
+    } else {
+        int    hasslash = (str[0] == '/');
+        size_t found    = 0;
+        for (size_t i = hasslash ? 1 : 0; i < len; i++) {
+            if (needs_escape((unsigned char) str[i])) {
+                found = 1;
+                break;
+            }
+        }
+        if (! found && hasslash) {
+            /* no need to copy and rehash */
+            lua_pushvalue(L, 1);
+        } else {
+            luaL_Buffer b;
+            luaL_buffinit(L, &b);    
+            if (! found) {
+                if (! hasslash) {
+                    luaL_addchar(&b, '/');
+                }
+                luaL_addlstring(&b, str, len);
+                luaL_pushresult(&b);
+            } else {
+                luaL_addchar(&b, '/');
+                for (size_t i = hasslash ? 1 : 0; i < len; i++) {
+                    unsigned char c = (unsigned char) str[i];
+                    if (needs_escape(c)) {
+                        char *p = luaL_prepbuffsize(&b, 3);
+                        p[0] = '#';
+                        write_hex8(p + 1, c);
+                        luaL_addsize(&b, 3);
+                    } else {
+                        luaL_addchar(&b, (char) c);
+                    }
+                }
+            }
+            luaL_pushresult(&b);
+        }
+    }
+    return 1;
+}
+
 static int strlib_pack_rows_columns(lua_State* L)
 {
     if (lua_type(L, 1) == LUA_TTABLE) {
@@ -1818,11 +2164,12 @@ static int strlib_utftabletostring(lua_State *L)
             if (l > n) { l = n; }
             if (l >= f) {
                 luaL_Buffer b;
-                luaL_buffinitsize(L, &b, (size_t) (l-f+1) * 4);
+                luaL_buffinitsize(L, &b, (size_t) (l - f + 1) * 4);
                 for (lua_Integer i = f; i <= l; i++) {
                     if (lua_rawgeti(L, 1, i) == LUA_TNUMBER) {
-                        strlib_aux_add_utfnumber(L, &b, -1);
-                    }
+                        unsigned u = (unsigned) lua_tointeger(L, -1);
+                        strlib_aux_add_utfchar(&b, u); /* or lmt_add_valid_utf8_char(&b, u) */
+                    }                    
                     lua_pop(L, 1);
                 }
                 luaL_pushresult(&b);
@@ -2009,17 +2356,19 @@ inline static void lmt_buffer_add_spaces(lmt_string_buffer *b, int n)
     }
 }
 
-static inline void strlib_aux_add_z(lmt_string_buffer *b, lua_Number val, lua_Integer precision)
-{
-    int    req_precision = strlib_aux_normalize_precision(precision);
-    size_t req_room      = (size_t) req_precision + 350;
-    if (lmt_buffer_has_room(b, req_room)) {
-        int len = double_to_string_z(val, b->buffer + b->length, b->size - b->length, req_precision);
-        if (len >= 0) {
-            b->length += (size_t) len;
-        }
-    }
-}
+/* just use _f */
+
+// static inline void strlib_aux_add_z(lmt_string_buffer *b, lua_Number val, lua_Integer precision)
+// {
+//     int    req_precision = strlib_aux_normalize_precision(precision);
+//     size_t req_room      = (size_t) req_precision + 350;
+//     if (lmt_buffer_has_room(b, req_room)) {
+//         int len = double_to_string_z(val, b->buffer + b->length, b->size - b->length, req_precision);
+//         if (len >= 0) {
+//             b->length += (size_t) len;
+//         }
+//     }
+// }
 
 /*tex
 
@@ -3675,35 +4024,79 @@ static void strlib_aux_addformat(
                             case 'J':
                                 strlib_aux_format_jJ(L, b, &arg_idx, spec, has_precision, precision);
                                 break;
-                            /* tex|postscript points */
+                            /* tex points, accurate: */
+                         // case 'p':
+                         //     {
+                         //         lua_Number val = lua_tonumber(L, arg_idx++) / 65536.0;
+                         //         if (lmt_buffer_has_room(b, 350)) {
+                         //             b->length += double_to_string_f(val, b->buffer + b->length, 5);
+                         //             lmt_buffer_add_lstring(b,"pt", 2);
+                         //         }
+                         //     }
+                         // case 'P':
+                         //     {
+                         //         lua_Number val = lua_tonumber(L, arg_idx++) / 65536.0;
+                         //         strlib_aux_add_z(b, val, 5);
+                         //     }
+                         //     break;
+                         // /* ps points, accurate: */
+                         // case 'b':
+                         // case 'B':
+                         //     {
+                         //         lua_Number val = (lua_tonumber(L, arg_idx++) * (7200.0 / 7227.0)) / 65536.0;
+                         //         if (lmt_buffer_has_room(b, 350)) {
+                         //             b->length += double_to_string_f(val, b->buffer + b->length, 5);
+                         //             if (spec == 'b') {
+                         //                 lmt_buffer_add_lstring(b, "bp", 2);
+                         //             }
+                         //         }
+                         //         break;
+                         //     }
+                         //     break;
+                            /* tex points, compatible: */
                             case 'p':
-                                {
-                                    lua_Number val = lua_tonumber(L, arg_idx++) / 65536.0;
-                                    if (lmt_buffer_has_room(b, 350)) {
-                                        b->length += double_to_string_f(val, b->buffer + b->length, 5);
-                                        lmt_buffer_add_lstring(b,"pt", 2);
-                                    }
-                                }
-                                break;
                             case 'P':
                                 {
-                                    lua_Number val = lua_tonumber(L, arg_idx++) / 65536.0;
-                                    strlib_aux_add_z(b, val, 5);
-                                }
-                                break;
-                            case 'b':
-                                {
-                                    lua_Number val = (lua_tonumber(L, arg_idx++) * (7200.0 / 7227.0)) / 65536.0;
-                                    if (lmt_buffer_has_room(b, 350)) {
-                                        b->length += double_to_string_f(val, b->buffer + b->length, 5);
-                                        lmt_buffer_add_lstring(b,"bp", 2);
+                                    // todo: lmt_clamped_int32
+                                    lua_Number val = lua_tonumber(L, arg_idx++);
+                                    int32_t sp;
+                                    if (val >= (lua_Number) INT32_MAX) {
+                                        sp = INT32_MAX;
+                                    } else if (val <= (lua_Number) INT32_MIN) {
+                                        sp = INT32_MIN;
+                                    } else {
+                                        sp = (int32_t) (val + (val < 0 ? -0.5 : 0.5));
+                                    }
+                                    if (lmt_buffer_has_room(b, 350)) { // way too much
+                                        b->length += scaled_to_string_pt(sp, b->buffer + b->length);
+                                        if (spec == 'p') {
+                                            lmt_buffer_add_lstring(b, "pt", 2);
+                                        }
                                     }
                                     break;
                                 }
+                                break;
+                            /* ps points, compatible: */
+                            case 'b':
                             case 'B':
                                 {
+                                    // todo: lmt_clamped_int32
                                     lua_Number val = (lua_tonumber(L, arg_idx++) * (7200.0 / 7227.0)) / 65536.0;
-                                    strlib_aux_add_z(b, val, 5);
+                                    int32_t sp;
+                                    if (val >= (lua_Number) INT32_MAX) {
+                                        sp = INT32_MAX;
+                                    } else if (val <= (lua_Number) INT32_MIN) {
+                                        sp = INT32_MIN;
+                                    } else {
+                                        sp = (int32_t) (val + (val < 0 ? -0.5 : 0.5));
+                                    }
+                                    if (lmt_buffer_has_room(b, 350)) { // way too much
+                                        b->length += scaled_to_string_pt(sp, b->buffer + b->length);
+                                        if (spec == 'p') {
+                                            lmt_buffer_add_lstring(b, "pt", 2);
+                                        }
+                                    }
+                                    break;
                                 }
                                 break;
                             /* rounded float (%r) using custom auxserialize routine */
@@ -5502,6 +5895,136 @@ static int strlib_sequenced(lua_State *L)
     return 1;
 }
 
+/*tex 
+
+    This feature is mostly for storing streams (like we use in fonts) efficiently. We convert 
+    an array |0..n] into two strings, an index with packed integers that are offsets in a second 
+    string that has the data. We assume a zero based table so one has to set slot zero even if 
+    it is not used. Although access is actually slower we can safe on not allocating thousands
+    of strings of which we only need a handful. The \LUAMETATEX\ manual or instance only needs
+    a few thousand shapes (glyph streams).
+
+*/
+
+static int strlib_packstrings(lua_State *L) 
+{
+    luaL_checktype(L, 1, LUA_TTABLE);
+    /* we check if there is a slot [0] */
+    lua_rawgeti(L, 1, 0);
+    int has_zero = ! lua_isnil(L, -1);
+    lua_pop(L, 1);
+    if (! has_zero) {
+        return luaL_error(L, "strlib.packstrings expects a zero indexed table");
+    }
+    /* we count the number of strings btu also the total size */
+    size_t      count = 0;
+    size_t      total = 0;
+    lua_Integer i     = 0;
+    while (1) {
+        lua_rawgeti(L, 1, i);
+        if (lua_isnil(L, -1)) {
+            lua_pop(L, 1);
+            break;
+        } else {
+            size_t len;
+            if (! lua_tolstring(L, -1, &len)) {
+                return luaL_error(L, "strlib.packstrings has no string at index %i", (int) i);
+            }
+            total += len;
+            count++;
+            lua_pop(L, 1);
+            i++;
+        }
+    }
+    /* we store the offsets in a bytestream (we need to be aligned) */
+    size_t    offsets_bytes = (count + 1) * sizeof(uint32_t);
+    uint32_t *offsets       = lmt_memory_malloc_aligned(offsets_bytes, sizeof(uint32_t));
+    if (! offsets) {
+        return luaL_error(L, "strlib.packstrings ran out of memory");
+    }
+    /* we can preallocate the buffer */
+    luaL_Buffer data;
+    luaL_buffinit(L, &data);
+    char *data_ptr = luaL_prepbuffsize(&data, total);
+    /* we collect */    
+    offsets[0] = 0;
+    size_t data_offset   = 0;
+    size_t data_position = 0;
+    for (i = 0; i < (lua_Integer) count; i++) {
+        lua_rawgeti(L, 1, i);
+        size_t      len;
+        const char *str = lua_tolstring(L, -1, &len);
+        memcpy(data_ptr + data_position, str, len);
+        data_position += len;
+        data_offset   += len;
+        offsets[i + 1] = (uint32_t) data_offset;
+        lua_pop(L, 1);
+    }
+    /* we finalize the buffer */
+    luaL_addsize(&data, total);
+    /* we need to deal with the buffer being on the stack */
+    luaL_pushresult(&data); 
+    /* stack: [data] */
+    lua_pushlstring(L, (const char *) offsets, offsets_bytes); 
+    /* stack: [data] [index] */
+    lua_createtable(L, 0, 2); 
+    /* stack: [data] [index] [result] */
+    lua_pushvalue(L, -2); 
+    /* stack: [data] [index] [result] [index] */
+    lua_setfield(L, -2, "index"); 
+    /* stack: [data] [index] [result]  */
+    lua_pushvalue(L, -3);
+    /* stack: [data] [index] [result] [data] */
+    lua_setfield(L, -2, "data"); 
+    /* stack: [data] [index] [result] */
+    lua_pushinteger(L, 0);
+    lua_setfield(L, -2, "first"); 
+    lua_pushinteger(L, count);
+    lua_setfield(L, -2, "last"); 
+    lua_remove(L, -2);
+    lua_remove(L, -2);
+    /* stack: [result] */
+    lmt_memory_free_aligned(offsets);
+    return 1;
+}
+
+static int strlib_getpackedstring(lua_State *L) 
+{
+    luaL_checktype(L, 1, LUA_TTABLE);
+    lua_Integer slot = luaL_checkinteger(L, 2);
+    if (slot < 0) {
+        return 0;
+    }
+    /* get and validate the index and offset of the slot */
+    lua_getfield(L, 1, "index"); /* todo : use key */
+    size_t      index_len;
+    const char *index_ptr = lua_tolstring(L, -1, &index_len);
+    if ((size_t) slot + 1 >= (index_len / sizeof(uint32_t))) {
+        return 0;
+    }
+ # if 0
+    /* This should normally work okay as we only read: */
+    const uint32_t *offsets = (const uint32_t *) index_ptr;
+    uint32_t        start   = offsets[slot];
+    uint32_t        end     = offsets[slot + 1];
+ # else 
+    /* But I cheched his on the web and got this suggested to prevent alignment issues: */
+    uint32_t start, end;
+    memcpy(&start, index_ptr +  (slot      * sizeof(uint32_t)), sizeof(uint32_t));
+    memcpy(&end,   index_ptr + ((slot + 1) * sizeof(uint32_t)), sizeof(uint32_t));
+ # endif 
+    lua_pop(L, 1);
+    /* filter the data of slot */
+    lua_getfield(L, 1, "data"); /* todo : use key */
+    size_t      data_len;
+    const char *data_ptr = lua_tolstring(L, -1, &data_len);
+    if (end > data_len || start > end) {
+        return 0;
+    }
+    lua_pushlstring(L, data_ptr + start, end - start);
+    return 1;
+}
+
 /*tex
 
     We define these function in the |strlib| namespace but eventually register them in their own
@@ -5531,6 +6054,9 @@ static const luaL_Reg sequencerlib_function_list[] = {
     { "addpackingtobuffer", strlib_buffer_addpacking  },
     { "getbufferdata",      strlib_buffer_get_data    },
     { "getbuffersize",      strlib_buffer_get_size    },
+    /* */
+    { "packstrings",        strlib_packstrings        },
+    { "getpackedstring",    strlib_getpackedstring    },
     /* */
     { NULL,                NULL                       },
 };
@@ -5564,7 +6090,7 @@ int luaopen_sequencer(lua_State *L)
 {
     luaL_newmetatable(L, STRING_BUFFER_METATABLE_INSTANCE);
 
-    /* Cache metatable pointer for high-performance validation */
+    /* cache metatable pointer for high-performance validation */
     G_BUFFER_METATABLE_PTR = lua_topointer(L, -1);
 
     luaL_setfuncs(L, sequencerlib_metatable_list, 0);
@@ -5633,6 +6159,8 @@ static const luaL_Reg strlib_function_list[] = {
     { "utfcharacter",      strlib_utfcharacter      },
     { "utfvalue",          strlib_utfvalue          },
     { "utflength",         strlib_utflength         },
+    { "utfsubstring",      strlib_utfsubstring      },
+    { "utfreverse",        strlib_utfreverse        },
     { "utfvaluetable",     strlib_utfvaluetable     },
     { "utfcharactertable", strlib_utfcharactertable },
     { "utftabletostring",  strlib_utftabletostring  },
@@ -5663,6 +6191,7 @@ static const luaL_Reg strlib_function_list[] = {
     { "topdfsixteen",      strlib_topdfsixteen      }, 
     { "topdfeight",        strlib_topdfeight        },
     { "topdfstring",       strlib_topdfstring       },
+    { "topdfname",         strlib_topdfname         },
     /* */                                           
     { NULL,                NULL                     },
 };

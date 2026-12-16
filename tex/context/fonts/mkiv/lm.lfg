@@ -52,6 +52,8 @@ return {
             ["10pt"] = "file:lmroman10-regular",
             ["11pt"] = "file:lmroman10-regular",
             ["12pt"] = "file:lmroman12-regular",
+            ["14pt"] = "file:lmroman12-regular",
+            ["24pt"] = "file:lmroman17-regular",
             default  = "file:lmroman10-regular",
         },
         ["LMRoman-Bold"] = {
@@ -91,6 +93,8 @@ return {
             ["10pt"] = "file:lmromanslant10-regular",
             ["11pt"] = "file:lmromanslant10-regular",
             ["12pt"] = "file:lmromanslant12-regular",
+            ["14pt"] = "file:lmromanslant12-regular",
+            ["24pt"] = "file:lmromanslant17-regular",
             default  = "file:lmromanslant10-regular",
         },
         ["LMRoman-BoldItalic"] = {
@@ -123,6 +127,8 @@ return {
             ["10pt"] = "file:lmsans10-regular",
             ["11pt"] = "file:lmsans10-regular",
             ["12pt"] = "file:lmsans12-regular",
+            ["14pt"] = "file:lmsans12-regular",
+            ["24pt"] = "file:lmsans17-regular",
             default  = "file:lmsans10-regular",
         },
         ["LMSans-Oblique"] = {
@@ -131,6 +137,8 @@ return {
             ["10pt"] = "file:lmsans10-oblique",
             ["11pt"] = "file:lmsans10-oblique",
             ["12pt"] = "file:lmsans12-oblique",
+            ["14pt"] = "file:lmsans12-oblique",
+            ["24pt"] = "file:lmsans17-oblique",
             default  = "file:lmsans10-oblique",
         },
         ["LMSans-Bold"] = {

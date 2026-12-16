@@ -76,17 +76,21 @@ typedef enum security_actions {
     security_launch_command   = 0x10,
     /* */
     security_http_request     = 0x11,
+    /* */
+    security_set_environment  = 0x12,
+    security_get_environment  = 0x13,
 } security_actions;
 
 typedef enum security_targets {
-    security_generic    = 0x00,
-    security_readable   = 0x01,
-    security_writable   = 0x02,
-    security_executable = 0x03,
-    security_library    = 0x04,
-    security_loadable   = 0x05,
-    security_launchable = 0x06,
-    security_client     = 0x07,
+    security_generic     = 0x00,
+    security_readable    = 0x01,
+    security_writable    = 0x02,
+    security_executable  = 0x03,
+    security_library     = 0x04,
+    security_loadable    = 0x05,
+    security_launchable  = 0x06,
+    security_client      = 0x07,
+    security_environment = 0x08,
 } security_targets;
 
 typedef enum security_states {
@@ -98,31 +102,34 @@ typedef enum security_states {
 # define n_of_security_targets 8
 
 typedef struct lua_state_info {
+    /* ultra-hot fields (accessed constantly in loops/callbacks) */
     lua_State   *lua_instance;
-    lua_State   *mps_instance;
-    luaL_Buffer *used_buffer;
-    int          security_checkers[n_of_security_targets];
-    int          security_states[n_of_security_targets];
-    int          used_bytes;
-    int          used_bytes_max;
     int          function_table_id;
     int          function_callback_count;
     int          value_callback_count;
-    int          bytecode_callback_count;
     int          local_callback_count;
     int          saved_callback_count;
     int          file_callback_count;
     int          direct_callback_count;
     int          message_callback_count;
     int          function_table_size;
+    int                    bytecode_callback_count;
+    /* warm execution & callback counters */
+    lua_State             *mps_instance;
+    luaL_Buffer *used_buffer;
     int          bytecode_bytes;
     int          bytecode_max;
+    int          last_node_error;
+    int          ignore_node_error;
+    int          used_bytes;
+    int          used_bytes_max;
+    /* arrays & cold/configuration fields (low frequency or init-only) */
+    int          security_checkers[n_of_security_targets];
+    int          security_states[n_of_security_targets];
     int          version_number;
     int          release_number;
     int          integer_size;
-    int          last_node_error;
-    int          ignore_node_error;
-} lua_state_info ;
+} lua_state_info;
 
 extern lua_state_info lmt_lua_state;
 
@@ -152,8 +159,10 @@ extern int  luaopen_posit       (lua_State *L);
 extern int  luaopen_potrace     (lua_State *L);
 extern int  luaopen_qrcodegen   (lua_State *L);
 extern int  luaopen_nanojpeg    (lua_State *L);
+extern int  luaopen_tinytiff    (lua_State *L);
 extern int  luaopen_effects     (lua_State *L);
 extern int  luaopen_bytemap     (lua_State *L);
+extern int  luaopen_render      (lua_State *L);
 extern int  luaopen_kdtree      (lua_State *L);
 extern int  luaopen_sha2        (lua_State *L);
 extern int  luaopen_sio         (lua_State *L);
@@ -185,6 +194,7 @@ extern int  luaopen_server      (lua_State *L);
 extern int  luaextend_io        (lua_State *L);
 extern int  luaextend_os        (lua_State *L);
 extern int  luaextend_string    (lua_State *L);
+extern int  luaextend_table     (lua_State *L);
 extern int  luaextend_xcomplex  (lua_State *L);
 
 /*tex
@@ -339,6 +349,7 @@ extern int  luaextend_xcomplex  (lua_State *L);
 
 # define TOKEN_METATABLE_INSTANCE "token.instance"
 # define TOKEN_METATABLE_PACKAGE  "token.package"
+# define TOKEN_METATABLE_MATCHER  "token.matcher"
 
 /*tex Used in |lmtlanguagelib|. */
 
@@ -598,6 +609,7 @@ make_lua_key(L, accenttopovershoot);\
 make_lua_key(L, AccentTopShiftUp);\
 make_lua_key(L, accenttopshiftup);\
 make_lua_key(L, accentvariant);\
+make_lua_key(L, accuracy);\
 make_lua_key(L, active);\
 make_lua_key(L, active_char);\
 make_lua_key(L, adapted);\
@@ -668,10 +680,14 @@ make_lua_key(L, bottomaccent);\
 make_lua_key(L, bottomaccentvariant);\
 make_lua_key(L, bottomanchor);\
 make_lua_key(L, bottomleft);\
+make_lua_key(L, bottomleftkerntop);\
+make_lua_key(L, BottomLeftKernTop);\
 make_lua_key(L, bottomlevel);\
 make_lua_key(L, bottommargin);\
 make_lua_key(L, bottomovershoot);\
 make_lua_key(L, bottomright);\
+make_lua_key(L, bottomrightkerntop);\
+make_lua_key(L, BottomRightKernTop);\
 make_lua_key(L, bottomskip);\
 make_lua_key(L, boundary);\
 make_lua_key(L, box);\
@@ -923,6 +939,7 @@ make_lua_key(L, h);\
 make_lua_key(L, halign);\
 make_lua_key(L, hangafter);\
 make_lua_key(L, hangindent);\
+make_lua_key(L, hangingprotrusion);\
 make_lua_key(L, hbox);\
 make_lua_key(L, hdelimiter);\
 make_lua_key(L, head);\
@@ -942,6 +959,7 @@ make_lua_key(L, hsize);\
 make_lua_key(L, hskip);\
 make_lua_key(L, hyphenate);\
 make_lua_key(L, hyphenated);\
+make_lua_key(L, hyphendemerits);\
 make_lua_key(L, hyphenation);\
 make_lua_key(L, hyphenationmode);\
 make_lua_key(L, hyphenchar);\
@@ -1085,6 +1103,7 @@ make_lua_key(L, mainclass);\
 make_lua_key(L, make_box);\
 make_lua_key(L, margin);\
 make_lua_key(L, mark);\
+make_lua_key(L, maskmap);\
 make_lua_key(L, match);\
 make_lua_key(L, math);\
 make_lua_key(L, math_accent);\
@@ -1300,6 +1319,7 @@ make_lua_key_alias(L, key_protected, "protected");\
 make_lua_key(L, protected_call);\
 make_lua_key(L, protrudechars);\
 make_lua_key(L, protrusion);\
+make_lua_key(L, protrusionfactor);\
 make_lua_key(L, ptr);\
 make_lua_key(L, punctuation);\
 make_lua_key(L, quad);\
@@ -1563,9 +1583,13 @@ make_lua_key(L, topaccent);\
 make_lua_key(L, topaccentvariant);\
 make_lua_key(L, topanchor);\
 make_lua_key(L, topleft);\
+make_lua_key(L, topleftkernbottom);\
+make_lua_key(L, TopLeftKernBottom);\
 make_lua_key(L, topmargin);\
 make_lua_key(L, topovershoot);\
 make_lua_key(L, topright);\
+make_lua_key(L, toprightkernbottom);\
+make_lua_key(L, TopRightKernBottom);\
 make_lua_key(L, topskip);\
 make_lua_key(L, total);\
 make_lua_key(L, tracingbalancing);\
@@ -1605,6 +1629,7 @@ make_lua_key(L, unvbox);\
 make_lua_key(L, uppercase);\
 make_lua_key(L, UpperLimitBaselineRiseMin);\
 make_lua_key(L, UpperLimitGapMin);\
+make_lua_key(L, usedesignsizes);\
 make_lua_key(L, user);\
 make_lua_key(L, userkern);\
 make_lua_key(L, userpenalty);\
@@ -1663,6 +1688,7 @@ make_lua_key_alias(L, node_properties_indirect, NODE_PROPERTIES_INDIRECT);\
 /* */ \
 make_lua_key_alias(L, token_instance,           TOKEN_METATABLE_INSTANCE);\
 make_lua_key_alias(L, token_package,            TOKEN_METATABLE_PACKAGE);\
+make_lua_key_alias(L, token_matcher,            TOKEN_METATABLE_MATCHER);\
 /* */ \
 make_lua_key_alias(L, language_instance,        LANGUAGE_METATABLE_INSTANCE);\
 make_lua_key_alias(L, language_functions,       LANGUAGE_FUNCTIONS_REGISTRY);\
@@ -1703,6 +1729,7 @@ make_lua_key_alias(L, string_buffer_instance,   STRING_BUFFER_METATABLE_INSTANCE
 /* */\
 /*          (L, close); */\
 make_lua_key(L, bytemap);\
+make_lua_key(L, closed);\
 make_lua_key(L, color);\
 make_lua_key(L, curl);\
 make_lua_key(L, curled);\
@@ -1755,6 +1782,7 @@ make_lua_key(L, path);\
 make_lua_key(L, pen);\
 make_lua_key(L, pentype);\
 make_lua_key(L, peninfo);\
+make_lua_key(L, polygonal);\
 make_lua_key(L, postscript);\
 make_lua_key(L, prescript);\
 make_lua_key(L, primary);\
@@ -1984,6 +2012,8 @@ static inline lua_Integer lmt_clamped_round(double d)
 
 # define lmt_rounded(d)              lmt_clamped_round((double) (d))
 # define lmt_roundedfloat(f)         lmt_clamped_round((double) (f))
+
+# define lmt_torounded(d,i)          lmt_clamped_round((double) lua_tonumber(L,i))
 
 # define lmt_todouble(L,i)           (double) lua_tonumber(L,i)
 # define lmt_optdouble(L,i,j)        (double) luaL_optnumber(L,i,j)
@@ -2216,5 +2246,57 @@ static inline void lmt_newline_to_buffer(void)
     lua_push_key(name); \
     target = (lua_rawget(L, -2) != LUA_TNIL); \
     lua_pop_one(L);
+
+/* best here */
+
+static inline void lmt_add_utf8_char(luaL_Buffer *buf, unsigned unic)
+{
+    char *p = luaL_prepbuffsize(buf, 4);
+    char *q = p;
+    if (unic > 0x10FFFF || (unic >= 0xD800 && unic <= 0xDFFF)) {
+        unic = 0xFFFD;
+    }
+    if (unic < 0x80) {
+        *q++ = (char) unic;
+    } else if (unic < 0x800) {
+        *q++ = (char) (0xC0 | (unic >> 6));
+        *q++ = (char) (0x80 | (unic & 0x3F));
+    } else if (unic < 0x10000) {
+        *q++ = (char) (0xE0 | (unic >> 12));
+        *q++ = (char) (0x80 | ((unic >> 6) & 0x3F));
+        *q++ = (char) (0x80 | (unic & 0x3F));
+    } else {
+        *q++ = (char) (0xF0 | (unic >> 18));
+        *q++ = (char) (0x80 | ((unic >> 12) & 0x3F));
+        *q++ = (char) (0x80 | ((unic >> 6) & 0x3F));
+        *q++ = (char) (0x80 | (unic & 0x3F));
+    }
+    luaL_addsize(buf, (size_t) (q - p));
+}
+
+static inline void lmt_add_valid_utf8_char(luaL_Buffer *buf, unsigned unic)
+{
+    if (unic > 0x10FFFF || (unic >= 0xD800 && unic <= 0xDFFF)) {
+        return;
+    }
+    char *p = luaL_prepbuffsize(buf, 4);
+    char *q = p;
+    if (unic < 0x80) {
+        *q++ = (char) unic;
+    } else if (unic < 0x800) {
+        *q++ = (char) (0xC0 | (unic >> 6));
+        *q++ = (char) (0x80 | (unic & 0x3F));
+    } else if (unic < 0x10000) {
+        *q++ = (char) (0xE0 | (unic >> 12));
+        *q++ = (char) (0x80 | ((unic >> 6) & 0x3F));
+        *q++ = (char) (0x80 | (unic & 0x3F));
+    } else {
+        *q++ = (char) (0xF0 | (unic >> 18));
+        *q++ = (char) (0x80 | ((unic >> 12) & 0x3F));
+        *q++ = (char) (0x80 | ((unic >> 6) & 0x3F));
+        *q++ = (char) (0x80 | (unic & 0x3F));
+    }
+    luaL_addsize(buf, (size_t) (q - p));
+}
 
 # endif

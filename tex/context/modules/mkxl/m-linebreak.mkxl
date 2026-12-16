@@ -1,0 +1,556 @@
+%D \module
+%D   [       file=m-linebreak,
+%D        version=2026.11.17,
+%D          title=\CONTEXT\ Modules,
+%D       subtitle=Linebreak Reports,
+%D         author={Hans Hagen \& Mikael Sundqvist},
+%D           date=\currentdate,
+%D      copyright={PRAGMA ADE \& \CONTEXT\ Development Team}]
+%C
+%C This module is part of the \CONTEXT\ macro||package and is
+%C therefore copyrighted by \PRAGMA. See mreadme.pdf for
+%C details.
+
+%D Tables and graphics from the files written by
+%D
+%D \starttyping
+%D \enabletrackers[paragraphs.passes.collect=label]
+%D \stoptyping
+%D
+%D Normally one uses \type {context --extra=linebreak jobname [jobname ...]}, but the
+%D report can also be part of a document:
+%D
+%D \starttyping
+%D \usemodule[linebreak]
+%D \starttext
+%D     \ShowLinebreakReport[files={first,second},by=label,map=space]
+%D \stoptext
+%D \stoptyping
+%D
+%D Keys: \type {files}, \type {by} (label, passes, subpass, file, job), \type {match}
+%D (a \LUA\ pattern on the label), \type {map} (space, expansion, none), \type
+%D {worst} (a number), \type {sort} (space, expansion, shrink, badness, hyphens),
+%D \type {parts} (a selection of groups, measures, passes, spaces, expansion,
+%D hyphenation, words, worst, map, gray, definitions), \type {titles} (yes, no),
+%D \type {gray} (yes, no) and \type {lines} (per page in the grayness view, 40).
+%D
+%D Processing this file (\type {context m-linebreak.mkxl}) gives a manual.
+
+% For Claude:
+%
+% For escaping we have:
+%
+%     context(string.formatted("%!tex!","a%bc"))
+%     context.par()
+%     context("%!tex!","a%bc")
+%     context.par()
+%     context.formatted.bold("%!tex!","a%bc")
+%     context.par()
+%
+% Because we're in the same run
+%
+%     \MPcolor{foo} can be "foo"
+%
+% We have iterators like:
+%
+%     for k, v in table.sortedhash { 1, 2, a="foo" } do
+%         print(k,v)
+%     end
+%
+% If you want,
+%
+%    \ctxlua{moduledata.linebreak.report {
+%       files  = "\luaescapestring{\dummyparameter{files}}",
+%
+% can be an interfaces.implementer and then
+%
+%    \clf_linebreak_report
+%       ...
+%       files  {\dummyparameter{files}}
+%
+% etc. so it handles tex-speak.
+%
+% Maybe we should move m-linebreak in the s-system namespace so
+%
+%    s-system-linebreak.mkxl (or so)
+%
+% But ... nicely done and within the way we do things.
+
+\startmodule[linebreak]
+
+\registerctxluafile{m-linebreak}{autosuffix}
+
+\definecolor[linebreak:1]        [darkred]
+\definecolor[linebreak:2]        [darkblue]
+\definecolor[linebreak:3]        [darkgreen]
+\definecolor[linebreak:4]        [darkorange]
+\definecolor[linebreak:5]        [darkmagenta]
+\definecolor[linebreak:6]        [darkcyan]
+\definecolor[linebreak:7]        [darkyellow]
+\definecolor[linebreak:8]        [darkgray]
+
+\definecolor[linebreak:frame]    [darkgray]
+\definecolor[linebreak:grid]     [s=.85]
+\definecolor[linebreak:marker]   [s=.5]
+
+\definecolor[linebreak:early]    [r=.35,g=.65,b=.40] % first subpass
+\definecolor[linebreak:late]     [r=.85,g=.45,b=.15] % last subpass
+\definecolor[linebreak:final]    [r=.60,g=.10,b=.10] % emergency
+
+\definecolor[linebreak:zero]     [s=.92]
+\definecolor[linebreak:stretch]  [r=.75,g=.10,b=.10]
+\definecolor[linebreak:shrink]   [r=.10,g=.30,b=.80]
+\definecolor[linebreak:last]     [s=.75]
+\definecolor[linebreak:hyphen]   [s=0]
+\definecolor[linebreak:hyphenrun][r=.9,g=0,b=0]
+\definecolor[linebreak:differ]   [darkorange]
+
+\startMPdefinitions
+
+    color lb_c[]         ; lb_c[1]       := \MPcolor{linebreak:1} ;
+                           lb_c[2]       := \MPcolor{linebreak:2} ;
+                           lb_c[3]       := \MPcolor{linebreak:3} ;
+                           lb_c[4]       := \MPcolor{linebreak:4} ;
+                           lb_c[5]       := \MPcolor{linebreak:5} ;
+                           lb_c[6]       := \MPcolor{linebreak:6} ;
+                           lb_c[7]       := \MPcolor{linebreak:7} ;
+                           lb_c[8]       := \MPcolor{linebreak:8} ;
+
+    color lb_c_frame     ; lb_c_frame    := \MPcolor{linebreak:frame} ;
+    color lb_c_grid      ; lb_c_grid     := \MPcolor{linebreak:grid} ;
+    color lb_c_marker    ; lb_c_marker   := \MPcolor{linebreak:marker} ;
+
+    color lb_c_early     ; lb_c_early    := \MPcolor{linebreak:early} ;
+    color lb_c_late      ; lb_c_late     := \MPcolor{linebreak:late} ;
+    color lb_c_final     ; lb_c_final    := \MPcolor{linebreak:final} ;
+
+    color lb_c_zero      ; lb_c_zero     := \MPcolor{linebreak:zero} ;
+    color lb_c_stretch   ; lb_c_stretch  := \MPcolor{linebreak:stretch} ;
+    color lb_c_shrink    ; lb_c_shrink   := \MPcolor{linebreak:shrink} ;
+    color lb_c_last      ; lb_c_last     := \MPcolor{linebreak:last} ;
+    color lb_c_hyphen    ; lb_c_hyphen   := \MPcolor{linebreak:hyphen} ;
+    color lb_c_hyphenrun ; lb_c_hyphenrun:= \MPcolor{linebreak:hyphenrun} ;
+    color lb_c_differ    ; lb_c_differ   := \MPcolor{linebreak:differ} ;
+
+    def lb_fill(expr w, h, x, y, c) = fill unitsquare xyscaled (w,h) shifted (x,y) withcolor c ; enddef ;
+    def lb_draw(expr w, h, x, y, c) = draw unitsquare xyscaled (w,h) shifted (x,y) withcolor c withpen pencircle scaled .2pt ; enddef ;
+
+\stopMPdefinitions
+
+\definebutton
+  [LiBrPa]
+  [button]
+
+\setupbutton
+  [LiBrPa]
+  [background=color,
+   backgroundcolor=darkblue,
+   width=3pt,
+   depth=0pt,
+   offset=overlay,
+   frame=off]
+
+\permanent\protected\def\LinebreakPage#1#2%
+ {\iflocation
+    \dontleavehmode
+    \LiBrPa[height=#2]{}[main::page(#1)]%
+  \fi}
+
+\permanent\protected\def\LinebreakGraphic#1%
+  {\dontleavehmode
+   \startMPcode#1\stopMPcode
+   \par}
+
+\permanent\protected\def\LinebreakSwatch#1%
+  {\blackrule[color=linebreak:#1,width=1.5em,height=.6ex,depth=0pt]\enspace}
+
+\permanent\protected\def\LinebreakGrayHead#1#2#3#4%
+  {\dontleavehmode
+   \LinebreakSwatch{#1}{\bf #2}\quad\type{#3}\quad{\tfx #4}\par
+   \blank[small]}
+
+\permanent\protected\def\LinebreakWordsHead#1#2%
+  {\blank[medium]%
+   \dontleavehmode
+   \ifnum#1>\zerocount\LinebreakSwatch{#1}\fi
+   {\bf #2}\par}
+
+\permanent\protected\def\startLinebreakWords
+  {\begingroup\tfx\setupalign[flushleft,verytolerant]\dontleavehmode}
+
+\permanent\protected\def\stopLinebreakWords
+  {\par\endgroup}
+
+\permanent\protected\def\LinebreakWord        #1{\hbox{#1}}
+\permanent\protected\def\LinebreakExplicitWord#1{\hbox{\it #1}}
+\permanent\protected\def\LinebreakWordCount   #1{\hbox{\thinspace(#1)}}
+
+\permanent\tolerant\protected\def\ShowLinebreakReport[#1]%
+  {\begingroup
+   \getdummyparameters[files=,by=,match=,map=space,worst=10,sort=space,parts=,titles=yes,gray=yes,lines=40,#1]%
+   \ctxlua{moduledata.linebreak.report {
+       files  = "\luaescapestring{\dummyparameter{files}}",
+       parts  = "\luaescapestring{\dummyparameter{parts}}",
+       titles = "\luaescapestring{\dummyparameter{titles}}",
+       gray   = "\luaescapestring{\dummyparameter{gray}}",
+       lines  = "\luaescapestring{\dummyparameter{lines}}",
+       by     = "\luaescapestring{\dummyparameter{by}}",
+       match  = "\luaescapestring{\dummyparameter{match}}",
+       map    = "\luaescapestring{\dummyparameter{map}}",
+       worst  = "\luaescapestring{\dummyparameter{worst}}",
+       sort   = "\luaescapestring{\dummyparameter{sort}}",
+   }}%
+   \endgroup}
+
+\stopmodule
+
+\continueifinputfile{m-linebreak.mkxl}
+
+% The manual. The example in it collects its own data: the samples are set twice, with
+% two par pass setups, and the report parts read the file of the previous run, so the
+% first run shows no data (context runs again when needed).
+
+\definefontfeature
+  [default]
+  [default]
+  [expansion=quality]
+
+\setupbodyfont
+  [pagella,10pt]
+
+\setuplayout
+  [backspace=25mm,
+   width=middle,
+   topspace=20mm,
+   header=0pt,
+   footer=10mm,
+   height=middle]
+
+\setupalign
+  [balancedpasses]
+
+\setupwhitespace
+  [medium]
+
+\setuphead
+  [section]
+  [style=\tfb]
+
+\setuphead
+  [subject]
+  [style=\bf]
+
+\setuppagenumbering
+  [state=start,
+   location=footer]
+
+\setuptyping
+  [margin=standard]
+
+\setuptabulate
+  [distance=small]
+
+\starttexdefinition unexpanded Samples
+    \samplefile{tufte}\par
+    \samplefile{ward}\par
+    \samplefile{zapf}\par
+\stoptexdefinition
+
+\starttexdefinition unexpanded SampleColumn #1#2
+    \vtop \bgroup
+        \hsize .48\textwidth
+        \switchtobodyfont[small]
+        \setupalign[#1]
+        \setupwhitespace[small]
+        \dontleavehmode{\bf #2}\par
+        \enabletrackers[paragraphs.passes.collect=#2]
+        \Samples
+        \disabletrackers[paragraphs.passes.collect]
+    \egroup
+\stoptexdefinition
+
+\starttext
+
+\startalignment[middle]
+    {\tfd Linebreak reports}
+    \blank[big]
+    {\tfa collecting and comparing what the par builder did}
+    \blank[big]
+    \currentdate
+\stopalignment
+
+\blank[2*big]
+
+\startsection[title={Introduction}]
+
+Since \LUAMETATEX\ has par passes, a paragraph can be broken in several attempts
+that each come with their own tolerance, expansion, hyphenation and penalties, and
+the first attempt that succeeds wins. Setups like \type {balancedpasses} and \type
+{mathbookpasses} are such sequences. Whether a setup does what one hopes is hard
+to see by looking at pages: one setup gives fewer hyphens, the other more evenly
+spaced lines, and both differ in only a few percent of the lines. So we let the
+par builder tell us what it did and we count.
+
+There are three parts:
+
+\startitemize[packed]
+\item A tracker collects, per paragraph and per line, what the par builder did and
+      what ended up in the lines, and writes it to a file at the end of the run.
+\item \type {mtxrun --script linebreak} reports on these files in the terminal.
+\item This module turns them into tables and graphics, in a document or as a
+      separate report made by the \type {linebreak} extra of \type {context}.
+\stopitemize
+
+The same paragraphs can be set with different setups, in one document with
+different labels or in different runs, and then be compared paragraph by
+paragraph.
+
+\stopsection
+
+\startsection[title={Collecting}]
+
+The data is collected with a tracker, its value is a label:
+
+\starttyping
+\enabletrackers[paragraphs.passes.collect=balanced]
+...
+\enabletrackers[paragraphs.passes.collect=other]
+...
+\disabletrackers[paragraphs.passes.collect]
+\stoptyping
+
+At the end of the run \type {jobname-parpasses.lua} is written and the run
+statistics get a line like
+
+\starttyping
+linebreak collect: 21 paragraphs, 175 lines, 43 hyphens, 14 loose lines, ...
+\stoptyping
+
+Only paragraphs with content are collected, not the empty ones that \CONTEXT\
+makes for its own purposes. The tracker can be combined with the pass tracer
+(\type {paragraphs.passes}) and with features that use \type {\linebreakchecks},
+like \type {avoidtwins}. Collecting takes no measurable time, the file needs about
+80 bytes per line of text.
+
+Per paragraph the file has the label, where the paragraph ends (the file as \type
+{status.filename} reports it, so text from a buffer gets a name like \type
+{virtual://block.solution.12}, and the line), the par pass setup, the pass and
+subpass that delivered it, and what the par builder reported as overfull and
+underfull. Per line it has (values that are zero or false are left out):
+
+\starttabulate[|T|p|]
+\NC badness   \NC of the glue of the packed line, after the glyphs took their share of the excess \NC \NR
+\NC expansion \NC the largest glyph expansion in the line, in 0.001\percent\ (negative is shrink), scaled by the expansion factor of the character so that it can be compared with \type {adjustspacingstretch} and \type {adjustspacingshrink} \NC \NR
+\NC space     \NC the change of the interword spaces, in 0.1\percent, outside math \NC \NR
+\NC spaces    \NC the number of interword spaces \NC \NR
+\NC glyphs    \NC the number of glyphs, also used to see whether two runs break a paragraph the same way \NC \NR
+\NC hyphen    \NC the line is hyphenated \NC \NR
+\NC explicit  \NC the break is after the hyphen of a compound, like \quote {x|-|axis} \NC \NR
+\NC word      \NC the hyphenated word as it is broken, like \quote {hy-phen} \NC \NR
+\NC math      \NC the line ends inside a formula \NC \NR
+\NC last      \NC the line has infinite stretch, normally the last line \NC \NR
+\stoptabulate
+
+The file is a \LUA\ table. All numbers are integers, the reports divide them.
+
+\stopsection
+
+\startsection[title={Reports in the terminal}]
+
+\starttabulate[|T|p|]
+\NC mtxrun --script linebreak job [job ...]         \NC one row of measures per label; equal labels in several files are taken together \NC \NR
+\NC \quad --by=label|passes|subpass|file|job        \NC another grouping; per subpass shows which pass delivered what \NC \NR
+\NC \quad --match=pattern                           \NC only paragraphs whose label matches (a \LUA\ pattern) \NC \NR
+\NC \quad --compare old new                         \NC two runs side by side and the paragraphs that break differently, paired by position \NC \NR
+\NC \quad --compare job                             \NC the same for the first two labels \NC \NR
+\NC \quad --worst=n --sort=space|expansion|shrink|badness|hyphens \NC the worst paragraphs, with file and line \NC \NR
+\NC \quad --words                                   \NC the hyphenated words per group, with counts (\type {*}: explicit) \NC \NR
+\NC \quad --definitions                             \NC what the columns mean \NC \NR
+\stoptabulate
+
+For the example later in this manual, \type {mtxrun --script linebreak m-linebreak}
+gives:
+
+\starttyping
+           paragraphs  lines subpass hyphens  2hy  3hy  loose vloose
+balanced            3     26    2.00    15.4    1    0    8.7    0.0
+mathbook            3     26    3.00     0.0    0    0    8.7    0.0
+\stoptyping
+
+and further to the right:
+
+\starttyping
+            b>200   e>1 e>1.5   e>2 e>2.5 s>0.5 jumps flips math overfull
+balanced      0.0  34.8  21.7  13.0   0.0  26.1  25.0  10.0    0        0
+mathbook      0.0  43.5  43.5  34.8  34.8  17.4  30.0  20.0    0        0
+\stoptyping
+
+\stopsection
+
+\startsection[title={Reports as a document}]
+
+In the same way as \type {context --timing} and \type {context --extra=timing},
+there is
+
+\starttyping
+context --extra=linebreak [options] job [job ...]
+\stoptyping
+
+with the options \type {--by}, \type {--match}, \type {--map}, \type {--worst},
+\type {--sort}, \type {--gray}, \type {--lines} and \type {--parts} (as the keys
+below) and \type {--result} (the name of the PDF file). For instance \type
+{--parts=gray} gives only the grayness view. With two files the
+paragraphs are grouped by job and compared. The report has all the parts that are
+shown below. In a document the same comes from
+
+\starttyping
+\usemodule[linebreak]
+
+\ShowLinebreakReport[files={first,second},by=label]
+\stoptyping
+
+with these keys:
+
+\starttabulate[|T|p|]
+\NC files  \NC the jobs (or data files) \NC \NR
+\NC by     \NC \type {label} (default, two files: \type {job}), \type {passes}, \type {subpass}, \type {file} or \type {job} \NC \NR
+\NC match  \NC only paragraphs whose label matches this \LUA\ pattern \NC \NR
+\NC map    \NC \type {space} (default), \type {expansion} or \type {none} \NC \NR
+\NC worst  \NC the number of worst paragraphs (10) \NC \NR
+\NC sort   \NC \type {space} (default), \type {expansion}, \type {shrink}, \type {badness} or \type {hyphens} \NC \NR
+\NC parts  \NC a selection of \type {groups}, \type {measures}, \type {passes}, \type {spaces}, \type {expansion}, \type {hyphenation}, \type {words}, \type {worst}, \type {map}, \type {gray} and \type {definitions} (default all) \NC \NR
+\NC titles \NC \type {yes} (default) or \type {no}: a title per part \NC \NR
+\NC gray   \NC \type {yes} (default) or \type {no}: the grayness view \NC \NR
+\NC lines  \NC the number of lines per page in the grayness view (40) \NC \NR
+\stoptabulate
+
+The data file is written at the end of the run, so a report in the same document
+shows the data of the previous run.
+
+\stopsection
+
+\page
+
+\startsection[title={An example}]
+
+The same three samples, set with \type {balancedpasses} and with \type
+{mathbookpasses}, in a narrow column, where the differences show:
+
+\blank
+
+\startlinecorrection
+\hbox to \textwidth \bgroup
+    \SampleColumn{balancedpasses}{balanced}%
+    \hss
+    \SampleColumn{mathbookpasses}{mathbook}%
+\egroup
+\stoplinecorrection
+
+\page
+
+The report parts below are made with
+
+\starttyping
+\ShowLinebreakReport[files=\jobname,titles=no,parts=...]
+\stoptyping
+
+one or two parts at a time. First the groups and the measures (\type
+{parts={groups,measures}}). The colours of the groups are used in
+all graphics.
+
+\ShowLinebreakReport[files=\jobname,titles=no,parts={groups,measures}]
+
+The measures are explained at the end of this manual. Compare the columns \type
+{hyphens} and \type {e>2.5}: \type {mathbookpasses} avoids hyphens by
+stretching the glyphs, many of its lines by more than 2.5\percent, while \type
+{balancedpasses} hyphenates and keeps the expansion small.
+
+Next, which subpass delivered the paragraphs (\type {parts=passes}): per group a
+bar, from the first subpass (green) to the last one (orange); \type {pre} and
+\type {tol} are paragraphs that were done before the subpasses.
+
+\ShowLinebreakReport[files=\jobname,titles=no,parts=passes]
+
+The interword spaces of all lines but the last ones (\type {parts=spaces}): a
+histogram of the change of the spaces and its tail, the share of lines with
+spaces stretched more than a given amount. The dashed lines are at 50\percent\
+(loose) and 80\percent\ (very loose).
+
+\ShowLinebreakReport[files=\jobname,titles=no,parts=spaces]
+
+The same for the glyph expansion is \type {parts=expansion}.
+
+\page
+
+Hyphenation (\type {parts=hyphenation}): the hyphenated lines, how they are spread
+over the paragraphs, the runs of hyphenated lines in a row and, at the end, the
+runs themselves with their words.
+
+\ShowLinebreakReport[files=\jobname,titles=no,parts=hyphenation]
+
+The hyphenated words (\type {parts=words}); with two groups they are split in the
+words that only one of them hyphenates and the ones they share.
+
+\ShowLinebreakReport[files=\jobname,titles=no,parts=words]
+
+\page
+
+Finally the map (\type {parts=map}), coloured by the change of the spaces (with
+\type {map=expansion} by the expansion). In a book it runs over several pages and
+the paragraph numbers along the left side help to find a paragraph; they are the
+numbers in the tables of runs and worst paragraphs.
+
+\ShowLinebreakReport[files=\jobname,titles=no,parts=map]
+
+\page
+
+The map compares setups line by line. To see how one setup looks overall there is
+the grayness view (\type {parts=gray}): per group the lines as gray bars, dark
+when the spaces are shrunk and light when they are stretched, so that an uneven
+page shows up as a mottled block. The par builder does not know where the pages
+break, so the blocks have a fixed number of lines (\type {lines}, here 20 because
+the samples are short). The last line of a paragraph is shortened in proportion
+to its glyphs, and a black mark is a hyphen. The spread, the standard deviation
+of the change of the spaces, sums it up: the smaller it is, the more even the
+gray.
+
+\ShowLinebreakReport[files=\jobname,titles=no,parts=gray,lines=20]
+
+\stopsection
+
+\startsection[title={What is measured}]
+
+These are also the columns of \type {mtxrun --script linebreak}.
+
+\ShowLinebreakReport[files=\jobname,titles=no,parts=definitions]
+
+\stopsection
+
+\startsection[title={How it works}]
+
+The par builder calls \type {linebreak_quality} at the end of each paragraph,
+with the pass and subpass that delivered it and with what it found overfull and
+underfull. The pass tracer (\type {paragraphs.passes}) uses that callback as well,
+so there is one function for both: the tracer, the collector, or one that calls
+the two. The lines themselves are taken from the finalizers (post linebreak)
+task, to which an action is added when collecting is first switched on. The line
+break routine has finished when the lines are packed and passed on, so nested
+paragraphs can't come in between, and the record of the callback belongs to the
+next lines. There is no need for \type {\linebreakchecks}: the engine only calls
+the line checks when that value is not zero, and it is a single value that is also
+used for twins and overlays.
+
+The glue of a packed line gives the badness and the interword spaces; the glyphs
+give their expansion. A line is hyphenated when its last glyph comes from the pre
+part of a discretionary (\type {getdiscpart} returns 1), or when it is a hyphen
+from an explicit or automatic discretionary (code 2 or 3: a compound that is
+broken after its hyphen). Every hyphen in the text is marked as well (part 4), but
+with code 0 when it is a plain hyphen, for instance at the end of a word, as in
+\quote {x- and y|-|axis}: a line that ends there was broken at the space and is
+not counted. The word is collected back from the hyphen and from the start of the
+next line (letters and hyphens only, via the unicode of the glyphs, so
+ligatures give their letters).
+
+\stopsection
+
+\stoptext

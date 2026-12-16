@@ -87,7 +87,6 @@ typedef unsigned char   singleword;  /*  uint8_t */
 typedef int             scaled;      /*  int32_t */
 typedef double          glueratio;                    /*tex This looks better in our (tex specific) syntax highlighting. */
 typedef int             pointer;     /*  int32_t */ /*tex Maybe I'll replace halfwords that act as pointer some day. */
-typedef FILE           *dumpstream;
 
 /*      glueratio       glue_ratio; */ /*tex one-word representation of a glue expansion factor */
 /*      unsigned char   glue_ord;   */ /*tex infinity to the 0, 1, 2, 3, or 4 power */
@@ -362,6 +361,8 @@ extern halfword tex_badness(
 # define max_parameter_index                     15
 # define min_space_skip_factor                    0
 # define max_space_skip_factor                 5000 /*tex Maybe less */
+# define min_protrusion_factor                    0
+# define max_protrusion_factor                 5000 /*tex Maybe less */
 
 # define clipped_scale_factor(f) (f < min_scale_factor ? min_scale_factor : f > max_scale_factor ? max_scale_factor : f)
 
@@ -537,8 +538,8 @@ typedef union tokenword {
         halfword info;
         halfword val;
         struct  { 
-            int cmd:8; 
-            int chr:24; 
+            unsigned int cmd:8; 
+            unsigned int chr:24; 
         };
     };
     halfword link; 
@@ -802,9 +803,6 @@ typedef struct limits_data {
     int top;       /* the maximum used */
 } limits_data;
 
-extern void tex_dump_constants   (dumpstream f);
-extern void tex_undump_constants (dumpstream f);
-
 /*tex
 
 This is an experimental feature, different approaches to the main command dispatcher:
@@ -858,6 +856,7 @@ typedef struct line_break_properties {
     halfword looseness;
     halfword adjust_spacing;
     halfword protrude_chars;
+    halfword protrusion_factor;
     halfword adj_demerits;
     halfword max_adj_demerits;
     halfword line_penalty;
@@ -884,6 +883,7 @@ typedef struct line_break_properties {
     halfword right_twin_demerits;
     halfword fitness_classes;
     halfword adjacent_demerits;
+    halfword hyphen_demerits;
     halfword orphan_line_factors;
     halfword broken_penalty;
     halfword broken_penalties;
@@ -908,6 +908,12 @@ typedef struct line_break_properties {
     halfword math_penalty_factor;
     halfword sf_factor;
     halfword sf_stretch_factor;
+    /*tex Experimental, only in par passes (for now). */
+    halfword ratio_demerits;
+    halfword emergency_honest;
+    halfword expansion_demerits;
+    halfword expansion_demerits_stretch;
+    halfword expansion_demerits_shrink;
     /* */
     halfword raggedness;
     halfword par_fill_mode;
@@ -1154,7 +1160,9 @@ typedef enum tex_par_trigger_codes {
 // } tex_character_classification_codes;
 
 typedef enum tex_character_control_codes { 
-    ignore_twin_character_control_code = 0x0001,
+    ignore_twin_character_control_code           = 0x0001,
+    protrusion_left_full_character_control_code  = 0x0002, /*tex hangs with its width on the left (full) */
+    protrusion_right_full_character_control_code = 0x0004, /*tex hangs with its width on the right (full) */
 } tex_character_control_codes;
 
 # define default_character_control 0

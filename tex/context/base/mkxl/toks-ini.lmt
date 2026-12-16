@@ -315,6 +315,8 @@ table.setmetatableindex(tokens.cache, function(t,k)
 end)
 
 tokens.isactivestring = token.isactivestring
+tokens.newmatcher     = token.newmatcher
+tokens.usematcher     = token.usematcher
 
 -- This will go, although ... we use some old names in styles. Check what we
 -- actually use.

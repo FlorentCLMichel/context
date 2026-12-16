@@ -48,10 +48,7 @@ Most important to get a well tagged document is using a strict structure.
 
 \setupbackend
   [format=PDF/A-2a, %2b, 3a
-   intent={Coated FOGRA39 (ISO 12647-2:2004)}, % paper
-   profile={default_cmyk.icc,
-            default_rgb.icc,
-            default_gray.icc}, % color profile
+   intent=FOGRA39, % paper
    export=yes]
 
 \setuptagging
@@ -64,6 +61,12 @@ Most important to get a well tagged document is using a strict structure.
 \stopbuffer
 
 \typebuffer
+
+The \type {intent} describes the printing condition (paper and press). We ship a
+profile for \type {FOGRA39}; for other conditions, like \type {FOGRA51}, you have
+to fetch the profile yourself and when it can't be found you get a message that
+tells where. The color profiles for device colors (the \type {profile} key) are
+set up for you.
 
 \stopsection
 

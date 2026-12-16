@@ -50,6 +50,8 @@ appendaction("processors",   "words",       "typesetters.initials.handler",     
 appendaction("processors",   "words",       "typesetters.firstlines.handler",                   nil, "nut",    "disabled"  )
 
 appendaction("processors",   "fonts",       "builders.paragraphs.solutions.splitters.split",    nil, "nut",    "disabled"  )
+appendaction("processors",   "fonts",       "fonts.designsizes.handler",                        nil, "nonut",    "disabled"  )
+appendaction("processors",   "fonts",       "fonts.designsizes.checker",                        nil, "nonut",    "disabled"  )
 appendaction("processors",   "fonts",       "nodes.handlers.characters",                        nil, "nut",    "enabled"   )
 appendaction("processors",   "fonts",       "nodes.injections.handler",                         nil, "nut",    "enabled"   )
 appendaction("processors",   "fonts",       "typesetters.fontkerns.handler",                    nil, "nut",    "disabled"  )

@@ -671,6 +671,10 @@
 \permanent\immutable\integerdef\plusfourteen              14
 \permanent\immutable\integerdef\plusfifteen               15
 \permanent\immutable\integerdef\plussixteen               16
+\permanent\immutable\integerdef\plusseventeen             17
+\permanent\immutable\integerdef\pluseighteen              18
+\permanent\immutable\integerdef\plusnineteen              19
+\permanent\immutable\integerdef\plustwenty                20
 \permanent\immutable\integerdef\plustwentyfour            24
 \permanent\immutable\integerdef\plustwentyfive            25
 \permanent\immutable\integerdef\plusthirtytwo             32

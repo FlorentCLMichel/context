@@ -499,7 +499,9 @@ do
              -- common = common + 1
             end
             local aa = getattr(n,a_tagged)
-            if aa then
+            if aa == 0 then
+                -- an artifact, like a graphic line, so we keep that
+            elseif aa then
                 -- here we could intercept formulacaption and formulanumber
                 local ac = cache[aa]
                 if not ac then

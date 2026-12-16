@@ -8,7 +8,7 @@
  <flags>
   <category name="basic">
    <subcategory>
-    <flag name="script"><short>run an mtx script (lua prefered method) (<ref name="noquotes"/>), no script gives list</short></flag>
+    <flag name="script"><short>run an mtx script (lua preferred method) (<ref name="noquotes"/>), no script gives list</short></flag>
     <flag name="evaluate"><short>run code passed on the commandline (between quotes) (=loop) (exit|quit aborts)</short></flag>
     <flag name="execute"><short>run a script or program (texmfstart method) (<ref name="noquotes"/>)</short></flag>
     <flag name="direct"><short>run a program </short></flag>
@@ -72,9 +72,9 @@
     <flag name="format" value="string"><short>filter by file format (when applicable)</short></flag>
    </subcategory>
    <subcategory>
-    <flag name="selfclean" value="string"><short>remove libraries (maintainance)</short></flag>
-    <flag name="selfmerge" value="string"><short>embed libraries (maintainance)</short></flag>
-    <flag name="selfupdate" value="string"><short>move to bin path (maintainance)</short></flag>
+    <flag name="selfclean" value="string"><short>remove libraries (maintenance)</short></flag>
+    <flag name="selfmerge" value="string"><short>embed libraries (maintenance)</short></flag>
+    <flag name="selfupdate" value="string"><short>move to bin path (maintenance)</short></flag>
    <subcategory>
    </subcategory>
     <flag name="help" value="string"><short>show help info</short></flag>

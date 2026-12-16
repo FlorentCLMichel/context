@@ -1030,9 +1030,12 @@ readers["os/2"] = function(f,fontdata)
             windowsmetrics.capheight             = readshort(f)
             windowsmetrics.defaultchar           = readushort(f)
             windowsmetrics.breakchar             = readushort(f)
-         -- windowsmetrics.maxcontexts           = readushort(f)
-         -- windowsmetrics.loweropticalpointsize = readushort(f)
-         -- windowsmetrics.upperopticalpointsize = readushort(f)
+            windowsmetrics.maxcontexts           = readushort(f)
+        end
+        if version >= 5 and fontdata.tables["os/2"].length >= 100 then
+            -- in twips, the range is [lower,upper) and 0xFFFF means no upper limit
+            windowsmetrics.loweropticalpointsize = readushort(f)
+            windowsmetrics.upperopticalpointsize = readushort(f)
         end
         --
         -- todo: unicoderanges
@@ -1971,6 +1974,17 @@ local function getinfo(maindata,sub,platformnames,rawfamilynames,metricstoo,inst
                 instancenames = nil
             end
         end
+        -- Without a size feature we take the OS/2 version 5 optical sizes, twips converted to
+        -- the decipoints of the size feature. Only a size exactly at a boundary differs: OS/2
+        -- has [lower,upper) and the size feature (minsize,maxsize].
+        local minsize    = fontdata.minsize
+        local maxsize    = fontdata.maxsize
+        local opticalmin = metrics.loweropticalpointsize
+        local opticalmax = metrics.upperopticalpointsize
+        if not maxsize and opticalmin and opticalmax and opticalmax > opticalmin and not (opticalmin == 0 and opticalmax == 0xFFFF) then
+            minsize = opticalmin // 2
+            maxsize = opticalmax // 2
+        end
         info = { -- we inherit some inconsistencies/choices from ff
             subfontindex   = fontdata.subfontindex or sub or 0,
          -- filename       = filename,
@@ -1994,8 +2008,9 @@ local function getinfo(maindata,sub,platformnames,rawfamilynames,metricstoo,inst
             italicangle    = postscript.italicangle or 0,
             units          = fontheader.units or 0,
             designsize     = fontdata.designsize,
-            minsize        = fontdata.minsize,
-            maxsize        = fontdata.maxsize,
+            minsize        = minsize,
+            maxsize        = maxsize,
+            fontstyleid    = fontdata.fontstyleid,
             boundingbox    = fontheader and { fontheader.xmin or 0, fontheader.ymin or 0, fontheader.xmax or 0, fontheader.ymax or 0 } or nil,
             monospaced     = (tonumber(postscript.monospaced or 0) > 0) or metrics.panosewidth == "monospaced",
             averagewidth   = metrics.averagewidth,

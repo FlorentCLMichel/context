@@ -484,7 +484,7 @@ local colorcomponents, withcolor, thecolor, usedcolors  do
         aliceblue       = 0xF0F8FF, antiquewhite      = 0xFAEBD7, aqua                  = 0x00FFFF, aquamarine       = 0x7FFFD4,
         azure           = 0xF0FFFF, beige             = 0xF5F5DC, bisque                = 0xFFE4C4, black            = 0x000000,
         blanchedalmond  = 0xFFEBCD, blue              = 0x0000FF, blueviolet            = 0x8A2BE2, brown            = 0xA52A2A,
-        burlywood       = 0xDEB887, cadetblue         = 0x5F9EA0, hartreuse             = 0x7FFF00, chocolate        = 0xD2691E,
+        burlywood       = 0xDEB887, cadetblue         = 0x5F9EA0, chartreuse            = 0x7FFF00, chocolate        = 0xD2691E,
         coral           = 0xFF7F50, cornflowerblue    = 0x6495ED, cornsilk              = 0xFFF8DC, crimson          = 0xDC143C,
         cyan            = 0x00FFFF, darkblue          = 0x00008B, darkcyan              = 0x008B8B, darkgoldenrod    = 0xB8860B,
         darkgray        = 0xA9A9A9, darkgreen         = 0x006400, darkgrey              = 0xA9A9A9, darkkhaki        = 0xBDB76B,
@@ -653,6 +653,11 @@ local colorcomponents, withcolor, thecolor, usedcolors  do
 
     -- we can have a fast check for #000000
 
+    -- A name that context also knows (like green) gets the context color, so that one can
+    -- integrate with overloaded colors, unless one wants the svg colors (as browsers show).
+
+    local svgnames = false  directives.register("metapost.svg.svgcolors",function(v) svgnames = v end)
+
     local function validcolor(color)
         if usedcolors then
             usedcolors[color] = usedcolors[color] + 1
@@ -691,6 +696,10 @@ local colorcomponents, withcolor, thecolor, usedcolors  do
         elseif color == "#ffffff" then
             return "rgb", 1, 1, 1
         else
+            local t = svgnames and triplets[color]
+            if t then
+                return "rgb", t[1], t[2], t[3]
+            end
             local what, s1, s2, s3, s4 = registeredcolor(color)
             if not what then
                 what, s1, s2, s3, s4 = lpegmatch(p_splitcolor,color)
@@ -969,7 +978,7 @@ local grabpath, grablist  do
                 prev = "C"
                 goto continue
             ::arc::
-                ac = a2c(x1,y1,rx,ry,ar,al,as,x,y)
+                ac = a2c(x1,y1,rx,ry,-ar,al,as,x,y) -- y is flipped (convert_vy), so is the rotation
                 for i=1,#ac,6 do
                     n = n + 1 ; t[n] = formatted(n > 0 and f_curveto_n or f_curveto_z,
                         ac[i],ac[i+1],ac[i+2],ac[i+3],ac[i+4],ac[i+5]
@@ -1196,7 +1205,7 @@ local grabpath, grablist  do
                 prev = "C"
                 goto continue
             ::arc::
-                ac = a2c(x1,y1,rx,ry,ar,al,as,x,y)
+                ac = a2c(x1,y1,rx,ry,-ar,al,as,x,y) -- y is flipped (convert_vy), so is the rotation
                 for i=1,#ac,6 do
                     n = n + 1 ; t[n] = ac[i+4]
                     n = n + 1 ; t[n] = ac[i+5]
@@ -1822,7 +1831,7 @@ local handledefinitions do
     -- do
 
     local s_shade_linear   <const> =            '    withshademethod "linear" '
-    local s_shade_circular <const> =            '    withshademethod "circular" '
+    local s_shade_circular <const> =            '    withshademethod "circular" withshadefactor 1 '
     local f_color          <const> = formatting('    withcolor "%s"')
     local f_opacity        <const> = formatting('    withopacity %N')
     local f_pen            <const> = formatting('    withpen pencircle scaled %N')
@@ -1921,20 +1930,12 @@ local handledefinitions do
 
     local gradient do
 
-        local f_shade_step         <const> = formatting('    withshadestep ( withshadefraction %N withshadecolors (%s,%s) )')
-        local f_shade_colors       <const> = formatting('    withshadecolors (%s,%s)')
-        local f_shade_center       <const> = formatting('    withshadecenter (%N,%N)')
-        local f_shade_center_f     <const> = formatting('    withshadecenterfraction (%N,%N)')
-        local f_shade_radius       <const> = formatting('    withshaderadius (%N,%N) ')
-        local f_shade_radius_f     <const> = formatting('    withshaderadiusfraction %N')
-        local f_shade_center_one   <const> = formatting('    withshadecenterone (%N,%N)')
-        local f_shade_center_two   <const> = formatting('    withshadecentertwo (%N,%N)')
-        local f_shade_center_one_f <const> = formatting('    withshadecenteronefraction (%N,%N)')
-        local f_shade_center_two_f <const> = formatting('    withshadecentertwofraction (%N,%N)')
-        local f_shade_transform    <const> = formatting('    withshadetransformation identity %s')
-
-        local f_shade_inverse      <const> = formatting(' transformed inverse (identity %s)')
-     -- local f_shade_inverse      <const> = formatting(' transformed inverse identity %s') -- or this?
+        local f_shade_step       <const> = formatting('    withshadestep ( withshadefraction %N withshadecolors (%s,%s) )')
+        local f_shade_radius     <const> = formatting('    withshaderadius (%N,%N) ')
+        local f_shade_center_one <const> = formatting('    withshadecenterone (%N,%N)')
+        local f_shade_center_two <const> = formatting('    withshadecentertwo (%N,%N)')
+        local f_shade_matrix     <const> = formatting('    withshadematrix (identity %s)')
+        local f_shade_matrix_box <const> = formatting('    withsvgshadematrix (identity %s)')
 
         gradient = function(id)
             local spec = definitions[id] -- no locate !
@@ -1958,76 +1959,69 @@ local handledefinitions do
                 if kind == "linearGradient" then
                     ns = ns + 1 ; shade[ns] = s_shade_linear
                     --
-                    local x1 = rawget(a,"x1")
-                    local y1 = rawget(a,"y1")
-                    local x2 = rawget(a,"x2")
-                    local y2 = rawget(a,"y2")
+                    local x1 = rawget(a,"x1") or "0%" -- the defaults run from left to right
+                    local y1 = rawget(a,"y1") or "0%"
+                    local x2 = rawget(a,"x2") or "100%"
+                    local y2 = rawget(a,"y2") or "0%"
                     if userspace then
-                        if x1 and y1 then
-                            ns = ns + 1 ; shade[ns] = formatted(f_shade_center_one,asnumber_p(x1),asnumber_p(y1))
-                        end
-                        if x2 and y2 then
-                            ns = ns + 1 ; shade[ns] = formatted(f_shade_center_two,asnumber_p(x2),asnumber_p(y2))
-                        end
+                        x1, y1, x2, y2 = asnumber_vx(x1), asnumber_vy(y1), asnumber_vx(x2), asnumber_vy(y2)
                     else
-                        if x1 and y1 then
-                            ns = ns + 1 ; shade[ns] = formatted(f_shade_center_one_f,asnumber_p(x1),1-asnumber_p(y1))
-                        end
-                        if x2 and y2 then
-                            ns = ns + 1 ; shade[ns] = formatted(f_shade_center_two_f,asnumber_p(x2),1-asnumber_p(y2))
-                        end
+                        x1, y1, x2, y2 = asnumber_p(x1), -asnumber_p(y1), asnumber_p(x2), -asnumber_p(y2)
                     end
+                    ns = ns + 1 ; shade[ns] = formatted(f_shade_center_one,x1,y1)
+                    ns = ns + 1 ; shade[ns] = formatted(f_shade_center_two,x2,y2)
                     --
                 elseif kind == "radialGradient" then
                     ns = ns + 1 ; shade[ns] = s_shade_circular
                     --
-                    local cx = rawget(a,"cx") -- x center
-                    local cy = rawget(a,"cy") -- y center
-                    local r  = rawget(a,"r" ) -- radius
-                    local fx = rawget(a,"fx") -- focal points
-                    local fy = rawget(a,"fy") -- focal points
+                    local cx = rawget(a,"cx") or "50%" -- x center
+                    local cy = rawget(a,"cy") or "50%" -- y center
+                    local r  = rawget(a,"r" ) or "50%" -- radius
+                    local fx = rawget(a,"fx") or cx    -- focal point
+                    local fy = rawget(a,"fy") or cy
+                    local fr = rawget(a,"fr") or "0%"  -- focal radius (svg 2)
                     --
                     if userspace then
-                        if cx and cy then
-                            ns = ns + 1 ; shade[ns] = formatted(f_shade_center,asnumber_p(cx),asnumber_p(cy))
-                        end
-                        if fx and fy then
-                            ns = ns + 1 ; shade[ns] = formatted(f_shade_center_one,asnumber_p(fx),-asnumber_p(fy))
-                        end
-                        if r then
-                            ns = ns + 1 ; shade[ns] = formatted(f_shade_radius,asnumber_p(r))
-                        end
-                        if fx and fy then
-                            -- todo
-                        end
+                        cx, cy, fx, fy = asnumber_vx(cx), asnumber_vy(cy), asnumber_vx(fx), asnumber_vy(fy)
+                        r, fr = asnumber_r(r), asnumber_r(fr)
                     else
-                        if cx and cy then
-                            ns = ns + 1 ; shade[ns] = formatted(f_shade_center_f,asnumber_p(cx),1-asnumber_p(cy))
-                        end
-                        if fx and fy then
-                            ns = ns + 1 ; shade[ns] = formatted(f_shade_center_one_f,asnumber_p(fx),1-asnumber_p(fy))
-                        end
-                        if r then
-                            ns = ns + 1 ; shade[ns] = formatted(f_shade_radius_f,asnumber_p(r))
-                        end
-                        if fx and fy then
-                            -- todo
-                        end
+                        cx, cy, fx, fy = asnumber_p(cx), -asnumber_p(cy), asnumber_p(fx), -asnumber_p(fy)
+                        r, fr = asnumber_p(r), asnumber_p(fr)
                     end
+                    ns = ns + 1 ; shade[ns] = formatted(f_shade_center_one,fx,fy)
+                    ns = ns + 1 ; shade[ns] = formatted(f_shade_center_two,cx,cy)
+                    ns = ns + 1 ; shade[ns] = formatted(f_shade_radius,fr,r)
                 else
                     return
+                end
+                -- The coordinates above are user ones, converted (and flipped) as those of the
+                -- shapes, or fractions of the box, flipped as well. The box comes with the matrix,
+                -- after the gradient transform (see mp-lmtx), and only applies to the shade.
+                if not userspace then
+                    ns = ns + 1 ; shade[ns] = formatted(f_shade_matrix_box,gt and handletransformstring(gt) or "")
+                elseif gt then
+                    ns = ns + 1 ; shade[ns] = formatted(f_shade_matrix,handletransformstring(gt))
                 end
                 -- startcolor ?
                 local function crap(spec)
                     local colora, colorb
                     local opacitya, opacityb
                     local lastns = ns
+                    local steps  = { } -- the opacities, used when a stop is not opaque
+                    local opaque = true
                     for c in xmlcollected(spec,"/stop") do
                         local a      = c.at
                         local offset = rawget(a,"offset")
                         local colorb = rawget(a,"stop-color")
+                        opacityb = a["stop-opacity"]
+                        if opacityb then
+                            opaque = false
+                        else
+                            opacityb = "1"
+                        end
                         if not colora then
-                            colora = colorb
+                            colora   = colorb
+                            opacitya = opacityb
                         end
                         -- what if no percentage
                      -- local fraction = offset and asnumber_r(offset) -- asnumber_p ?
@@ -2043,21 +2037,20 @@ local handledefinitions do
                             else
                                 shade[ns] = formatted(f_shade_step,fraction,thecolor(colora),thecolor(colorb))
                             end
+                            steps[#steps+1] = formatted(f_shade_step,fraction,opacitya,opacityb)
                         end
-                        colora = colorb
+                        colora   = colorb
+                        opacitya = opacityb
                     end
-                    for c in xmlcollected(spec,"/stop[@stop-opacity]") do
-                        opacityb = c.at["stop-opacity"]
-                        if not opacitya then
-                            opacitya = opacityb
-                        end
-                    end
-                    if opacitya then
+                    if not opaque then
+                        -- stops without stop-opacity are opaque
                         opacs = { }
                         for i=1,lastns do
                             no = no + 1 ; opacs[no] = shade[i]
                         end
-                        no = no + 1 ; opacs[no] = formatted(f_shade_colors,opacitya,opacityb)
+                        for i=1,#steps do
+                            no = no + 1 ; opacs[no] = steps[i]
+                        end
                     end
                     return colora
                 end
@@ -2070,21 +2063,25 @@ local handledefinitions do
                         crap(res)
                     end
                 end
-                local transform
-                if gt then
-                    ns = ns + 1
-                    transform = handletransformstring(gt)
-                    shade[ns] = formatted(f_shade_transform,transform)
-                    transform = formatted(f_shade_inverse,transform)
-                    if opacitya then
-                        no = no + 1
-                        opacs[no] = shade[no]
-                    end
-                end
                 shade = concat(shade,"\n    ")
                 opacs = no > 0 and concat(opacs,"\n    ")
-                return shade, opacs, transform
+                return shade, opacs
             end
+        end
+    end
+
+    -- An element that is only filled or only stroked gets its own opacity times that of the
+    -- fill or stroke; otherwise a group gets it (sharedopacity).
+
+    local f_combined_opacity <const> = formatting("%N")
+
+    local function combinedopacity(o,e)
+        if not e or e == "none" then
+            return o
+        elseif not o or o == "none" then
+            return e
+        else
+            return formatted(f_combined_opacity,asnumber_r(o)*asnumber_r(e))
         end
     end
 
@@ -2106,7 +2103,10 @@ local handledefinitions do
             d = dashed(d,o)
         end
         local c = withcolor(stroke)
-        local o = at["stroke-opacity"] or (opacity and at["opacity"])
+        local o = at["stroke-opacity"]
+        if opacity then
+            o = combinedopacity(o,rawget(at,"opacity")) -- only a stroke
+        end
         if o == "none" then
             o = nil
         elseif o == "transparent" then
@@ -2129,7 +2129,7 @@ local handledefinitions do
     local s_opacity_stop    <const> = ") ;"
 
     local function sharedopacity(at)
-        local o = at["opacity"]
+        local o = rawget(at,"opacity") -- not inherited, else a group in a group gets it twice
         if o and o ~= "none" then
             o = asnumber_r(o)
             if o == ignoredopacity then
@@ -2148,9 +2148,8 @@ local handledefinitions do
         local o = at["fill-opacity"] or (opacity and rawget(at,"opacity")) -- opacity not inherited as it can be on the group
         -- what a mess ... examples and suggestions are not consistent
         local o = at["fill-opacity"]
-        if tonumber(o) == 1 then
-            -- so kind of unset
-            o = rawget(at,"opacity") or o
+        if opacity then
+            o = combinedopacity(o,rawget(at,"opacity")) -- only a fill
         end
         --
         local c   = nil
@@ -2266,15 +2265,20 @@ local handledefinitions do
             uselevel = uselevel + 1
             local boffset, eoffset = handleoffset(at)
             local btransform, etransform, transform = handletransform(at)
+            local bopacity, copacity, eopacity = sharedopacity(at) -- as for a group
 
-            if boffset then
-                r = r + 1 result[r] = boffset
+            if copacity then
+                r = r + 1 ; result[r] = bopacity
             end
 
          -- local clippath  = at.clippath
 
             if btransform then
                 r = r + 1 result[r] = btransform
+            end
+
+            if boffset then -- inside the transform: svg appends translate(x,y) to it
+                r = r + 1 result[r] = boffset
             end
 
             local _transform = transform
@@ -2294,12 +2298,17 @@ local handledefinitions do
             at["transform"] = _transform
          -- at["clip-path"] = _clippath
 
+            if eoffset then
+                r = r + 1 result[r] = eoffset
+            end
+
             if etransform then
                 r = r + 1 ; result[r] = etransform
             end
 
-            if eoffset then
-                r = r + 1 result[r] = eoffset
+            if copacity then
+                r = r + 1 ; result[r] = copacity
+                r = r + 1 ; result[r] = eopacity
             end
 
             uselevel = uselevel - 1
@@ -2358,10 +2367,6 @@ local handledefinitions do
                 f_done = f_done and f_eoclip_stop_l or f_clip_stop_l
             end
             r = r + 1 ; result[r] = formatted(f_done,cpath.path,ctransform or "")
-        end
-
-        if etransform then
-            r = r + 1 ; result[r] = etransform
         end
     end
 
@@ -2596,6 +2601,7 @@ local handledefinitions do
             if copacity then
                 r = r + 1 ; result[r] = bopacity
             end
+            local stroked = shape -- an open path is filled as closed but stroked as it is
             if has_fill and not closed then
                 shape = shape .. "&&cycle"
             end
@@ -2634,7 +2640,7 @@ local handledefinitions do
                 if btransform then
                     r = r + 1 ; result[r] = btransform
                 end
-                r = r + 1 ; result[r] = formatted(f_do_draw,shape)
+                r = r + 1 ; result[r] = formatted(f_do_draw,stroked)
                 if pen     then r = r + 1 ; result[r] = pen     end
                 if dashing then r = r + 1 ; result[r] = dashing end
                 if color   then r = r + 1 ; result[r] = color   end
@@ -2783,8 +2789,18 @@ local handledefinitions do
 
                 -- todo: image (nicer for transform too)
 
+                local stroked = path -- an open path is filled as closed but stroked as it is
+
+                local bopacity, copacity, eopacity -- as in flush
+                if fill ~= "none" and stroke ~= "none" then
+                    bopacity, copacity, eopacity = sharedopacity(at)
+                end
+                if copacity then
+                    r = r + 1 ; result[r] = bopacity
+                end
+
                 if fill and fill ~= "none" then
-                    local color, opacs, transform, opacity, option = fillproperties(fill,at)
+                    local color, opacs, transform, opacity, option = fillproperties(fill,at,stroke == "none")
                     local evenodd = at["fill-rule"] == "evenodd"
                     if not shape.closed then
                         path = path .. "&&cycle"
@@ -2830,12 +2846,12 @@ local handledefinitions do
                  -- if hasmarker then
                  --     list = grablist(l)
                  -- end
-                    local pen, dashing, color, opacity = drawproperties(stroke,at)
-                    local cap, join, limits = lineproperties(at)
+                    local pen, dashing, color, opacity = drawproperties(stroke,at,fill == "none")
+                    local cap, join, limit = lineproperties(at)
                     if btransform then
                         r = r + 1 ; result[r] = btransform
                     end
-                    r = r + 1 result[r] = formatted(f_do_draw,path)
+                    r = r + 1 result[r] = formatted(f_do_draw,stroked)
                     if pen     then r = r + 1 ; result[r] = pen     end
                     if dashing then r = r + 1 ; result[r] = dashing end
                     if color   then r = r + 1 ; result[r] = color   end
@@ -2857,6 +2873,11 @@ if hasmarker then
     addmarkers(list,begmarker,midmarker,endmarker,at)
     r = r + 1 result[r] = etransform or "  ;"
 end
+
+                if copacity then
+                    r = r + 1 ; result[r] = copacity
+                    r = r + 1 ; result[r] = eopacity
+                end
 
                 if cpath then
                     r = r + 1 ; result[r] = formatted(f_clip_stop,cpath.path,ctransform)
@@ -2884,7 +2905,7 @@ end
 
         function handlers.image(c,at)
          -- local at = c.at
-            local im = rawget(at,"xlink:href")
+            local im = rawget(at,"href") or rawget(at,"xlink:href") -- as in use
             if im then
                 local kind, data = match(im,"^data:image/([a-z]+);base64,(.*)$")
                 if kind == "png" then
@@ -2904,11 +2925,12 @@ end
                     x = x and asnumber_vx(x) or 0
                     y = y and asnumber_vy(y) or 0
                     local data = basexx.decode64(data)
+                    local info = graphics.identifiers[kind](data,"string") -- also for the size below
                  -- local name  = "temp-svg-image-" .. nofimages .. "." .. kind
                     local index = images.storedata("svg", {
                         kind = kind,
                         data = data,
-                        info = graphics.identifiers[kind](data,"string"),
+                        info = info,
                     })
                  -- io.savedata(name,data)
                     if not w or not h then
@@ -2933,7 +2955,15 @@ end
                     if not h then h = w or 1 end
                  -- luatex.registertempfile(name)
                  -- flushobject(formatted(f_image,name,w,h,x,y - h),at)
+                    local bopacity, copacity, eopacity = sharedopacity(at) -- as for a group
+                    if copacity then
+                        r = r + 1 ; result[r] = bopacity
+                    end
                     flushobject(formatted(f_image,index,w,h,x,y - h),at)
+                    if copacity then
+                        r = r + 1 ; result[r] = copacity
+                        r = r + 1 ; result[r] = eopacity
+                    end
                 else
                     -- nothing done
                 end
@@ -3113,6 +3143,37 @@ end
 
             local cleanfontname = fonts.names.cleanname
 
+            -- Font sizes as in css: a percentage and em (ex) are relative to the size of the
+            -- parent, which an element without a size of its own gets (16 at the top). The
+            -- attributes of the parent are those we inherit from (xmlinheritattributes).
+
+            local function fontsize(v,parent)
+                local s, unit = csssize(v)
+                if not s then
+                    return tonumber(v)
+                elseif unit == "%" then
+                    return s * parent / 100
+                elseif unit == "em" then
+                    return s * parent
+                elseif unit == "ex" then
+                    return s * parent / 2
+                else
+                    return (factors[unit] or 1) * s
+                end
+            end
+
+            local function parentsize(at)
+                local m = getmetatable(at)
+                local p = m and m.__index
+                if type(p) == "table" then
+                    local s = parentsize(p)
+                    local v = rawget(p,"font-size")
+                    return v and fontsize(v,s) or s
+                else
+                    return 16 -- medium
+                end
+            end
+
             local x_family = false
             local x_weight = false
             local x_style  = false
@@ -3132,7 +3193,7 @@ end
                 local v_family     = at["font-family"]
                 local v_style      = at["font-style"]
                 local v_weight     = at["font-weight"]
-                local v_size       = at["font-size"]
+                local v_size       = rawget(at,"font-size") -- else a relative one applies twice
                 local v_lineheight = at["line-height"]
                 --
                 ax = ax and asnumber_vx(ax) or x
@@ -3141,7 +3202,7 @@ end
                 if v_family then v_family = cssfamily(v_family) end
                 if v_style  then v_style  = cssstyle (v_style)  end
                 if v_weight then v_weight = cssweight(v_weight) end
-                if v_size   then v_size   = csssize  (v_size,factors,size/100) or tonumber(v_size) end
+                if v_size   then v_size   = fontsize (v_size,size) end
                 --
                 if not v_family then v_family = family   end
                 if not v_weight then v_weight = "normal" end
@@ -3159,10 +3220,11 @@ end
                 ax = ax - x
                 ay = ay - y
                 --
-                local usedsize  = v_size or defaultsize
+                local usedsize  = v_size or size
                 local usedscale = usedsize / defaultsize
                 --
                 -- todo: rotate            : list of numbers
+                -- todo: opacity           : of a tspan (a text gets a group)
                 -- todo: lengthAdjust      : spacing|spacingAndGlyphs
                 -- todo: textLength        : scale to width
                 -- toto: font-size-adjust
@@ -3190,7 +3252,7 @@ end
                     report("  font style   : %s",v_style)
                     report("  parent size  : %s",size)
                  -- report("  parent scale : %s",scale)
-                    report("  used size    : %s",v_size or defaultsize)
+                    report("  used size    : %s",usedsize)
                 end
                 --
                 local ecolored = v_fill    ~= ""             and v_fill    or false
@@ -3347,6 +3409,10 @@ end
                 local color, opacs, transform, opacity, option = fillproperties(v_fill,at)
                 local anchor = anchors[at["text-anchor"] or "start"] or "drt"
                 local remap = metapost.remappedtext(only)
+                local bopacity, copacity, eopacity = sharedopacity(at) -- as for a group
+                if copacity then
+                    r = r + 1 ; result[r] = bopacity
+                end
                 -- x = x + dx
                 -- y = y + dy
                 if remap then
@@ -3375,9 +3441,9 @@ end
                     local t = { }
                     t[#t+1] = s_start
                     if nx > 1 or ny > 1 or ndx > 1 or ndy > 1 then
-                        collect(tg,t,c,x,y,defaultsize,1,"serif",tx,ty,tdx,tdy)
+                        collect(tg,t,c,x,y,parentsize(at),1,"serif",tx,ty,tdx,tdy)
                     else
-                        collect(tg,t,c,x,y,defaultsize,1,"serif")
+                        collect(tg,t,c,x,y,parentsize(at),1,"serif")
                     end
                     t[#t+1] = s_stop
                     t = concat(t)
@@ -3391,6 +3457,10 @@ end
                     if trace_text then
                         report("text: %s",result)
                     end
+                end
+                if copacity then
+                    r = r + 1 ; result[r] = copacity
+                    r = r + 1 ; result[r] = eopacity
                 end
                 --
                 textlevel = textlevel - 1
@@ -3438,6 +3508,11 @@ end
             local xpct, ypct, rpct
 
             local btransform, etransform, transform = handletransform(at)
+            local bopacity, copacity, eopacity = sharedopacity(at) -- as for a group
+
+            if copacity then
+                r = r + 1 ; result[r] = bopacity
+            end
 
             if trace then
                 report("view: %s, xpct %N, ypct %N","before",percentage_x,percentage_y)
@@ -3475,7 +3550,12 @@ end
             -- todo: combine transform and offset here
 
             -- some fonts need this (bad transforms + viewbox)
-            if v and normalize and w and wd and w ~= wd and w > 0 and wd > 0 then
+            --
+            -- We scale to the width we get (1000 for fonts). The specification maps the viewBox
+            -- on the em square, so the units of the font (font-ogr passes them) would be right,
+            -- but then emojionecolor-svginot (2048 units, with a scale(2.048) inside) comes out
+            -- twice as large, which is what firefox shows.
+            if viewbox and normalize and w and wd and w ~= wd and w > 0 and wd > 0 then
                 bhacked = s_wrapped_start
                 ehacked = formatted(f_wrapped_stop,y or 0,wd/w)
             end
@@ -3519,6 +3599,10 @@ end
                     wrapupviewport()
                 end
             end
+            if copacity then
+                r = r + 1 ; result[r] = copacity
+                r = r + 1 ; result[r] = eopacity
+            end
             if trace then
                 report("view: %s, xpct %N, ypct %N","after",percentage_x,percentage_y)
             end
@@ -3542,6 +3626,18 @@ end
             end
         end
     end
+
+    -- When nothing sets them we use the initial values of the specification (as browsers
+    -- do) and not the metafun ones (default pen, rounded caps and joins, miterlimit 10 and
+    -- a font size of 10).
+
+    local initialattributes = {
+        ["stroke-width"]      = "1",
+        ["stroke-linecap"]    = "butt",
+        ["stroke-linejoin"]   = "miter",
+        ["stroke-miterlimit"] = "4",
+        ["font-size"]         = "16", -- medium
+    }
 
     -- For huge inefficient files there can be lots of garbage to collect so
     -- maybe we should run the collector when a file is larger than say 50K.
@@ -3570,7 +3666,7 @@ end
                     handlestyle(c)
                 end
                 handlechains(c)
-                xmlinheritattributes(c) -- put this in handlechains
+                xmlinheritattributes(c,initialattributes) -- put this in handlechains
                 handledefinitions(c)
                 handlers.svg (
                     c,
@@ -3780,10 +3876,96 @@ do
     local decompress = gzip.decompress
     local compress   = gzip.compress
 
+    -- TeX dimensions end at 16383pt, so one glyph that ends up far outside its em (a bad font
+    -- or a conversion bug) would stop the run below and with it the whole font: we drop it.
+
+    local s_too_large <const> = "if (abs(llcorner currentpicture) > 8000) or (abs(urcorner currentpicture) > 8000) : currentpicture := nullpicture ; fi ;"
+
+    -- The specification (opentype 1.9.1, svg table) says that a glyph is the element with id
+    -- glyphN wherever it sits in its document, drawn as if it were used (<use>) from an
+    -- otherwise empty document: the viewBox of the root applies but other glyphs don't show.
+    -- Noto Color Emoji has its glyphs as <g id="glyphN"> in shared documents (one of 14.5 MB
+    -- has 2796 glyphs and 11671 definitions), so we index the ids once per document and give
+    -- the root only the glyph and the definitions that it refers to.
+
+    local function indexed(c,ids)
+        local id = rawget(c.at,"id") -- no inherited one
+        if id then
+            ids[id] = c
+        end
+        local dt = c.dt
+        for i=1,#dt do
+            local d = dt[i]
+            if type(d) == "table" and d.at then
+                indexed(d,ids)
+            end
+        end
+        return ids
+    end
+
+    local function glyphtomp(specification,index)
+        local root    = specification.data
+        local pattern = "/svg[@id='glyph" .. index .. "']"
+        local svg     = not xmlfirst(root,pattern) and xmlfirst(root,"/svg")
+        if svg then
+            local ids = specification.ids
+            if not ids then
+                ids = indexed(svg,{ })
+                specification.ids = ids
+            end
+            local glyph = ids["glyph" .. index]
+            if glyph then
+                local used = { }
+                local done = { }
+                local function collect(c)
+                    for k, v in next, c.at do
+                        if type(v) == "string" and find(v,"#",1,true) then
+                            for id in gmatch(v,"#([^%s%)\"']+)") do -- href="#id" and url(#id)
+                                local d = ids[id]
+                                if d and not done[d] and d ~= svg then -- no loop
+                                    done[d] = true
+                                    used[#used+1] = d
+                                    collect(d)
+                                end
+                            end
+                        end
+                    end
+                    local dt = c.dt
+                    for i=1,#dt do
+                        local d = dt[i]
+                        if type(d) == "table" and d.at then
+                            collect(d)
+                        end
+                    end
+                end
+                collect(glyph)
+                local dt = svg.dt
+                svg.dt = { { tg = "defs", ns = "", at = { }, dt = used }, glyph }
+                local mpcode = metapost.svgtomp(specification,"/svg",true,true)
+                svg.dt = dt
+                return mpcode
+            end
+        end
+        return metapost.svgtomp(specification,pattern,true,true)
+    end
+
+    -- A page of the run is cropped to its drawing, so the run also reports where each drawing
+    -- is (its bounding box in glyph units) and lpdf-emb puts the page there.
+
+    local f_collect <const> = formatting([[
+\startluacode
+    local boxes = { }
+    function mp.svgglyphbox(n,ll,ur) boxes[n] = { ll[1], ll[2], ur[1], ur[2] } end
+    luatex.registerstopactions(function() table.save("%s",boxes) end)
+\stopluacode]])
+
+    local f_report <const> = formatting("lua.mp.svgglyphbox(%i,llcorner currentpicture,urcorner currentpicture) ;")
+
     function metapost.svgshapestopdf(svgshapes,pdftarget,report_svg)
         local texname   = "temp-otf-svg-to-pdf.tex"
         local pdfname   = "temp-otf-svg-to-pdf.pdf"
         local tucname   = "temp-otf-svg-to-pdf.tuc"
+        local boxname   = "temp-otf-svg-to-pdf-boxes.lua"
         local nofshapes = #svgshapes
         local pdfpages  = { filename = pdftarget }
         local pdfpage   = 0
@@ -3793,6 +3975,7 @@ do
         os.remove(texname)
         os.remove(pdfname)
         os.remove(tucname)
+        os.remove(boxname)
         --
         if report_svg then
             report_svg("processing %i svg containers",nofshapes)
@@ -3805,6 +3988,7 @@ do
         --
         n = n + 1 ; t[n] = "\\starttext"
         n = n + 1 ; t[n] = "\\setupMPpage[alternative=offset,instance=doublefun]"
+        n = n + 1 ; t[n] = formatted(f_collect,boxname)
         --
         for i=1,nofshapes do
             local entry = svgshapes[i]
@@ -3815,7 +3999,7 @@ do
             local specification = {
                 data   = xmlconvert(data),
                 x      = 0,
-                y      = 1000,
+                y      = 0, -- glyph units, as we report the bounding box
                 width  = 1000,
                 height = 1000,
                 noclip = true,
@@ -3824,9 +4008,10 @@ do
                 if not pdfpages[index] then
                     pdfpage = pdfpage + 1
                     pdfpages[index] = pdfpage
-                    local pattern = "/svg[@id='glyph" .. index .. "']"
                     n = n + 1 ; t[n] = "\\startMPpage"
-                    n = n + 1 ; t[n] = metapost.svgtomp(specification,pattern,true,true) or ""
+                    n = n + 1 ; t[n] = glyphtomp(specification,index) or ""
+                    n = n + 1 ; t[n] = s_too_large
+                    n = n + 1 ; t[n] = formatted(f_report,pdfpage)
                     n = n + 1 ; t[n] = "\\stopMPpage"
                 end
             end
@@ -3836,6 +4021,7 @@ do
         runner { filename = texname }
         os.remove(pdftarget)
         file.copy(pdfname,pdftarget)
+        pdfpages.boundingboxes = table.load(boxname) or { } -- by page
         if report_svg then
             statistics.stoptiming(pdfpages)
             report_svg("svg conversion time %s",statistics.elapsedseconds(pdfpages))
@@ -3843,6 +4029,7 @@ do
         os.remove(texname)
         os.remove(pdfname)
         os.remove(tucname)
+        os.remove(boxname)
         return pdfpages
     end
 
@@ -3862,15 +4049,14 @@ do
             local specification = {
                 data   = xmlconvert(data),
                 x      = 0,
-                y      = 1000,
+                y      = 0, -- the code is used as it is, so the baseline is at zero
                 width  = 1000,
                 height = 1000,
                 noclip = true,
             }
             for index=entry.first,entry.last do
                 if not mpshapes[index] then
-                    local pattern = "/svg[@id='glyph" .. index .. "']"
-                    local mpcode  = metapost.svgtomp(specification,pattern,true,true) or ""
+                    local mpcode = glyphtomp(specification,index) or ""
                     if mpcode ~= "" and compress then
                         mpcode = compress(mpcode) or mpcode
                     end
@@ -3911,7 +4097,7 @@ do
                                         local data  = entry.data
                                         if data then
                                             local root = xml.convert(gzip.decompress(data) or data)
-                                            return metapost.svgtomp (
+                                            return glyphtomp (
                                                 {
                                                     data   = root,
                                                     x      = 0,
@@ -3920,9 +4106,7 @@ do
                                                     height = 1000,
                                                     noclip = true,
                                                 },
-                                                "/svg[@id='glyph" .. index .. "']",
-                                                true,
-                                                true
+                                                index
                                             )
                                         end
                                     end

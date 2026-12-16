@@ -36,6 +36,8 @@ typedef struct scanner_state_info {
     halfword last_cs_name;      /*tex used in |\csname| and |\ifcsname| */
     int      arithmetic_error;
     int      expression_depth;
+    char    *expected;
+    char    *collected;
 } scanner_state_info;
 
 extern scanner_state_info lmt_scanner_state;
@@ -235,5 +237,30 @@ static inline int tex_token_is_unit(halfword t) {
         || (t >= A_token_l && t <= Z_token_l) || (t >= A_token_o && t <= Z_token_o);
 }
 
-# endif
+/* */
 
+typedef struct saved_tex_scanner {
+    int cmd;
+    int chr;
+    int cs;
+    int tok;
+} saved_tex_scanner;
+
+static inline saved_tex_scanner tex_save_tex_scanner(void) {
+    return (saved_tex_scanner) {
+        .cmd = cur_cmd,
+        .chr = cur_chr,
+        .cs  = cur_cs,
+        .tok = cur_tok
+    };
+}
+
+static inline void tex_unsave_tex_scanner(const saved_tex_scanner a)
+{
+    cur_cmd = a.cmd;
+    cur_chr = a.chr;
+    cur_cs  = a.cs;
+    cur_tok = a.tok;
+}
+
+# endif

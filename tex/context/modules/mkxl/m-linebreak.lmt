@@ -1,0 +1,1302 @@
+if not modules then modules = { } end modules ['m-linebreak'] = {
+    version   = 1.001,
+    comment   = "companion to m-linebreak.mkxl",
+    author    = "Hans Hagen & Mikael Sundqvist & Claude",
+    copyright = "PRAGMA ADE / ConTeXt Development Team",
+    license   = "see context related readme files"
+}
+
+-- Here we generate graphics and tables from the files written by
+--
+--    \enabletrackers[paragraphs.passes.collect=label] (<jobname>-parpasses.lua)
+--
+-- The loading, grouping and measures are those of mtx-linebreak.lua, so the
+-- tables here are the same as the ones printed by "mtxrun --script linebreak".
+--
+-- We were a bit lazy and as Claude did all these reports already asd part of a
+-- conversation we prompted it to prototype a typeset report. It looked at some
+-- existing modules and cooked up an okay module itself. However, as baffling as
+-- this is, we could improve it and again this came with a penalty: when written
+-- from scratch I'd use more of the modern features so I patched and replaced
+-- some code (abstraction, colors, etc) and also gained on the runtime. I used
+-- the LuaMetaTeX manual with balanced passes. As cleaning up this kind of code
+-- literally gives me headaches (and hurts my eyes) I won't do all (at least not
+-- now).
+
+local gsub, find, rep = string.gsub, string.find, string.rep
+local concat, sortedkeys = table.concat, table.sortedkeys
+local min, max, floor, ceil, log, sqrt = math.min, math.max, math.floor, math.ceil, math.log, math.sqrt
+
+local context = context
+local report  = logs.reporter("linebreak","report")
+
+local formatted  = string.formatted  -- high performance format
+local formatting = string.formatting -- create faster format
+local formatters = string.formatters -- applies format
+
+moduledata.linebreak = moduledata.linebreak or { }
+local linebreak      = moduledata.linebreak
+
+local lib = false
+
+local function library()
+    if not lib then
+        scripts = scripts or { }
+        scripts.linebreak = scripts.linebreak or { }
+        scripts.linebreak.library = true
+        local name = resolvers.findfile("mtx-linebreak.lua") or ""
+        if name ~= "" then
+            dofile(name)
+        end
+        lib = scripts.linebreak
+        if not lib.measure then
+            report("unable to load mtx-linebreak.lua")
+        end
+    end
+    return lib
+end
+
+-- helpers
+
+local nofcolors <const> = 8
+
+local function groupcolor(i)
+    return formatted("lb_c[%i]",(i-1) % nofcolors + 1)
+end
+
+local function mptext(s)
+    -- labels are user strings: keep them out of the way of tex and mp
+    s = gsub(tostring(s),"[\"{}\\%%#]","")
+    return '"\\detokenize{' .. s .. '}"'
+end
+
+local function textwidth()
+    return tex.dimen.textwidth / 65536 -- pt
+end
+
+-- For the luametatex manual the gray blobs are about 30K and we can consider
+-- shortcuts or fetcher but these amounts of tokens are sort of ok.
+
+local function graphic(code)
+    context.LinebreakGraphic(concat(code,"\n"))
+end
+
+-- We could omnit the 'pt' and assume 'bp' and then scale afterwards to correct
+-- for it. A chicken-egg situation.
+
+local pt = formatters["%.3Npt"]
+local xy = formatters["(%.3Npt,%.3Npt)"]
+
+local function number(v,step)
+    -- as few decimals as the step needs
+    if step >= 1 and v == floor(v) then
+        return formatted("%i",v)
+    elseif step >= 0.1 then
+        return formatted("%0.1f",v)
+    else
+        return formatted("%0.2f",v)
+    end
+end
+
+local function nicestep(range,n)
+    local raw  = range / n
+    local p    = 10 ^ floor(log(raw,10))
+    local f    = raw / p
+    local step = (f <= 1 and 1) or (f <= 2 and 2) or (f <= 2.5 and 2.5) or (f <= 5 and 5) or 10
+    return step * p
+end
+
+local function short(name)
+    name = gsub(name,"%-parpasses%.lua$","")
+    return file.basename(name)
+end
+
+local function letter(i)
+    if i <= 26 then
+        return string.char(64+i)
+    else
+        return tostring(i)
+    end
+end
+
+local function bodylines(paragraphs,action)
+    for i=1,#paragraphs do
+        local lines = paragraphs[i].lines
+        for j=1,#lines do
+            local l = lines[j]
+            if not l.last then
+                action(l)
+            end
+        end
+    end
+end
+
+-- the frame of a plot with ticks, grid and labels, x and y in data units
+
+local f_grid  = formatting("draw (%.3Npt,%.3Npt) -- (%.3Npt,%.3Npt) withcolor lb_c_grid ;")
+local f_mark  = formatting("draw (%.3Npt,%.3Npt) -- (%.3Npt,%.3Npt) dashed evenly scaled .5 withcolor lb_c_marker ;")
+local f_frame = formatting("draw unitsquare xyscaled (%.3Npt,%.3Npt) withcolor lb_c_frame ;")
+
+local function frame(code,specification)
+    local w, h       = specification.width, specification.height
+    local xmin, xmax = specification.xmin, specification.xmax
+    local ymin, ymax = specification.ymin or 0, specification.ymax
+    local function X(v) return w * (v - xmin) / (xmax - xmin) end
+    local function Y(v) return h * (v - ymin) / (ymax - ymin) end
+    local xstep = specification.xstep or nicestep(xmax-xmin,8)
+    local ystep = specification.ystep or nicestep(ymax-ymin,5)
+    code[#code+1] = "pickup pencircle scaled .25pt ;"
+    local v = ceil(xmin/xstep) * xstep
+    while v <= xmax + xstep/1000 do
+        code[#code+1] = formatted(f_grid,X(v),0,X(v),h)
+        code[#code+1] = formatted('label.bot(textext("\\tfxx %s"),%s) ;',number(v,xstep),xy(X(v),0))
+        v = v + xstep
+    end
+    local v = ceil(ymin/ystep) * ystep
+    while v <= ymax + ystep/1000 do
+        code[#code+1] = formatted(f_grid,0,Y(v),w,Y(v))
+        code[#code+1] = formatted('label.lft(textext("\\tfxx %s"),%s) ;',number(v,ystep),xy(0,Y(v)))
+        v = v + ystep
+    end
+    local markers = specification.markers
+    if markers then
+        for i=1,#markers do
+            local m = markers[i]
+            if m >= xmin and m <= xmax then
+                code[#code+1] = formatted(f_mark,X(m),0,X(m),h)
+            end
+        end
+    end
+    code[#code+1] = formatted(f_frame,w,h)
+    if specification.xlabel then
+        code[#code+1] = formatted('label.bot(textext("\\tfx %s"),%s) ;',specification.xlabel,xy(w/2,-12))
+    end
+    if specification.ylabel then
+        code[#code+1] = formatted('label.urt(textext("\\tfx %s"),%s) ;',specification.ylabel,xy(-20,h+5))
+    end
+--    code[#code+1] = "pickup pencircle scaled 1pt ;"
+    return X, Y
+end
+
+local function legend(code,order,y,w)
+    local x = 0
+    for i=1,#order do
+        local name = order[i]
+        local width = 30 + 5.5 * #short(name) -- rough, only to space the entries
+        if x > 0 and x + width > w then
+            x = 0
+            y = y - 11
+        end
+        code[#code+1] = formatted("draw %s -- %s withpen pencircle scaled 1.5pt withcolor %s ;",xy(x,y),xy(x+15,y),groupcolor(i))
+        code[#code+1] = formatted('label.rt(textext(%s),%s) ;',gsub(mptext(short(name)),'^"','"\\tfx '),xy(x+17,y))
+        x = x + width
+    end
+end
+
+-- histograms and tails of a measure over body lines
+
+local function distribution(data,order,specification)
+    local field   = specification.field
+    local lo, hi  = specification.xmin, specification.xmax
+    local step    = specification.bin
+    local nofbins = floor((hi - lo) / step + 0.5)
+    local tail    = specification.tail
+    local curves  = { }
+    local ymax    = 0
+    for i=1,#order do
+        local values = { }
+        bodylines(data[order[i]],function(l)
+            values[#values+1] = l[field] or 0
+        end)
+        local n = #values
+        local curve = { }
+        if n > 0 then
+            if tail then
+                -- share of lines above x (or below x for shrink)
+                local sign = specification.sign or 1
+                for b=0,nofbins do
+                    local x = lo + b * step
+                    local c = 0
+                    for k=1,n do
+                        if sign * values[k] > x then
+                            c = c + 1
+                        end
+                    end
+                    local y = 100 * c / n
+                    curve[#curve+1] = { x, y }
+                    if y > ymax then ymax = y end
+                end
+            else
+                local counts = { }
+                for b=1,nofbins do
+                    counts[b] = 0
+                end
+                for k=1,n do
+                    local b = floor((values[k] - lo) / step) + 1
+                    if b < 1 then b = 1 elseif b > nofbins then b = nofbins end
+                    counts[b] = counts[b] + 1
+                end
+                for b=1,nofbins do
+                    local y = 100 * counts[b] / n
+                    curve[#curve+1] = { lo + (b-1) * step, y }
+                    curve[#curve+1] = { lo + b * step, y }
+                    if y > ymax then ymax = y end
+                end
+            end
+        end
+        curves[i] = curve
+    end
+    if specification.ycap then
+        ymax = min(ymax,specification.ycap)
+    end
+    local ystep = nicestep(max(ymax,1),5)
+    ymax = ceil(max(ymax,1) / ystep) * ystep
+    local w = textwidth() - 25
+    local h = specification.height or 0.4 * w
+    local code = { "pickup pencircle scaled .25pt ;" }
+    local X, Y = frame(code, {
+        width   = w,
+        height  = h,
+        xmin    = lo,
+        xmax    = hi,
+        ymax    = ymax,
+        ystep   = ystep,
+        xstep   = specification.xstep,
+        markers = specification.markers,
+        xlabel  = specification.xlabel,
+        ylabel  = specification.ylabel,
+    })
+    code[#code+1] = "pickup pencircle scaled 1pt ;"
+    for i=1,#curves do
+        local curve = curves[i]
+        if #curve > 0 then
+            local p = { }
+            for k=1,#curve do
+                local c = curve[k]
+                p[k] = xy(X(c[1]),Y(min(c[2],ymax)))
+            end
+            code[#code+1] = formatted("draw %--t withcolor %s ;",p,groupcolor(i))
+        end
+    end
+    legend(code,order,-30,w)
+    code[#code+1] = "setbounds currentpicture to boundingbox currentpicture enlarged (0,2pt) ;"
+    graphic(code)
+end
+
+-- which (sub)pass delivered the paragraphs
+
+local function passkey(p)
+    local pass = p.pass or 0
+    if pass == 1 then
+        return 0, "pre"
+    elseif pass == 2 then
+        return 0.5, "tol"
+    elseif pass == 3 then
+        return 99, "final"
+    else
+        local s = p.subpass or 0
+        if s == -2 then
+            return -2, "pre"
+        elseif s == -1 then
+            return -1, "tol"
+        else
+            return s, tostring(s)
+        end
+    end
+end
+
+local f_shade = formatting("%.3N[lb_c_early,lb_c_late]")
+local f_fill  = formatting("lb_fill(%.3Npt,%.3Npt,%.3Npt,%.3Npt,%s)")
+local f_draw  = formatting("lb_draw(%.3Npt,%.3Npt,%.3Npt,%.3Npt,1)")
+
+local function passes(data,order)
+    local w     = textwidth() - 25
+    local bar   = 10
+    local skip  = 6
+    local code  = { "pickup pencircle scaled .25pt ;" }
+    local most  = 1
+    local all   = { }
+
+    for i=1,#order do
+        local g = data[order[i]]
+        for j=1,#g do
+            local k = passkey(g[j])
+            if k > 0 and k < 99 and k > most then
+                most = k
+            end
+        end
+    end
+    --
+    local function shade(k)
+        if k == 99 then
+            return "lb_c_final"
+        elseif k <= 0.5 then
+            return "lb_c_early"
+        else
+            local t = most > 1 and (k - 1) / (most - 1) or 0
+            return formatted(f_shade,t,t)
+        end
+    end
+    --
+    local y = 0
+    for i=#order,1,-1 do
+        local name   = order[i]
+        local g      = data[name]
+        local counts = { }
+        local labels = { }
+        for j=1,#g do
+            local k, l = passkey(g[j])
+            counts[k] = (counts[k] or 0) + 1
+            labels[k] = l
+        end
+        local x = 0
+        for _, k in ipairs(sortedkeys(counts)) do
+            local c = counts[k]
+            local d = w * c / #g
+            code[#code+1] = formatted(f_fill,d,bar,x,y,shade(k))
+            code[#code+1] = formatted(f_draw,d,bar,x,y)
+            if d > 22 then
+                code[#code+1] = formatted('label(textext("\\tfxx\\bf %s: %i"),%s) ;',labels[k],c,xy(x+d/2,y+bar/2))
+            elseif d > 8 then
+                code[#code+1] = formatted('label(textext("\\tfxx\\bf %s"),%s) ;',labels[k],xy(x+d/2,y+bar/2))
+            end
+            x = x + d
+        end
+        code[#code+1] = formatted('label.lft(textext("\\tfxx %s"),%s) ;',letter(i),xy(0,y+bar/2))
+        y = y + bar + skip
+    end
+
+    code[#code+1] = "pickup pencircle scaled 1pt ;"
+
+    graphic(code)
+end
+
+-- the numbers behind the bars, as narrow segments get no label: per (sub)pass the number
+-- of paragraphs it delivered and the percentage of the group
+
+local function passtable(data,order)
+    local counts = { }
+    local labels = { }
+    local keys   = { }
+    for i=1,#order do
+        local g = data[order[i]]
+        local c = { }
+        for j=1,#g do
+            local k, l = passkey(g[j])
+            c[k] = (c[k] or 0) + 1
+            if not labels[k] then
+                labels[k] = l
+                keys[#keys+1] = k
+            end
+        end
+        counts[i] = c
+    end
+    table.sort(keys)
+    local perblock = 6
+    for first=1,#order,perblock do
+        local last = min(first + perblock - 1,#order)
+        context.starttabulate { "|l|" .. rep("r|",2*(last-first+1)) }
+        context.FL()
+        context.NC() context("subpass")
+        for i=first,last do
+            context.NC()
+            context.LinebreakSwatch((i-1) % nofcolors + 1)
+            context(letter(i))
+            context.NC()
+        end
+        context.NC() context.NR()
+        context.ML()
+        for _, k in ipairs(keys) do
+            context.NC() context.type(labels[k])
+            for i=first,last do
+                local c = counts[i][k]
+                local n = #data[order[i]]
+                context.NC() if c then context("%i",c) end
+                context.NC() if c then context("%0.1f\\percent",100*c/n) end
+            end
+            context.NC() context.NR()
+        end
+        context.ML()
+        context.NC() context("total")
+        for i=first,last do
+            context.NC() context("%i",#data[order[i]])
+            context.NC()
+        end
+        context.NC() context.NR()
+        context.LL()
+        context.stoptabulate()
+    end
+end
+
+-- per paragraph, per line a cell coloured by the space change or the expansion
+
+local mapscales = {
+    space     = { field = "space",     stretch = 80, shrink = 30,  unit = "\\percent\\ space"     },
+    expansion = { field = "expansion", stretch = 3,  shrink = 1.5, unit = "\\percent\\ expansion" },
+}
+
+local f_stretch = formatting("%.3N[lb_c_zero,lb_c_stretch]")
+local f_shrink  = formatting("%.3N[lb_c_zero,lb_c_shrink]")
+
+local function cellcolor(v,scale,last)
+    if last then
+        return "lb_c_last"
+    elseif v > 0 then
+        local t = min(v / scale.stretch,1)
+        return formatted(f_stretch,t)
+    elseif v < 0 then
+        local t = min(-v / scale.shrink,1)
+        return formatted(f_shrink,t)
+    else
+        return "lb_c_zero"
+    end
+end
+
+local cw <const> = 5    -- cell width
+local ch <const> = 2.4  -- cell height (per line)
+
+local f_line   = formatting("lb_fill(%.3Npt,%.3Npt,%.3Npt,%.3Npt,%s)")
+local f_hyphen = formatting("lb_fill(%.3Npt,%.3Npt,%.3Npt,%.3Npt,lb_c_%s)")
+local f_mark   = formatting("lb_fill(%.3Npt,%.3Npt,%.3Npt,%.3Npt,lb_c_differ)")
+
+local function column(code,p,x,top,scale,mark)
+    local lines = p.lines
+    for j=1,#lines do
+        local l = lines[j]
+        local y = top - j * ch
+        code[#code+1] = formatted(f_line,cw,ch,x,y,cellcolor(l[scale.field] or 0,scale,l.last))
+        if l.hyphen then
+            -- a hyphen that is part of a run (previous or next line also hyphenated) stands out
+            local inrun = (j > 1 and lines[j-1].hyphen) or (lines[j+1] and lines[j+1].hyphen)
+            code[#code+1] = formatted(f_hyphen,1,ch,x+cw,y,inrun and "hyphenrun" or "hyphen")
+        end
+    end
+    if mark then
+        code[#code+1] = formatted(f_mark,cw,1,x,top-#lines*ch-2.5)
+    end
+end
+
+local function maplegend(scale)
+    local code = { }
+    local w = 120
+    local n = 40
+    for k=0,n-1 do
+        local v = -scale.shrink + (scale.shrink + scale.stretch) * (k + 0.5) / n
+        code[#code+1] = formatted("fill unitsquare xyscaled %s shifted %s withcolor %s ;",xy(w/n+0.1,6),xy(k*w/n,0),cellcolor(v,scale))
+    end
+    local function X(v)
+        return w * (v + scale.shrink) / (scale.shrink + scale.stretch)
+    end
+    for _, v in ipairs { -scale.shrink, 0, scale.stretch } do
+        code[#code+1] = formatted('label.bot(textext("\\tfxx %s"),%s) ;',v,xy(X(v),0))
+    end
+    code[#code+1] = formatted('label.rt(textext("\\tfxx %s, black: hyphen, red: hyphens in a row, gray: last line"),%s) ;',scale.unit,xy(w+4,3))
+    graphic(code)
+end
+
+local function map(data,order,scale,signature)
+    local w = textwidth() - 20
+    local paired = #order == 2
+    local groups = { }
+    for i=1,#order do
+        groups[i] = data[order[i]]
+    end
+    local nofcolumns, step
+    if paired then
+        nofcolumns = min(#groups[1],#groups[2])
+        step = 2 * cw + 1 + 1 + 3.5
+    else
+        nofcolumns = 0
+        for i=1,#groups do
+            nofcolumns = max(nofcolumns,#groups[i])
+        end
+        step = #groups * (cw + 1) + 3
+    end
+    local perrow = max(floor(w / step),1)
+    for first=1,nofcolumns,perrow do
+        local last = min(first + perrow - 1,nofcolumns)
+        local height = 0
+        for c=first,last do
+            for i=1,#groups do
+                local p = groups[i][c]
+                if p then
+                    height = max(height,#p.lines * ch)
+                end
+            end
+        end
+        local code = { }
+        local top  = height
+        for c=first,last do
+            local x = (c - first) * step
+            if paired then
+                local a      = groups[1][c]
+                local b      = groups[2][c]
+                local differ = signature(a) ~= signature(b)
+                column(code,a,x,top,scale,differ)
+                column(code,b,x+cw+1,top,scale,differ)
+            else
+                for i=1,#groups do
+                    local p = groups[i][c]
+                    if p then
+                        column(code,p,x+(i-1)*(cw+1),top,scale)
+                    end
+                end
+            end
+        end
+        code[#code+1] = formatted('label.lft(textext("\\tfxx %i"),%s) ;',first,xy(-1,top-ch))
+        code[#code+1] = formatted("setbounds currentpicture to boundingbox currentpicture enlarged (0,1.5pt) ;")
+        graphic(code)
+    end
+end
+
+-- grayness: per group the lines as gray bars, light when the spaces are stretched and
+-- dark when they are shrunk, in blocks of a fixed number of lines that stand for pages
+-- (where the pages break is not known when the paragraph is collected). The last line
+-- of a paragraph is shortened in proportion to its glyphs.
+
+local f_line = formatting("lb_fill(%.3Npt,%.3Npt,%.3Npt,%.3Npt,%.3N)")
+local f_disc = formatting("lb_fill(%.3Npt,%.3Npt,%.3Npt,%.3Npt,1)")
+local f_grid = formatting("lb_draw(%.3Npt,%.3Npt,%.3Npt,%.3Npt,lb_c_grid)")
+
+local f_link = formatting('draw thetextext.urt("\\LinebreakPage{%s}{%.3Npt}",%s) ;')
+
+local graylight <const> = 80 -- space change (%) that gives the lightest gray
+local graydark  <const> = 30 -- space shrink (%) that gives the darkest gray
+
+local function graylevel(s)
+    -- 0 is black, 1 is white; no change of the spaces is a middle gray
+    if s > 0 then
+        return 0.50 + 0.45 * min(s / graylight,1)
+    elseif s < 0 then
+        return 0.50 - 0.40 * min(-s / graydark,1)
+    else
+        return 0.50
+    end
+end
+
+local function graylegend()
+    local code = { }
+    local w = 120
+    local n = 40
+    for k=0,n-1 do
+        local v = -graydark + (graydark + graylight) * (k + 0.5) / n
+        code[#code+1] = formatted(f_line,w/n+0.1,6,k*w/n,0,graylevel(v))
+    end
+    local function X(v)
+        return w * (v + graydark) / (graydark + graylight)
+    end
+    for _, v in ipairs { -graydark, 0, 50, graylight } do
+        code[#code+1] = formatted('label.bot(textext("\\tfxx %s"),%s) ;',v,xy(X(v),0))
+    end
+    code[#code+1] = formatted('label.rt(textext("\\tfxx \\percent\\ space: dark is tight, light is loose; black mark: hyphen"),%s) ;',xy(w+4,3))
+    graphic(code)
+end
+
+local function spacespread(paragraphs)
+    -- mean and standard deviation of the space change of body lines with spaces
+    local n, sum, sumsq = 0, 0, 0
+    bodylines(paragraphs,function(l)
+        if (l.spaces or 0) > 0 then
+            local s = l.space or 0 -- the change of the spaces, not their number
+            n     = n + 1
+            sum   = sum + s
+            sumsq = sumsq + s * s
+        end
+    end)
+    if n > 0 then
+        local mean = sum / n
+        return mean, sqrt(max(sumsq / n - mean * mean,0)), n
+    end
+end
+
+local function grayness(data,order,linesperpage,links)
+    local pw          = 56   -- page width
+    local lh          = 1.6  -- line height
+    local lead        = 0.45 -- bar height relative to the line height
+    local pskip       = 0.6  -- extra space between paragraphs, in lines
+    local ph          = linesperpage * lh
+    local w           = textwidth()
+    local gap         = 8
+    local perrow      = max(floor((w + gap) / (pw + gap)),1)
+    local interactive = links and tex.systemmodes.interaction -- links to the pages of an external document "main"
+    graylegend()
+    for i=1,#order do
+        local paragraphs = data[order[i]]
+        local mean, spread, n = spacespread(paragraphs)
+        if mean then
+            mean = formatted(
+                "spaces of %i body lines: mean %s%0.1f\\percent, spread %0.1f\\percent",
+                n,
+                mean >= 0 and "+" or "",
+                mean,
+                spread
+            )
+        else
+            mean = ""
+        end
+        context.blank()
+        context.LinebreakGrayHead((i-1) % nofcolors + 1,letter(i),short(order[i]),mean)
+        -- fill pages: a page is a list of { y, gray, width, hyphen } bars
+        local pages  = { }
+        local page   = { }
+        local y      = 0     -- in lines from the top
+        local target = false -- the page in the document (only known for the first line of a paragraph)
+        local function newpage()
+            pages[#pages+1] = page
+            page = { }
+            y    = 0
+        end
+        for j=1,#paragraphs do
+            -- We want the typical number of glyphs of a full line, for the
+            -- length of the last one. So this is a first pass:
+            local lines = paragraphs[j].lines
+            local full  = 0
+            for k=1,#lines do
+                local l = lines[k]
+                if not l.last then
+                    full = max(full,l.glyphs or 0)
+                end
+            end
+            if y > 0 then
+                y = y + pskip
+            end
+            for k=1,#lines do
+                if y + 1 > linesperpage then
+                    newpage()
+                end
+                local l = lines[k]
+                local f = 1
+                if l.last and full > 0 then
+                    f = min((l.glyphs or 0) / full,1)
+                end
+                local g = (l.spaces or 0) > 0 and graylevel(l.space or 0) or graylevel(0)
+                if l.page then
+                    target = l.page
+                end
+                page[#page+1] = { y, g, f, l.hyphen, target }
+                y = y + 1
+            end
+        end
+        if #page > 0 then
+            newpage()
+        end
+        for first=1,#pages,perrow do
+            local code = { }
+            local c    = 0
+            for p=first,min(first+perrow-1,#pages) do
+                local bars = pages[p]
+                local nbar = #bars
+                local x0   = (p - first) * (pw + gap)
+                c = c + 1 ; code[c] = formatted(f_grid,pw+4,ph+4,x0-2,-2)
+                for k=1,nbar do
+                    local bar = bars[k]
+                    local yy  = ph - (bar[1] + 1) * lh
+                    c = c + 1 ; code[c] = formatted(f_line,pw*bar[3],lh*lead*2,x0,yy,bar[2])
+                    if bar[4] then
+                        c = c + 1 ; code[c] = formatted(f_disc,1,lh*lead*2,x0+pw+0.6,yy)
+                    end
+                end
+                if interactive and nbar > 1 then
+                    -- one link per run of bars on the same page of the document: a link per
+                    -- paragraph gives tens of thousands of buttons (textexts) for a manual
+                    local k = 1
+                    while k <= nbar do
+                        local p = bars[k][5]
+                        local l = k
+                        while l < nbar and bars[l+1][5] == p do
+                            l = l + 1
+                        end
+                        if p then
+                            local top    = ph - bars[k][1] * lh - lh + lh*lead*2
+                            local bottom = ph - (bars[l][1] + 1) * lh
+                            c = c + 1 ; code[c] = formatted(f_link,p,top-bottom,xy(x0,bottom))
+                        end
+                        k = l + 1
+                    end
+                end
+                c = c + 1 ; code[c] = formatted('label.bot(textext("\\tfxx %i"),%s) ;',p,xy(x0+pw/2,-2))
+            end
+            graphic(code)
+            context.blank { "small" }
+        end
+    end
+end
+
+-- tables
+
+local function summary(data,order,lib)
+    local columns = lib.columns
+    local measures = { }
+    for i=1,#order do
+        measures[i] = lib.measure(data[order[i]])
+    end
+    local perblock = 6
+    for first=1,#order,perblock do
+        local last = min(first + perblock - 1,#order)
+        context.starttabulate { "|l|" .. rep("r|",last-first+1) }
+        context.FL()
+        context.NC()
+        for i=first,last do
+            context.NC() context.LinebreakSwatch((i-1) % nofcolors + 1) context(letter(i))
+        end
+        context.NC() context.NR()
+        context.ML()
+        for c=1,#columns do
+            local col = columns[c]
+            context.NC() context.type(col[1])
+            for i=first,last do
+                context.NC() context(formatted(gsub(col[2],"%%(%d+)","%%"),lib.value(measures[i],col)))
+            end
+            context.NC() context.NR()
+        end
+        context.LL()
+        context.stoptabulate()
+    end
+end
+
+local function key(order)
+    context.starttabulate { "|l|l|" }
+    for i=1,#order do
+        context.NC() context.LinebreakSwatch((i-1) % nofcolors + 1) context(letter(i))
+        context.NC() context.type(short(order[i]))
+        context.NC() context.NR()
+    end
+    context.stoptabulate()
+end
+
+-- hyphenation: per group the hyphenated lines, how they are spread over paragraphs and the
+-- runs of hyphenated lines (a run is a sequence of lines that all end with a hyphen)
+
+local function hyphenstats(paragraphs)
+    local s = {
+        paragraphs  = #paragraphs,
+        lines       = 0,
+        hyphens     = 0,
+        withhyphens = 0,
+        runs2       = 0,
+        runs3       = 0,
+        longest     = 0,
+        penultimate = 0,
+        counts      = { 0, 0, 0, 0 }, -- paragraphs with 1, 2, 3, 4 or more hyphens
+        runs        = { },            -- { paragraph index, first line, length }
+    }
+    for i=1,#paragraphs do
+        local lines = paragraphs[i].lines
+        local n     = 0
+        local run   = 0
+        local nofl  = #lines
+        s.lines = s.lines + nofl
+        for j=1,nofl+1 do
+            local l = lines[j]
+            if l and l.hyphen then
+                n   = n + 1
+                run = run + 1
+            else
+                if run >= 2 then
+                    if run == 2 then
+                        s.runs2 = s.runs2 + 1
+                    else
+                        s.runs3 = s.runs3 + 1
+                    end
+                    s.runs[#s.runs+1] = { i, j - run, run }
+                end
+                if run > s.longest then
+                    s.longest = run
+                end
+                run = 0
+            end
+        end
+        if nofl >= 2 and lines[nofl-1].hyphen and lines[nofl].last then
+            s.penultimate = s.penultimate + 1
+        end
+        if n > 0 then
+            s.hyphens     = s.hyphens + n
+            s.withhyphens = s.withhyphens + 1
+            local k = min(n,4)
+            s.counts[k] = s.counts[k] + 1
+        end
+    end
+    return s
+end
+
+local function percentage(a,b)
+    return b > 0 and formatted("%0.1f",100*a/b) or "0.0"
+end
+
+local f_fill = formatting("lb_fill(%.3Npt,%.3Npt,%.3Npt,%.3Npt,%s)")
+
+local function hyphenation(data,order,lib,n)
+    local stats = { }
+    for i=1,#order do
+        stats[i] = hyphenstats(data[order[i]])
+    end
+    local rows = {
+        { "hyphenated lines",              function(s) return s.hyphens end },
+        { "of all lines (\\percent)",      function(s) return percentage(s.hyphens,s.lines) end },
+        { "paragraphs with hyphens",       function(s) return s.withhyphens end },
+        { "of all paragraphs (\\percent)", function(s) return percentage(s.withhyphens,s.paragraphs) end },
+        { "with 1 hyphen",                 function(s) return s.counts[1] end },
+        { "with 2 hyphens",                function(s) return s.counts[2] end },
+        { "with 3 hyphens",                function(s) return s.counts[3] end },
+        { "with 4 or more hyphens",        function(s) return s.counts[4] end },
+        { "two in a row (runs)",           function(s) return s.runs2 end },
+        { "three or more in a row (runs)", function(s) return s.runs3 end },
+        { "longest run",                   function(s) return s.longest end },
+        { "hyphen before the last line",   function(s) return s.penultimate end },
+    }
+    local perblock = 6
+    for first=1,#order,perblock do
+        local last = min(first + perblock - 1,#order)
+        context.starttabulate { "|l|" .. rep("r|",last-first+1) }
+        context.FL()
+        context.NC()
+        for i=first,last do
+            context.NC() context.LinebreakSwatch((i-1) % nofcolors + 1) context(letter(i))
+        end
+        context.NC() context.NR()
+        context.ML()
+        for r=1,#rows do
+            local row = rows[r]
+            context.NC() context(row[1])
+            for i=first,last do
+                context.NC() context(row[2](stats[i]))
+            end
+            context.NC() context.NR()
+        end
+        context.LL()
+        context.stoptabulate()
+    end
+    -- bars: paragraphs by number of hyphens
+    local w     = textwidth() - 25
+    local h     = 90
+    local most  = 1
+    for i=1,#stats do
+        for k=1,4 do
+            most = max(most,stats[i].counts[k])
+        end
+    end
+    local ystep = nicestep(most,4)
+    local ymax  = ceil(most/ystep) * ystep
+    local code  = { "pickup pencircle scaled .25pt ;" }
+    local slot  = w / 4
+    local bw    = min(18,(slot - 12) / #order)
+    for v=0,ymax,ystep do
+        local y = h * v / ymax
+        code[#code+1] = formatted("draw %s -- %s withcolor lb_c_grid ;",xy(0,y),xy(w,y))
+        code[#code+1] = formatted('label.lft(textext("\\tfxx %s"),%s) ;',number(v,ystep),xy(0,y))
+    end
+    local labels = { "1 hyphen", "2 hyphens", "3 hyphens", "4 or more" }
+    for k=1,4 do
+        local x0 = (k - 1) * slot + (slot - bw * #order) / 2
+        for i=1,#stats do
+            local c = stats[i].counts[k]
+            if c > 0 then
+                code[#code+1] = formatted(f_fill,bw-1,h*c/ymax,x0+(i-1)*bw,0,groupcolor(i))
+            end
+        end
+        code[#code+1] = formatted('label.bot(textext("\\tfxx %s"),%s) ;',labels[k],xy((k-0.5)*slot,0))
+    end
+    code[#code+1] = formatted("draw %s -- %s withcolor lb_c_frame ;",xy(0,0),xy(w,0))
+    code[#code+1] = formatted('label.urt(textext("\\tfx paragraphs"),%s) ;',xy(-20,h+5))
+    legend(code,order,-22,w)
+    code[#code+1] = "pickup pencircle scaled 1pt ;"
+    context.blank()
+    graphic(code)
+    -- the runs, longest first
+    local all = { }
+    for i=1,#order do
+        local runs = stats[i].runs
+        for r=1,#runs do
+            all[#all+1] = { i, runs[r][1], runs[r][2], runs[r][3] }
+        end
+    end
+    if #all > 0 then
+        table.sort(all,function(a,b)
+            -- longest first, then by paragraph so that the groups line up
+                if a[4] ~= b[4] then return a[4] > b[4]
+            elseif a[2] ~= b[2] then return a[2] < b[2]
+            elseif a[3] ~= b[3] then return a[3] < b[3]
+                                else return a[1] < b[1] end
+        end)
+        local m = max(n,20)
+        context.blank()
+        context("Runs of hyphenated lines%s (number: the position of the paragraph in its group, as in the map):",#all > m and formatted(", the first %i of %i",m,#all) or "")
+        context.starttabulate { "|l|l|r|r|r|Pl|" }
+        context.FL()
+        context.NC() context("group")
+        context.NC() context("paragraph")
+        context.NC() context("number")
+        context.NC() context("lines")
+        context.NC() context("length")
+        context.NC() context("words")
+        context.NC() context.NR()
+        context.ML()
+        for k=1,min(m,#all) do
+            local g, j, first, len = all[k][1], all[k][2], all[k][3], all[k][4]
+            local p = data[order[g]][j]
+            context.NC() context.LinebreakSwatch((g-1) % nofcolors + 1) context(letter(g))
+            context.NC() context.type(lib.where(p))
+            context.NC() context(j)
+            context.NC() context("%i\\endash %i",first,first+len-1)
+            context.NC() context(len)
+            context.NC()
+            local words = { }
+            for l=first,first+len-1 do
+                words[#words+1] = p.lines[l].word or "?"
+            end
+         -- context(concat(words,", "))
+            context("%, t",words)
+            context.NC() context.NR()
+        end
+        context.LL()
+        context.stoptabulate()
+    end
+end
+
+-- the hyphenated words (as broken), with how often they occur; explicit hyphens (a hyphen
+-- in the text) are shown in italic
+
+local function collectwords(paragraphs)
+    local words    = { }
+    local explicit = { }
+    local found    = false
+    for i=1,#paragraphs do
+        local lines = paragraphs[i].lines
+        for j=1,#lines do
+            local l = lines[j]
+            local w = l.word
+            if w then
+                words[w] = (words[w] or 0) + 1
+                if l.explicit then
+                    explicit[w] = true
+                end
+                found = true
+            end
+        end
+    end
+    return found and words, explicit
+end
+
+local function wordlist(words,explicit,keys)
+    context.startLinebreakWords()
+    for i=1,#keys do
+        local w = keys[i]
+        local n = words[w]
+        if explicit[w] then
+            context.LinebreakExplicitWord(w)
+        else
+            context.LinebreakWord(w)
+        end
+        if n > 1 then
+            context.LinebreakWordCount(n)
+        end
+        if i < #keys then
+            context(", ")
+        end
+    end
+    context.stopLinebreakWords()
+end
+
+local function hyphenatedwords(data,order)
+    local all = { }
+    for i=1,#order do
+        local words, explicit = collectwords(data[order[i]])
+        if not words then
+            context("No words in the data: it was written by a collector that does not store them.")
+            context.par()
+            return
+        end
+        all[i] = { words, explicit }
+    end
+    if #order == 2 then
+        local a, b = all[1], all[2]
+        local onlya, onlyb, both = { }, { }, { }
+        for w in next, a[1] do
+            if b[1][w] then
+                both[#both+1] = w
+            else
+                onlya[#onlya+1] = w
+            end
+        end
+        for w in next, b[1] do
+            if not a[1][w] then
+                onlyb[#onlyb+1] = w
+            end
+        end
+        table.sort(onlya)
+        table.sort(onlyb)
+        table.sort(both)local explicit = table.merged(a[2],b[2])
+
+        local sets = {
+            { formatted("Only in %s (%i)",letter(1),#onlya), onlya, a[1], 1 },
+            { formatted("Only in %s (%i)",letter(2),#onlyb), onlyb, b[1], 2 },
+            { formatted("In both (%i, the count is that of %s)",#both,letter(1)), both, a[1] },
+        }
+        for s=1,#sets do
+            local set = sets[s]
+            context.LinebreakWordsHead(set[4] and (set[4]-1) % nofcolors + 1 or 0,set[1])
+            if #set[2] > 0 then
+                wordlist(set[3],explicit,set[2])
+            end
+        end
+    else
+        for i=1,#order do
+            local words    = all[i][1]
+            local explicit = all[i][2]
+            local keys     = sortedkeys(words)
+            context.LinebreakWordsHead((i-1) % nofcolors + 1,formatted("%s (%i different)",letter(i),#keys))
+            wordlist(words,explicit,keys)
+        end
+    end
+end
+
+local function worst(data,order,lib,n,criterium)
+    local action = lib.criteria[criterium] or lib.criteria.space
+    local all    = { }
+    for i=1,#order do
+        local g = data[order[i]]
+        for j=1,#g do
+            local p = g[j]
+            all[#all+1] = { action(p), i, j, p }
+        end
+    end
+    table.sort(all,function(x,y) return x[1] > y[1] end)
+    context.starttabulate { "|l|l|r|r|r|r|r|r|l|" }
+    context.FL()
+    context.NC() context("group")
+    context.NC() context("paragraph")
+    context.NC() context("number")
+    context.NC() context("lines")
+    context.NC() context("hyphens")
+    context.NC() context("space")
+    context.NC() context("stretch")
+    context.NC() context("shrink")
+    context.NC() context("subpass")
+    context.NC() context.NR()
+    context.ML()
+    for k=1,min(n,#all) do
+        local g, j, p = all[k][2], all[k][3], all[k][4]
+        context.NC() context.LinebreakSwatch((g-1) % nofcolors + 1) context(letter(g))
+        context.NC() context.type(lib.where(p))
+        context.NC() context(j)
+        context.NC() context(#p.lines)
+        context.NC() context(lib.nofhyphens(p))
+        context.NC() context(formatted("%0.1f",lib.maxof(p,"space",1)))
+        context.NC() context(formatted("%0.2f",lib.maxof(p,"expansion",1)))
+        context.NC() context(formatted("%0.2f",lib.maxof(p,"expansion",-1)))
+        context.NC() context.type(formatted("%s:%i",tostring(p.passes),p.subpass or 0))
+        context.NC() context.NR()
+    end
+    context.LL()
+    context.stoptabulate()
+end
+
+local function escaped(s)
+    return (gsub(s,"[%%#$&_{}\\]",function(c) return c == "%" and "\\percent{}" or "\\type{" .. c .. "}" end))
+end
+
+local function definitions(lib)
+    -- the text of mtx-linebreak: an introduction, then "name  description" with
+    -- continuation lines indented
+    local text    = lib.definitions or ""
+    local intro   = { }
+    local entries = { }
+    for line in string.gmatch(text,"[^\n]*") do
+        local name, rest = string.match(line,"^(%S.-)%s%s+(%S.*)$")
+        if name and #intro > 0 and (#entries > 0 or line ~= intro[#intro]) and not find(line,"^All ") then
+            entries[#entries+1] = { name, rest }
+        elseif find(line,"^%s+%S") and #entries > 0 then
+            local e = entries[#entries]
+            e[2] = e[2] .. " " .. string.strip(line)
+        elseif find(line,"%S") then
+            if #entries == 0 then
+                intro[#intro+1] = line
+            end
+        end
+    end
+    context(escaped(concat(intro," ")))
+    context.starttabulate { "|l|Pl|" }
+    for i=1,#entries do
+        local e = entries[i]
+        context.NC() context.type(e[1])
+        context.NC() context(escaped(e[2])) -- ("%!tex!",e[2])
+        context.NC() context.NR()
+    end
+    context.stoptabulate()
+end
+
+-- the report
+
+function linebreak.report(specification)
+    local lib = library()
+    if not lib.measure then
+        return
+    end
+    local files = specification.files or { }
+    if type(files) == "string" then
+        files = utilities.parsers.settings_to_array(files)
+    end
+    if #files == 0 then
+        context("no files given")
+        return
+    end
+    local by = specification.by
+    if type(by) ~= "string" or by == "" then
+        by = #files == 2 and "job" or "label"
+    end
+    local match = specification.match
+    if type(match) ~= "string" or match == "" then
+        match = nil
+    end
+    local data, order = lib.groups(files,by,match)
+    if #order == 0 then
+        context("no paragraphs found")
+        return
+    end
+    if by == "subpass" or by == "passes" then
+        -- in order of the subpasses instead of the order of appearance
+        table.sort(order)
+    end
+    if by == "job" then
+        -- shorter names
+        local d, o = { }, { }
+        for i=1,#order do
+            local s = short(order[i])
+            if d[s] then
+                s = order[i]
+            end
+            d[s] = data[order[i]]
+            o[i] = s
+        end
+        data, order = d, o
+    end
+    local mapping = specification.map or "space"
+    local n       = tonumber(specification.worst) or 10
+    local titles  = specification.titles ~= "no" and specification.titles ~= false
+    local parts   = specification.parts
+    if type(parts) == "string" and parts ~= "" and parts ~= "all" then
+        parts = table.tohash(utilities.parsers.settings_to_array(parts))
+    else
+        parts = false
+    end
+    -- each part with its title, shown when wanted
+    local function part(name,title,action,newpage)
+        if not parts or parts[name] then
+            if titles then
+                if newpage then
+                    context.page()
+                end
+                context.startsubject { title = title }
+                action()
+                context.stopsubject()
+            else
+                action()
+                context.par()
+            end
+        end
+    end
+    --
+    part("groups","Groups",function()
+        key(order)
+    end)
+    part("measures","Measures",function()
+        summary(data,order,lib)
+    end)
+    part("passes","Which subpass delivered the paragraphs",function()
+        passes(data,order)
+        context.blank()
+        passtable(data,order)
+    end)
+    part("spaces","Interword spaces (body lines)",function()
+        distribution(data,order, {
+            field   = "space",
+            xmin    = -40,
+            xmax    = 120,
+            bin     = 5,
+            xstep   = 20,
+            markers = { 50, 80 },
+            xlabel  = "change of the interword spaces (\\percent)",
+            ylabel  = "\\percent\\ of lines",
+        })
+        context.blank()
+        distribution(data,order, {
+            field   = "space",
+            tail    = true,
+            xmin    = 30,
+            xmax    = 120,
+            bin     = 2,
+            xstep   = 10,
+            markers = { 50, 80 },
+            xlabel  = "lines with spaces stretched more than this (\\percent)",
+            ylabel  = "\\percent\\ of lines",
+        })
+    end)
+    part("expansion","Glyph expansion (body lines)",function()
+        distribution(data,order, {
+            field   = "expansion",
+            xmin    = -2,
+            xmax    = 3,
+            bin     = 0.125,
+            xstep   = 0.5,
+            markers = { -0.5, 1, 1.5, 2, 2.5 },
+            xlabel  = "largest glyph expansion in the line (\\percent, negative is shrink)",
+            ylabel  = "\\percent\\ of lines",
+        })
+        context.blank()
+        distribution(data,order, {
+            field   = "expansion",
+            tail    = true,
+            xmin    = 1,
+            xmax    = 3,
+            bin     = 0.05,
+            xstep   = 0.5,
+            markers = { 1, 1.5, 2, 2.5 },
+            xlabel  = "lines with glyphs stretched more than this (\\percent)",
+            ylabel  = "\\percent\\ of lines",
+        })
+    end)
+    part("hyphenation","Hyphenation",function()
+        if titles then
+            context("Hyphenated lines (a break at a discretionary or after the hyphen of a compound) and how they are spread over the paragraphs.")
+            context.par()
+        end
+        hyphenation(data,order,lib,n)
+    end)
+    part("words","Hyphenated words",function()
+        if titles then
+            context("The words as they are broken, with a count when they are hyphenated more than once; italic: an explicit hyphen in the text.")
+            context.par()
+        end
+        hyphenatedwords(data,order)
+    end)
+    part("worst",formatted("The %i paragraphs with the largest %s",n,specification.sort or "space"),function()
+        worst(data,order,lib,n,specification.sort)
+    end)
+    local scale = mapscales[mapping]
+    if scale then
+        part("map","Map of the paragraphs",function()
+            if #order == 2 then
+                context("Per paragraph two columns, %s left and %s right, one cell per line; a mark below a pair means that the paragraph breaks differently.",letter(1),letter(2))
+            else
+                context("Per paragraph a column for each group (%s to %s, in that order), one cell per line.",letter(1),letter(#order))
+            end
+            context.blank { "small,samepage" }
+            maplegend(scale)
+            context.blank { "small,samepage" }
+            map(data,order,scale,lib.signature)
+        end,true)
+    end
+    if specification.gray ~= "no" then
+        local linesperpage = tonumber(specification.lines) or 40
+        part("gray","Grayness",function()
+            if titles then
+                context("Per group the lines as gray bars, dark when the spaces are shrunk and light when they are stretched, in blocks of %i lines that stand for pages. The spread is the standard deviation of the change of the spaces: the smaller it is, the more even the gray.",linesperpage)
+                context.blank { "small" }
+            end
+            grayness(data,order,linesperpage,specification.links)
+        end,true)
+    end
+    part("definitions","Definitions",function()
+        definitions(lib)
+    end,true)
+end

@@ -34,8 +34,9 @@ return {
             scriptyscale       =  975,
             scriptscriptxscale = 1050,
             scriptscriptyscale =  950,
-            scriptweight       =   20,
-            scriptscriptweight =   40,
+-- Think about an option
+--             scriptweight       =   20,
+--             scriptscriptweight =   40,
         },
         tweaks = {
          -- beforepassing = {
@@ -83,7 +84,7 @@ return {
                 presets.eulertocalligraphic  { rscale  = 1    },
                 presets.xitsarabic           { rscale  = 1.05 },
                 presets.fallbacks            { },
-                presets.moveitalics          { correct = true },
+                presets.moveitalics          { correct = true, corners = "balanced", pairs = true },
                 presets.moveitalics          { correct = true, letters = true },
                 presets.moveintegrals        { factor = 1.5 },
                 presets.wipeitalics          { },
@@ -195,19 +196,19 @@ return {
                     tweak = "kerns",
                     list  = {
                         [0x002F]                = { topleft  = -0.2,  bottomright = -0.2  },
-                        ["0x007D.parts.top"]    = { topright = -0.15                      }, -- right brace top
-                        ["0x007D.parts.bottom"] = {                   bottomright = -0.15 }, -- right brace bottom
-                        ["0x007D.variants.*"]   = { topright = -0.15, bottomright = -0.15 }, -- right brace variants
-                        ["0x0029.parts.top"]    = { topright = -0.25                      }, -- right parenthesis top
-                        ["0x0029.parts.bottom"] = {                   bottomright = -0.25 }, -- right parenthesis bottom
-                        ["0x0029.variants.*"]   = { topright = -0.2,  bottomright = -0.2  }, -- right parenthesis variants
+--                      ["0x007D.parts.top"]    = { topright = -0.15                      }, -- right brace top
+--                      ["0x007D.parts.bottom"] = {                   bottomright = -0.15 }, -- right brace bottom
+--                      ["0x007D.variants.*"]   = { topright = -0.15, bottomright = -0.15 }, -- right brace variants
+--                      ["0x0029.parts.top"]    = { topright = -0.25                      }, -- right parenthesis top
+--                      ["0x0029.parts.bottom"] = {                   bottomright = -0.25 }, -- right parenthesis bottom
+--                      ["0x0029.variants.*"]   = { topright = -0.2,  bottomright = -0.2  }, -- right parenthesis variants
                         ["0x221A.parts.top"]    = { topright =  0.2                       }, -- right radical top
                         ["0x221A.parts.bottom"] = {                   bottomright =  0.2  }, -- right radical bottom
                         ["0x221A.variants.*"]   = { topright =  0.2,  bottomright =  0.2  }, -- right radical variants
-                        [0x27E9]                = { topright = -0.2,  bottomright = -0.2  }, -- angle
-                        ["0x27E9.variants.*"]   = { topright = -0.3,  bottomright = -0.3  },
-                        [0x27EB]                = { topright = -0.2,  bottomright = -0.2  },
-                        ["0x27EB.variants.*"]   = { topright = -0.3,  bottomright = -0.3  },
+--                      [0x27E9]                = { topright = -0.2,  bottomright = -0.2  }, -- angle
+--                      ["0x27E9.variants.*"]   = { topright = -0.3,  bottomright = -0.3  },
+--                      [0x27EB]                = { topright = -0.2,  bottomright = -0.2  },
+--                      ["0x27EB.variants.*"]   = { topright = -0.3,  bottomright = -0.3  },
                     },
                 },
                 {

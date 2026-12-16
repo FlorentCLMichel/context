@@ -245,6 +245,7 @@ if non_generic_context.luatex_fonts.skip_loading ~= true then
         loadmodule("l-table.lua")
         loadmodule("l-io.lua")
         loadmodule("l-file.lua")
+        loadmodule("l-dir.lua")
         loadmodule("l-boolean.lua")
         loadmodule("l-math.lua")
 

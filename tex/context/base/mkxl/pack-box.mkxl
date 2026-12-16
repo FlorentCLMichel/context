@@ -673,7 +673,7 @@
        \ifconditional\c_pack_boxes_t
          \paperheight  -\jobposy\currentbleedposition+\jobposy\currentpageposition % not checked
        \orelse\ifconditional\c_pack_boxes_b
-         \scratchheight+\jobposy\currentbleedposition-\jobposy\currentpageposition + \jobposh\currentbleedposition % not checked (\MPh added)
+         \scratchheight+\jobposy\currentbleedposition-\jobposy\currentpageposition % not checked
        \else
          \scratchheight
        \fi

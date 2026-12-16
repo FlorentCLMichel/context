@@ -1,0 +1,487 @@
+
+% language=us runpath=texruns:manuals/moretocome
+
+% author    : Hans Hagen (and others when mentioned below)
+% copyright : PRAGMA ADE & ConTeXt Development Team
+% license   : Creative Commons Attribution ShareAlike 4.0 International
+% origin    : the ConTeXt distribution
+% comment   : see mreadme.pdf for details
+% comment   : this also applies to embedded (typeset) files
+
+
+% For mailing list post the figures are commented out!
+
+\startcomponent moretocome-connected
+
+\environment moretocome-style
+
+\startchapter[title={Connected}]
+
+\startsubject[title=Introduction]
+
+Sometimes you start looking into some mechanism and once you're seeing
+possibilities and improve or add something, from that another possibility shows
+up. The last months of 2026 was such a moment. As a result some updates were
+delayed so let's wrap up what happened. Not all is connected but as it took place
+in parallel they all contributed to the delay. We rarely have release notes, so
+consider this an exception. This is not a manual, it's basically just a message.
+
+\stopsubject
+
+\startsubject[title=Graphics]
+
+We (Mikael and Hans) had been playing quite a bit with graphics in \LUAMETAFUN,
+most noticeably with rendering 3D, where Keith joined in after a while. It was
+also our first experiment with using \LLM's as tool. First of all, you can't get
+around them when searching something in the Internet, for instance to get
+information about well-known (often previous century) techniques. But even more
+important is that these frameworks love to test. It means that you explore and
+adapt more easily.
+
+Because a reference \CONTEXT\ distribution is self contained, using an \LLM\ is
+also constrained. So, as a follow up Mikael made two \LUAMETAFUN\ libraries (in
+the \type {meta-imp-*} namespace) with the help of Claude. Before that we played
+with Codex, so this time a relative was used. It all starts with a plan and there
+one also tells how interfaces should look like, for instance \quotation {Look at
+the module \unknown\ by Wolfgang and follow that coding pattern}, and then
+stepwise iterate to a solution.
+
+It is important to notice that this only works well if you know what you're
+talking about. In this particular case you need to know \METAPOST\ very well,
+know how the \CONTEXT\ interfaces should look like, and of course a solid
+mathematical background is mandate. The two modules involved \quote {ornaments}
+and \quote {tiles}. They are self contained and self documenting. You can run:
+
+\starttyping
+context meta-imp-ornaments.mkxl
+context meta-imp-tiles.mkxl
+\stoptyping
+
+and get two manuals. The modules are well tested, which means that Codex tested
+Claude and Mikael and Hans tested those two. There were feedback loops with
+respect to the manual, additional features, optimizations (read: using the right
+\METAPOST\ features), and because Claude likes to benchmark it was also happy to
+accept whatever we requested. And of course you need to use your eyes and be able
+to check if you get what you asked for! We think that these modules are an
+example of what can be done when operating in the \CONTEXT\ eco-system.
+
+\stopsubject
+
+\startsubject[title=Color]
+
+A side effect of extensive testing is that \LLM's go out in directions you don't
+expect. For instance, because time consuming graphics are cached, colors need to
+be communicated and when we use abstract names, this then involves passing
+precise specifications around. We never provided that interface for spot colors
+(which we of course support in \TEX\ and \METAPOST) but Claude made us do that
+too. In the end these are easy (often few line) additions but the danger is that
+one follow suggestions that are in the end suboptimal. This is why we always go
+in small steps and check and correct a lot.
+
+\stopsubject
+
+\startsubject[title=Filesize]
+
+Another side effect concerned the size of the \PDF\ file. We can output
+\METAPOST\ paths made from segments as one path which is better for e.g.\
+transparency where crossing paths give artifacts. When we changed to that
+approach Claude noticed that the file size actually became larger. We found that
+the reason for this lays in the fact that a flate compression buffer is at most
+32KB. This means that a path that gets filled and drawn and therefore is twice in
+the file because it is not compressed as a whole. So, we finally decided to do
+what already was on the agenda: adapt the accuracy to the situation. That meant
+that we could in this case stick to three digits precision and went way below the
+flate threshold: files became quite a bit smaller. So, from now on the accuracy
+is adapted to what is needed, which saves time and space.
+
+\stopsubject
+
+\startsubject[title=Shading]
+
+A side track was shading. Mikael wondered (as follow up on our high res, small
+file size, accurate 3D rendering) if those \PDF\ function driven shading methods
+could be supported. The amount of extra code and interfacing is relatively small,
+and we let Claude write the lines needed to pack the data into that kind of
+horrible shading format. However, as we mentioned, these LLM's love testing so it
+noticed that the \SVG\ to \METAPOST\ converter also uses shades. However the
+models differs. So it went off and adapted that bit of code to the current state
+of affairs. For both cases, the more tricky shading in \PDF\ and \SVG, it did all
+kind of round-trip tests with \PDF\ viewers and browsers. It looked at \CSS\ but
+also at fonts. When we implemented the converter the best we could do was make
+sure the reference examples worked well, but after a few years there is more info
+available and maybe even bugs became features. Anyway, we're better off. Here
+most time went into testing and sending screen dumps of viewers on different
+platforms to Claude; many pages with all kind of combinations of color, shade,
+transparency, masks, etc.
+
+\stopsubject
+
+\startsubject[title=Tagging]
+
+Yet another side effect was that Claude ran all manuals in order to see the
+effect of what we did, it noticed a few places where limitations in tagging
+could be adapted; it looked at the somewhat evolved specification. Actually it
+also was a bit more conservative: better play safe and cheat with tagging than
+fail a test. We don't care too much about that. The best outcome is that for
+instance display formulas mid paragraphs works better. It is on the agenda to
+also check the export.
+
+\stopsubject
+
+\startsubject[title=Parpasses]
+
+More or less in parallel a text thread was started. Keith is working on a product
+that will be revealed in due time but it involved high quality rendering using
+par passes. In the process his Claude messed up expansion but with a bit of
+education it finally got it and started generating extensive reports about the
+quality of paragraphs, using the information that trackers provide. At the same
+time Mikael observed some sub-optimal expansion in Pennstander. As a consequence we
+extended the par builder with three options:
+
+\startitemize [packed]
+\startitem applying expansion to glue \stopitem
+\startitem penalizing lines with different expansion \stopitem
+\startitem hyhenation demerits arrays (successive lines) \stopitem
+\stopitemize
+
+In par passes expansion is one of the options per pass and one can change the
+related parameters per step. So, one can have a trial pass with different
+conditions and different extremes. We let the Claude's come up with a reasonable
+pass and that is how the new \type {balanced} value was introduced. The top
+comment is an example of what feedback one gets from one of the tests.
+
+\starttyping
+% expansion; "expansiondemerits 60000 5 0" (only 0.5% free) gives
+% less expansion (21% of the lines above 1% instead of 25.6%, loose
+% lines 2.6%) for more hyphens (11.9%) and more shrink; a 3% ceiling
+% already in pass 2 makes too many lines go beyond 2.5% (3% to 4% of
+% them).
+
+\specificationdef\balancedparpasses
+    \parpasses 4 options \constantspecificationoptioncode
+        identifier             \parpassidentifier{balanced}
+        emergencyunit          \userunitcode fs
+        % 1: only perfect paragraphs: no hyphens, no expansion, no
+        %    breaks in math; the last four keys hold for all passes
+        tolerance              100
+        adjustspacing            0
+        emergencyfactor          0
+        hyphenation              0
+        mathpenaltyfactor    20000
+      % orphanlinefactors        4 100 250 500 1000
+      % toddlerpenalties         1 options 2 200 50
+        orphanlinefactors        \reasonableorphanlinefactors
+        toddlerpenalties         \reasonabletoddlerpenalties
+        emergencyhonest       1000
+        ratiodemerits        20000
+        expansiondemerits    60000 10 0
+      next
+        % 2: shared expansion up to 2.5% / 1.2% (costly beyond 1%)
+        %    and costly hyphenation, three hyphens in a row
+        %    prohibited
+        tolerance              200
+        adjustspacing            5 % also look at glue
+        adjustspacingstep        1
+        adjustspacingshrink     12
+        adjustspacingstretch    25
+        hyphenation              1
+        extrahyphenpenalty     400
+        hyphendemerits           \reasonablehyphendemerits
+      next
+        % 3: rescue: looser, expansion up to 3% / 1.5% (still
+        %    costly beyond 1%), (honest) emergency stretch,
+        %    expensive breaks in math become possible
+        tolerance              300
+        adjustspacingshrink     15
+        adjustspacingstretch    30
+        emergencyfactor        500
+        mathpenaltyfactor     4000
+      next
+        % 4: last resort (this one always delivers), normal
+        %    math
+        tolerance              500
+        extrahyphenpenalty     100
+        emergencyfactor       1000
+        mathpenaltyfactor     1000
+    \relax
+
+\installaligncommand
+  {balancedpasses}
+  {\linebreakpasses\plusone\balancedparpasses}
+
+% Between balancedpasses (a few too many hyphens) and
+% mathbookpasses (far too much expansion):
+
+\specificationdef\compromiseparpasses
+    \parpasses 6 options \constantspecificationoptioncode
+        identifier             \parpassidentifier{compromise}
+        emergencyunit          \userunitcode fs
+        % 1: only perfect paragraphs: no hyphens, no expansion,
+        %    no breaks in math; the last four keys hold for all
+        %    passes
+        tolerance              100
+        adjustspacing            0
+        emergencyfactor          0
+        hyphenation              0
+        mathpenaltyfactor    20000
+      % orphanlinefactors        4 100 250 500 1000
+      % toddlerpenalties         1 options 2 200 50
+        orphanlinefactors        \reasonableorphanlinefactors
+        toddlerpenalties         \reasonabletoddlerpenalties
+        emergencyhonest       1000       % rated without stretch
+        ratiodemerits        20000       % penalize when line above is different
+        expansiondemerits    60000 10 0  % stretch /shrink
+      next
+        % 2: no hyphens, shared expansion up to 2% / 1%, only
+        %    good paragraphs
+        tolerance              100
+        adjustspacing            5 % also look at glue
+        adjustspacingstep        1
+        adjustspacingshrink     10
+        adjustspacingstretch    20
+      next
+        % 3: no hyphens, expansion up to 4% / 2% (costly beyond 1%)
+        tolerance              200
+        adjustspacingshrink     20
+        adjustspacingstretch    40
+      next
+        % 4: as pass 2 of balancedpasses: expansion up to 2.5%
+        %    / 1.2% and costly hyphenation, three hyphens in a row
+        %    prohibited
+        tolerance              200
+        adjustspacingshrink     12
+        adjustspacingstretch    25
+        hyphenation              1
+        extrahyphenpenalty     400
+        hyphendemerits           3 0 50000 10000000
+      next
+        % 5: rescue: looser, expansion up to 3% / 1.5%, (honest)
+        %    emergency stretch, expensive breaks in math become
+        %    possible
+        tolerance              300
+        adjustspacingshrink     15
+        adjustspacingstretch    30
+        emergencyfactor        500
+        mathpenaltyfactor     4000
+      next
+        % 6: last resort (this one always delivers), normal math
+        tolerance              500
+        extrahyphenpenalty     100
+        emergencyfactor       1000
+        mathpenaltyfactor     1000
+    \relax
+
+\installaligncommand
+   {compromisepasses}
+   {\linebreakpasses\plusone\compromiseparpasses}
+\stoptyping
+
+So we now have extra \type {\adjustspacing} values 4 and 5 alongside 2 and 3. The
+\type {\hyphendemerits} take care of three or more lines. We will explain more at
+some point but for now it's enough to know that this formula is used:
+
+\startformula
+    k ( \max (0, e - e_0)^2
+\stopformula
+
+where \im {e_0} is what we consider \quote {invisible}, so when we have 10 for stretch and
+5 for shrinkage, we have:
+
+\starttyping
+expansiondemerits 60000 10 5
+\stoptyping
+
+With \im {k = 60000}, a line at 2\percent\ (1\percent\ over \im {e_0}) costs as
+much as one hyphen at extra hyphen penalty 200. A line at 1.5\percent\ costs a
+quarter of that. Demerits add up and determine the quality verdict.
+
+\stopsubject
+
+\startsubject[title=Languages]
+
+When we stared at the paragraphs in Mikaels Coffee book (which he might show at
+meetings) we wondered if we could do better on the hyphenation of Swedish
+compound words. We did some research and located a database that contained lots
+of information. A first prototype demonstrated that we could hook something into
+the existing language goodies that use the exceptions callback. At the cost of
+some overhead we could add the discretionary nodes that turn two characters into
+split two plus one automatically. However, apart from a huge database we also had
+too many errors. And, because this is about language, we prompted Gemini (but
+Hans had not enough tokens in the free version) and then Claude on Mikaels box
+and stepwise we got to the point that the Swedish language goody plugin only
+dealt with the predictable correct split points. It is still a large list but it
+seems to work. Users have to download the huge \XML\ database that is the
+starting point themselves (which is mentioned in the goodie file).
+
+After this was done Hans added some logic for Dutch which didn't involve any help
+from an \LLM\ because the rules are simple: diaereses disappear at line breaks,
+so a human brain could handle it.
+
+\stopsubject
+
+\startsubject[title=Fonts]
+
+At some point Hans wondered how difficult it would be to render a glyph so that in
+\METAPOST\ we could play with bytemaps containing words.
+
+\startbuffer[1]
+\startMPcode
+    draw
+        lmt_context [
+            slot            = 4,
+            mask            = 5,
+            backgroundcolor = "darkyellow"
+        ]
+        xsized TextWidth
+    ;
+\stopMPcode
+\stopbuffer
+
+\startbuffer[2]
+\startMPcode
+    draw
+        lmt_context [
+            slot            = 4,
+            mask            = 5,
+            process         = "heatmask",
+            backgroundcolor = "darkblue"
+        ]
+        xsized TextWidth
+    ;
+\stopMPcode
+\stopbuffer
+
+After this was done with this the following code
+
+\typebuffer[1]
+
+gave \in {figure} [fig:context:1] and
+
+\typebuffer[2]
+
+gave \in {figure} [fig:context:2]. There are various parameters to play with and
+for instance anti aliasing is an option.
+
+% \startplacefigure[reference=fig:context:1,location=top] \getbuffer[1] \stopplacefigure
+% \startplacefigure[reference=fig:context:2,location=top] \getbuffer[2] \stopplacefigure
+
+What followed after this is the result of weeks of Mikael and me testing,
+exploring and working with Claude, Codex, Gemini and Mistal, resulting in three
+improved mechanisms:
+
+\startitemize[packed]
+\startitem expansion   \stopitem
+\startitem protrusion  \stopitem
+\startitem kerning     \stopitem
+\stopitemize
+
+You don't need to know the details of how we got there but we now have automatic
+font specific generation of expansion and protrusion vectors, as well as (to be
+used with care of course) character kerning. The align command and keys now also
+listen to \typ {protrude}, \typ {protrude:both}, \typ {protrude:left}, \typ
+{protrude:right}, \typ {protrude:full}, \typ {protrude:full:both}, \typ
+{protrude:full:left}, \typ {protrude:full:right}, \typ {protrude:reset} as well
+as \typ {expand}, \typ {expand:full}, \typ {expand:glue}, \typ
+{expand:full:glue}, \typ {expand:reset}. We also have \typ {balancedpasses} and
+\typ {compromisepasses} as mentioned before.
+
+\starttyping
+\startTEXpage
+   [offset=1ts,
+    align={balancedpasses,expand:balanced,protrude:full}]
+    \samplefile{chattyfrans}
+\stopTEXpage
+\stoptyping
+
+When a font used expansion or protrusion, the cache will be populated with
+fine-tuned values for these features so you will see a hickup. In math we already
+set up expansion as well as compression factors, and this now also happens in the
+new text vectors (the old \quote {quality} is still supported).
+
+If you want to see (optical) character kerning in action, you can play with this:
+
+\starttyping
+\definecharacterkerning[tighterspacing][factor=-.02]
+\definecharacterkerning[looserspacing] [factor=.05]
+\definecharacterkerning[holes]         [method=optical]
+\definecharacterkerning[tighter]       [method=optical,factor=-.02]
+\definecharacterkerning[looser]        [method=optical,factor=.05]
+\stoptyping
+
+and then \typ {\setcharacterkerning [looser]} in for instance a title.
+
+All three new features use heuristics that we found best and although one can
+actually choose differently we think the provided variants are good enough. When
+using the old approach protrusion and expansion group similar characters which is
+why a sparse vector works ok for Latin. The new approach looks at all glyphs by
+rendering them.
+
+\stopsubject
+
+\startsubject[title=Math]
+
+A few years ago we improved rendering of math and among the tricks we use are the
+removal of italic correction and staircase kerns in favor of our own approach.
+The engine offers, among other features, corner kerns and inter-character kerns.
+These are partially set up automatically but are also tuned in the goodie. Once
+the functionality mentioned in previous sections was added, we started looking at
+these kerns. The result is again an automated feature which on the one hand
+bumped the number of kerns but on the other rid us of many goodie entries. A
+careful selection of glyphs that matter combined with testing and looking at
+samples brought us this far. When a math font is used for the first time you will
+notice a short hickup when the cache is populated. After that all is fine and
+loading takes no time. It is a small price for quality and we really tried to
+speed up the process. As a bonus we have collected the used test scripts and
+styles into a tool.
+
+\stopsubject
+
+\startsubject[title=Optical]
+
+Because variable fonts can come with optical sizes we now can automatically adapt
+to that, of course at the cost of larger files when we mix bodyfont sizes. The
+magic feature is \typ {designsize=auto}. For fonts where the goodie files map
+them, design sizes are also done automatically (this was already supported).
+
+Math fonts also support variable fonts and design size adaptation. The upcoming
+Somerville font that we test with is a candidate. This means that the
+pre-compact-fonts mechanism are now even more obsolete so at some point we might
+remove the old code paths.
+
+When it comes to fonts and new features, the magic search terms are \typ
+{balanced}, \type {moderate}, \type {extreme} and \type {optical}. These keywords
+are likely to show up in examples and manuals.
+
+\stopsubject
+
+\startsubject[title=Wrapping up]
+
+There are of course the usual fixes to problems reported on the mailing list and
+there are also some new features that don't fit into the above, like inclusion of
+tiff images, initially added for fax compression, which makes them accessible for
+\LUAMETAFUN\ as bytemaps. We also have more efficient string formatters, a bit
+faster keyword scanners (in \TEX\ and \CLD), some subtle speed-ups here and
+there, so even with the new features the overall performance should be fine.
+
+And I'm pretty sure we forget some of what got added. A quick wrap up like this
+is better than a long mail and also serves history. Last minute we hopefully also
+fixed some issues with a mix of intents and color profiles by letting Claude
+check some scenarios, something not that easy to do for users where we get
+contradicting reports (depending on tools and print shops). It's something that
+needs testing every few years.
+
+The summaries above show that once you set out to improve for instance line
+breaks, you can end up looking at languages and Fonts. They also indicate that
+when we talk graphics there are so many aspects involved that one ends up in
+different areas too. Who knows what comes next? Likely we're back to columnsets
+and pagebreaks, unless we get distracted by graphics.
+
+\startlines
+Hans Hagen
+Mikael Sundqvist
+December 15, 2026
+\stoplines
+
+\stopsubject
+
+\stopcomponent

@@ -37,7 +37,7 @@
 
 \unprotect
 
-%D Probbaly not yet used by many.
+%D Probably not yet used by many.
 
 \permanent\tolerant\protected\def\setupfontexpansion [#1]#*[#2]{\clf_setupfontexpansion {#1}{#2}}
 \permanent\tolerant\protected\def\setupfontprotrusion[#1]#*[#2]{\clf_setupfontprotrusion{#1}{#2}}
@@ -64,9 +64,20 @@
 %def\font_expansion_enable_n{\normaladjustspacing\plusone}
 \def\font_expansion_disable {\normaladjustspacing\zerocount}
 
-\def\font_protruding_enable_b{\normalprotrudechars\plusthree} % also deal with r2l (experimental lmtx)
-\def\font_protruding_enable  {\normalprotrudechars\plustwo  }
-\def\font_protruding_disable {\normalprotrudechars\zerocount}
+%  1 = left codes  (visual)
+%  2 = right codes (visual)
+%  4 = left full   (hanging: tagged glyphs protrude by their width)
+%  8 = right full  (hanging: tagged glyphs protrude by their width)
+% 16 = also deal with r2l
+
+\def\font_protruding_enable_b{\normalprotrudechars\plusnineteen} % also deal with r2l (experimental lmtx)
+\def\font_protruding_enable  {\normalprotrudechars\plusthree   }
+\def\font_protruding_disable {\normalprotrudechars\zerocount   }
+
+% The protrude keywords of \setupalign add bits, so they accumulate (reset clears them),
+% while hanging, hangingboth and nothanging set the value.
+
+\protected\def\font_protruding_add#1{\bitwiseflip\normalprotrudechars#1\relax}
 
 \appendtoks \font_expansion_disable  \to \everyforgetall % Here or not here?
 \appendtoks \font_protruding_disable \to \everyforgetall % Here or not here?
@@ -92,11 +103,11 @@
 
 \protected\def\do_set_expansion#1%
   {\edef\currentexpansion{#1}%
-   \adjustspacingstep   \expansionparameter\c!step   \relax
-   \adjustspacingstretch\expansionparameter\c!stretch\relax
-   \adjustspacingshrink \expansionparameter\c!shrink \relax}
+   \adjustspacingstep   {\expansionparameter\c!step   }%
+   \adjustspacingstretch{\expansionparameter\c!stretch}%
+   \adjustspacingshrink {\expansionparameter\c!shrink }}
 
-\permanent\tolerant\protected\def\setexpansion[#1]{\begincsname\??expansion:\ifparameter#1\or#1\else\currentexpansion\fi\endcsname}
+\permanent\tolerant\protected\def\setexpansion[#1]{\begincsname\??expansion:\ifparameter#1\or#1\fi\endcsname}
 
 \permanent\protected\def\resetexpansion
   {\adjustspacingstep   \zerocount
@@ -115,6 +126,35 @@
 % \defineexpansion[\v!default]
 
 \setexpansion
+
+%D NEW: Wolfgang has to check it and add it to the setups.
+
+\installcorenamespace{protrusion}
+
+\installcommandhandler \??protrusion {protrusion} \??protrusion
+
+\appendtoks
+    \protected\instance\edefcsname\??protrusion:\currentprotrusion\endcsname{\do_set_protrusion{\currentprotrusion}}%
+\to \everydefineprotrusion
+
+% A factor is a multiplier, as elsewhere, so 1 is normal.
+
+\protected\def\do_set_protrusion#1%
+  {\edef\currentprotrusion{#1}%
+   \protrusionfactor{\numericscale\protrusionparameter\c!factor}}
+
+\permanent\tolerant\protected\def\setprotrusion[#1]{\begincsname\??protrusion:\ifparameter#1\or#1\fi\endcsname}
+
+\permanent\protected\def\resetprotrusion
+  {\protrusionfactor\plusthousand}
+
+\protected\instance\letcsname\??protrusion:\v!reset\endcsname\resetprotrusion
+\protected\instance\defcsname\??protrusion:\endcsname{\do_set_protrusion\empty}%
+
+\setupprotrusion
+  [\c!factor=1]
+
+\setprotrusion
 
 %D New in \LMTX: can be used grouped.
 

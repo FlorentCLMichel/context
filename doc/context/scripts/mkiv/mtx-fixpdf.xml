@@ -17,7 +17,7 @@
     <flag name="standard"><short>use given standard</short></flag>
    </subcategory>
    <subcategory>
-    <flag name="pattern"><short>processs files according to pattern</short></flag>
+    <flag name="pattern"><short>process files according to pattern</short></flag>
     <flag name="silent"><short>suppress messages</short></flag>
     <flag name="once"><short>run only once</short></flag>
     <flag name="resolution"><short>use this resolution when comparing</short></flag>

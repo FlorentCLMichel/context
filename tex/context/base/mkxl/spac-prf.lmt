@@ -12,6 +12,8 @@ if not modules then modules = { } end modules ['spac-prf'] = {
 
 local unpack, rawget = unpack, rawget
 
+local setmetatableindex = table.setmetatableindex
+
 ----- formatted         = string.formatted
 
 local nodecodes         = nodes.nodecodes
@@ -72,6 +74,10 @@ local findattribute     = nuts.findattribute
 local getspeciallist    = nuts.getspeciallist
 ----- getoptions        = nuts.getoptions
 local hasidsubtype      = nuts.hasidsubtype
+local getcharspec       = nuts.getcharspec
+local getleader         = nuts.getleader
+local getxscale         = nuts.getxscale
+local getyscale         = nuts.getyscale
 
 local getlistdimensions = nuts.getlistdimensions
 
@@ -113,6 +119,7 @@ local v_none            <const> = variables.none
 local v_fixed           <const> = variables.fixed
 local v_strict          <const> = variables.strict
 local v_yes             <const> = variables.yes
+local v_optical         <const> = variables.optical
 
 local setcolor          = nodes.tracers.colors.set
 local settransparency   = nodes.tracers.transparencies.set
@@ -932,6 +939,67 @@ interfaces.implement {
 -- see where this ends. We could (an d might) integrate it in the above but the next is more
 -- lightweight while the previous was basically some exploration with lots of options.
 
+-- we could cache like shapes and scale
+
+-- The ink of a glyph per slice of a tenth of an em (render.profile of a coarse rendering), made
+-- when the glyph is first met: where the first slice starts, how wide a slice is, and per slice
+-- how far the top and bottom of the ink stay within the height and depth of the glyph, all in
+-- scaled points at scale one. A glyph without outline, a virtual one (its commands draw it), or
+-- one with ink outside the frame has no profile and keeps its box. The method optical uses them.
+
+local parameters = fonts.hashes.parameters
+
+local hash  do
+
+    local characters    = fonts.hashes.characters
+    local kerning       = fonts.rendering.kerning
+
+    local getglyph      = fonts.rendering.getglyph
+    local renderprofile = render.profile
+    local kerningglyph  = kerning.glyph
+    local kerningframe  = kerning.frame
+
+    hash = setmetatableindex(function(t,fnt)
+        local chars   = characters[fnt]
+        local units   = parameters[fnt].units
+        local hfactor = parameters[fnt].hfactor
+        local vfactor = parameters[fnt].vfactor
+        local coarse  = {
+            target_height = 26,
+            grid          = 16,
+            padding       = 0,
+            steps         = 12,
+            max_height    = units,
+            max_depth     = 0.3 * units,
+        }
+        local cframe = kerningframe(coarse)
+        local v = setmetatableindex(function(t,chr)
+            local data    = chars[chr]
+            local glyph   = getglyph(fnt,chr)
+            local bbox    = glyph and glyph.segments and glyph.boundingbox
+            local entry   = bbox and bbox[2] >= cframe.min_y and bbox[4] <= cframe.max_y and kerningglyph(glyph,cframe,coarse)
+            local profile = entry and entry.bytemap and renderprofile(entry.bytemap,{ step = units / 10 }) or false
+            if profile then
+                local height  = data.height or 0
+                local depth   = data.depth  or 0
+                local heights = profile.heights
+                local depths  = profile.depths
+                for i=1,#heights do
+                    heights[i] = min(heights[i] * vfactor,height) - height
+                    depths [i] = min(depths [i] * vfactor,depth ) - depth
+                end
+                profile.first = entry.x0     * hfactor -- the left of the ink, the origin is rounded
+                profile.step  = profile.step * hfactor
+            end
+            t[chr] = profile
+            return profile
+        end)
+        t[fnt] = v
+        return v
+    end)
+
+end
+
 do
 
     -- we could share the two arrays if needed
@@ -944,11 +1012,11 @@ do
 
     -- just use one function for both and use method to return ht or dp list
 
-    local function getprofile(line,step,margin,max,list,method)
+    local function getprofile(line,step,margin,max,list,method,optical)
 
         local width    = 0
         local position = 0
-        local profile  = newindex(max+2,0)
+        local profile  = newindex(round(max+2),0)
         local wd       = 0
         local ht       = 0
         local dp       = 0
@@ -959,6 +1027,50 @@ do
             for current, id, subtype in nextnode, current do
                 if id == glyph_code then
                     wd, ht, dp = getwhd(current)
+                    if optical then
+                        local chr, fnt = getcharspec(current)
+                        local prof = hash[fnt][chr]
+                        if prof then
+                            -- instead of the box the ink per slice of the glyph, scaled like
+                            -- the glyph, also where it hangs over a neighbour
+                            local xscale = getxscale(current)
+                            local yscale = getyscale(current)
+                            local amount = method == 1 and dp or ht
+                            local slices = method == 1 and prof.depths or prof.heights
+                            local slice  = xscale * prof.step
+                            local left   = width + xscale * prof.first
+                            for s=1,#slices do
+                                local d = amount + yscale * slices[s]
+                                if d > 0 then
+                                    local p = floor((left         - margin)/step + 0.5)
+                                    local w = floor((left + slice + margin)/step - 0.5)
+                                    if p < 0 then
+                                        p = 0
+                                    end
+                                    if w < 0 then
+                                        w = 0
+                                    end
+                                    if p > w then
+                                        w, p = p, w
+                                    end
+                                    if w > max then
+                                        for i=max+1,w+1 do
+                                            profile[i] = 0
+                                        end
+                                        max = w
+                                    end
+                                    for i=p,w do
+                                        if d > (profile[i] or 0) then
+                                            profile[i] = d
+                                        end
+                                    end
+                                end
+                                left = left + slice
+                            end
+                            width = width + wd
+                            goto done
+                        end
+                    end
                 elseif id == kern_code then
                     wd = getkern(current)
                     dp = 0
@@ -1047,13 +1159,13 @@ do
                 end
                 if method == 1 then
                     for i=p,w do
-                        if dp > profile[i] then
+                        if dp > (profile[i] or 0) then
                             profile[i] = dp
                         end
                     end
                 else
                     for i=p,w do
-                        if ht > profile[i] then
+                        if ht > (profile[i] or 0) then
                             profile[i] = ht
                         end
                     end
@@ -1125,6 +1237,98 @@ do
     -- I played with different methods (like only get depths and then on the fly check with heights
     -- but there is no gain and it is also fuzzy. So for now we just do the whole scan.
 
+    local show_ruledprofile = false
+
+    trackers.register("profiling.lines.rules", function(v)
+        show_ruledprofile = v
+    end)
+
+    local setcolor     = nodes.tracers.colors.set
+    local newrule      = nuts.pool.rule
+    local insertafter  = nuts.insertafter
+    local insertbefore = nuts.insertbefore
+    local setwhd       = nuts.setwhd
+    local hpack        = nuts.hpack
+    local setattrlist  = nuts.setattrlist
+
+    local function addruledprofile(toplist,depths,botlist,heights,steps,step)
+        local head  = nil
+        local tail  = nil
+
+        local size  = false
+        local width = step
+
+        local flush = function(size)
+            if size then
+                local rule = newrule(width,0,size)
+                if head then
+                    insertafter(head,tail,rule)
+                    setattrlist(rule,head)
+                else
+                    head = rule
+                    setcolor(rule,"lightgray")
+                end
+                tail = rule
+            end
+        end
+
+        local function finish(list)
+            flush(size)
+            head = hpack(head)
+            setwhd(head,0,0,0)
+            list = insertbefore(list,list,head)
+            return list
+        end
+
+        for i=0,steps do
+            local dp = depths[i]
+            if dp == size then
+                width = width + step
+            else
+                flush(size)
+                size  = dp
+                width = step
+            end
+        end
+
+        toplist = finish(toplist)
+
+        head  = nil
+        tail  = nil
+        size  = false
+        width = step
+
+        flush = function(size)
+            if size then
+                local rule = newrule(width,size,0)
+                if head then
+                    insertafter(head,tail,rule)
+                    setattrlist(rule,head)
+                else
+                    head = rule
+                    setcolor(rule,"middlegray")
+                end
+                tail = rule
+            end
+        end
+
+        for i=0,steps do
+            local ht = heights[i]
+            if ht == size then
+                width = width + step
+            else
+                flush(size)
+                size  = ht
+                width = step
+            end
+        end
+
+        botlist = finish(botlist)
+
+        return toplist, botlist
+    end
+
+
     local function profilelines(list,prev)
 
         if not list then
@@ -1179,14 +1383,21 @@ do
                                             local topmax    = ceiling(getwidth(top)/step) + 1
                                             local botmax    = ceiling(getwidth(bot)/step) + 1
                                          -- if method == "a" then
-                                                local depths, dmax = getdepthprofile (top,step,margin,topmax,toplist)
-                                                local heights, hmax = getheightprofile(bot,step,margin,botmax,botlist)
+                                                local depths, dmax, heights, hmax
+                                                if method == v_optical then
+                                                    -- the ink of the glyphs, which the helper doesn't know
+                                                    depths,  dmax = getprofile(top,step,margin,topmax,toplist,1,true)
+                                                    heights, hmax = getprofile(bot,step,margin,botmax,botlist,0,true)
+                                                else
+                                                    depths,  dmax = getdepthprofile (top,step,margin,topmax,toplist)
+                                                    heights, hmax = getheightprofile(bot,step,margin,botmax,botlist)
+                                                end
                                                 -- We normally have dmax and hmax the same and close to max so there is
                                                 -- little to gain in checking steps. We preallocate and zero the entries
                                                 -- beforehand anyway.
                                              -- local steps = min(#dmin,#hmin)
                                                 local steps = min(#depths,#heights)
-                                                for i=1,steps do
+                                                for i=0,steps do
                                                     local o = heights[i] + depths[i] - possible
                                                     if o > overshoot then
                                                         -- we can quit when >= added
@@ -1200,6 +1411,13 @@ do
                                          -- if overshoot < added / 2 then
                                          --     overshoot = added / 2
                                          -- end
+
+                                            if show_ruledprofile then
+                                                toplist, botlist = addruledprofile(toplist,depths,botlist,heights,steps,step)
+                                                setlist(top,toplist)
+                                                setlist(bot,botlist)
+                                            end
+
 -- if true then
 --     local h = { }
 --     local d = { }
@@ -1270,6 +1488,11 @@ do
             enableaction("mvlbuilders",  "builders.profiling.pagelinehandler")
             enableaction("vboxbuilders", "builders.profiling.boxlinehandler")
             enabled = true
+        end
+        local s = specification.step or 0
+        if s <= 0 then -- maybe also a max
+            report("changing bad step %p to %p",s,defaultstep)
+            specification.step = defaultstep
         end
         texsetattribute(a_lineprofile,registervalue(a_lineprofile,specification))
     end

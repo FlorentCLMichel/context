@@ -1,0 +1,17 @@
+return {
+    name         = "pennstander",
+    version      = "1.00",
+    comment      = "Goodies that complement the Pennstander text font.",
+    author       = "Hans Hagen & Mikael Sundqvist",
+    copyright    = "ConTeXt development team",
+    --
+    -- Julius ships various TeX files that setup the font so for now we just use those
+    -- values: regular (400) becomes 463 and 431, bold (600) 638 and 619.
+    --
+    opticalsizes = {
+        wght = {
+            { size = 6, fraction = 1/8  }, -- below the script size (7pt)
+            { size = 9, fraction = 1/16 }, -- below the body size
+        },
+    },
+}

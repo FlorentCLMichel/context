@@ -1,5 +1,17 @@
+% author    : Hans Hagen (and others when mentioned below)
+% copyright : PRAGMA ADE & ConTeXt Development Team
+% license   : Creative Commons Attribution ShareAlike 4.0 International
+% origin    : the ConTeXt distribution
+% comment   : see mreadme.pdf for details
+% comment   : this also applies to embedded (typeset) files
+
 \enableexperiments[fonts.compact]
 \enableexperiments[fonts.accurate]
+
+\startmodeset
+    [balanced]   {\definefontfeature[default][default][expansion=quality]}
+    [compromise] {\definefontfeature[default][default][expansion=quality]}
+\stopmodeset
 
 \startenvironment luametatex-style
 
@@ -28,8 +40,11 @@
 \setuplist
   [interaction=all]
 
-\setupalign
-  [tolerant,stretch]
+\startmodeset
+    [balanced]   {\setupalign[balancedpasses]}
+    [compromise] {\setupalign[compromisepasses]}
+    [default]    {\setupalign[tolerant,stretch]}
+\stopmodeset
 
 \startsetups subsectioncontents
 
@@ -74,9 +89,10 @@
    coauthor=,
    color=NoColor]
 
-\definecolor[maincolor][darkblue]
-\definecolor[primcolor][darkblue]
-\definecolor[nonecolor][darkgray]
+\definecolor[maincolor]  [darkblue]
+\definecolor[primcolor]  [darkblue]
+\definecolor[nonecolor]  [darkgray]
+\definecolor[legacycolor][darkred]
 
 \startMPdefinitions
     vardef MyText (expr txt) =
@@ -315,7 +331,7 @@
       \ifempty{\legacystate{\structurevariable{title}}}%
         nonecolor%
       \else
-        darkred%
+        legacycolor%
       \fi}}
 
 \setuphead

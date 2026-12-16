@@ -57,9 +57,11 @@ local function bitmapimage(t)
             height      = t.height,
             data        = data,
             mask        = t.mask,
+            maskdata    = t.maskdata,
             colorspace  = t.colorspace,
             format      = t.format,
-            bytes       = t.bytes or false,
+            bytes       = t.bytes     or false,
+            maskbytes   = t.maskbytes or false, -- not used ?
             reduce      = t.reduce,
             palette     = palette,
             masked      = t.masked,

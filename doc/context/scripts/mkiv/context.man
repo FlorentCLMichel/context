@@ -135,7 +135,7 @@ revert to less efficient (traditional) font scaling
 never initializes synctex (for production runs)
 .TP
 .B --synctex
-run with synctex enabled (better use \setupsynctex[state=start])
+run with synctex enabled (better use \\setupsynctex[state=start])
 .TP
 .B --nodates
 omit runtime dates in pdf file (optional value: a number (1970 offset) or string "YYYY-MM-DD HH:MM")
@@ -182,6 +182,9 @@ profile job (use: mtxrun --script profile --analyze)
 .TP
 .B --timing
 generate timing and statistics overview
+.TP
+.B --linebreaks
+analyze quality of linebreaks (par passes)
 .TP
 .B --keeptuc
 keep previous tuc files (jobname-tuc-[run].tmp)

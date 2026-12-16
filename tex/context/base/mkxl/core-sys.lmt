@@ -22,9 +22,10 @@ function environment.initializefilenames()
 
     local arguments      = environment.arguments
 
-    local jobname        = arguments.jobname
+    local jobname        = arguments.jobname -- survives not and tex.jobname lacks the suffix
     local fulljobname    = arguments.fulljobname
     local inputfilename  = arguments.input
+
     if not fulljobname then
         fulljobname = inputfilename or tex.jobname
     end
@@ -32,7 +33,7 @@ function environment.initializefilenames()
         inputfilename = fulljobname
     end
     if not jobname then
-        jobname = removesuffix(fulljobname)
+        jobname = removesuffix(basename(fulljobname))
     end
 
     local inputfilebase  = basename(inputfilename)

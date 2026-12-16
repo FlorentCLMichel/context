@@ -1,4 +1,4 @@
-/*
+﻿/*
     See license.txt in the root of this project.
 */
 
@@ -226,44 +226,40 @@ typedef struct charinfo {
 
 */
 
+# define max_n_of_design_sizes 150
+# define design_size_step      100
+
 typedef struct texfont {
-    /*tex the range of (allocated) characters */
-    int         first_character;
-    int         last_character;
-    /*tex the (sparse) character (glyph) array */
-    sa_tree     characters;
-    charinfo   *chardata;
-    int         chardata_count;
-    int         chardata_size;
-    /*tex properties used in messages */
-    int         size;
-    int         design_size;
-    char       *name;
-    char       *original;
-    /*tex this controls the engine */
-    int         mathcontrol;
-    int         textcontrol;
-    /*tex for experimental new thingies */
-    int         compactmath;  /* This can go away, just always test. */ 
-    /*tex saves calculations */
-    double      weight; 
-    /*tex all parameters, although only some are used */
-    int         parameter_count;
-    scaled     *parameter_base;
-    /*tex also special */
-    charinfo   *left_boundary;
-    charinfo   *right_boundary;
-    /*tex all math parameters */
-    scaled     *math_parameter_base;
-    int         math_parameter_count;
-    /* zero is alignment */
-    int         mathscales[3];
-    int         mathxscales[3];
-    int         mathyscales[3];
-    int         mathweights[3];
-    /*tex special characters, see \TEX book */
-    int         hyphen_char;
-    int         skew_char;
+    /* --- 8-byte fields (pointers and doubles) --- */
+    sa_tree     characters;          /* 8 bytes */
+    charinfo   *chardata;            /* 8 bytes */
+    char       *name;                /* 8 bytes */
+    char       *original;            /* 8 bytes */
+    double      weight;              /* 8 bytes (aligned naturally) */
+    scaled     *parameter_base;      /* 8 bytes */
+    charinfo   *left_boundary;       /* 8 bytes */
+    charinfo   *right_boundary;      /* 8 bytes */
+    scaled     *math_parameter_base; /* 8 bytes */
+    /* --- 4-byte fields (integers and arrays) --- */
+    int         first_character;     /* 4 bytes */
+    int         last_character;      /* 4 bytes */
+    int         chardata_count;      /* 4 bytes */
+    int         chardata_size;       /* 4 bytes */
+    int         size;                /* 4 bytes */
+    int         design_size;         /* 4 bytes */
+    int         mathcontrol;         /* 4 bytes */
+    int         textcontrol;         /* 4 bytes */
+    int         compactmath;         /* 4 bytes */
+    int         parameter_count;     /* 4 bytes */
+    int         math_parameter_count;/* 4 bytes */
+    int         mathscales[3];       /* 12 bytes */
+    int         mathxscales[3];      /* 12 bytes */
+    int         mathyscales[3];      /* 12 bytes */
+    int         mathweights[3];      /* 12 bytes */
+    int         hyphen_char;         /* 4 bytes */
+    int         skew_char;           /* 4 bytes */
+    int         use_design_sizes;    /* 4 bytes */
+    halfword    design_sizes[max_n_of_design_sizes];
 } texfont;
 
 /*tex
@@ -303,6 +299,8 @@ extern font_state_info lmt_font_state;
 # define set_font_name(a,b)             lmt_font_state.fonts[a]->name = b
 # define set_font_original(a,b)         lmt_font_state.fonts[a]->original = b
 # define set_font_design_size(a,b)      lmt_font_state.fonts[a]->design_size = b
+# define font_use_design_sizes(a)       lmt_font_state.fonts[a]->use_design_sizes
+# define set_font_use_design_sizes(a,b) lmt_font_state.fonts[a]->use_design_sizes = b
 # define set_font_first_character(a,b)  lmt_font_state.fonts[a]->first_character = b
 # define set_font_last_character(a,b)   lmt_font_state.fonts[a]->last_character = b
 # define set_font_compactmath(a,b)      lmt_font_state.fonts[a]->compactmath = b
@@ -463,6 +461,9 @@ extern halfword tex_get_parameter_glue        (quarterword p, quarterword s);
 
 extern halfword tex_get_font_identifier       (halfword fs);
 
+extern halfword tex_get_design_size_font      (halfword fnt, halfword scale);
+extern void     tex_optimize_design_size      (halfword g);
+
 /*tex
     The \OPENTYPE\ math fonts have four edges and reference points for kerns. Here we go:
 */
@@ -502,29 +503,31 @@ extern int       tex_get_math_char      (halfword f, int c, int size, scaled *sc
 */
 
 typedef enum char_tag_codes {
-    no_tag               = 0x0000000, /*tex vanilla character */
-    ligatures_tag        = 0x0000001, /*tex character has a ligature program, not used */ 
-    kerns_tag            = 0x0000002, /*tex character has a kerning program, not used */ 
-    list_tag             = 0x0000004, /*tex character has a successor in a charlist */  
-    callback_tag         = 0x0000010,
-    extensible_tag       = 0x0000020, /*tex character is extensible, we can unset it in order to block */
-    horizontal_tag       = 0x0000040, /*tex horizontal extensible */
-    vertical_tag         = 0x0000080, /*tex vertical extensible */
-    inner_left_tag       = 0x0000100, /*tex anchoring */
-    inner_right_tag      = 0x0000200, /*tex anchoring */
-    inner_top_tag        = 0x0000400, /*tex anchoring */ 
-    inner_bottom_tag     = 0x0000800, /*tex anchoring */ 
-    extend_last_tag      = 0x0001000, /*tex auto scale last variant */
-    italic_tag           = 0x0002000, 
-    n_ary_tag            = 0x0004000, 
-    radical_tag          = 0x0008000, 
-    punctuation_tag      = 0x0010000, 
-    keep_base_tag        = 0x0020000, 
-    expansion_tag        = 0x0040000,
-    protrusion_tag       = 0x0080000,
-    above_baseline_tag   = 0x0100000,
-    below_baseline_tag   = 0x0200000,
-    force_extensible_tag = 0x0400000,
+    no_tag                    = 0x00000000, /*tex vanilla character */
+    ligatures_tag             = 0x00000001, /*tex character has a ligature program, not used */ 
+    kerns_tag                 = 0x00000002, /*tex character has a kerning program, not used */ 
+    list_tag                  = 0x00000004, /*tex character has a successor in a charlist */  
+    callback_tag              = 0x00000010,
+    extensible_tag            = 0x00000020, /*tex character is extensible, we can unset it in order to block */
+    horizontal_tag            = 0x00000040, /*tex horizontal extensible */
+    vertical_tag              = 0x00000080, /*tex vertical extensible */
+    inner_left_tag            = 0x00000100, /*tex anchoring */
+    inner_right_tag           = 0x00000200, /*tex anchoring */
+    inner_top_tag             = 0x00000400, /*tex anchoring */ 
+    inner_bottom_tag          = 0x00000800, /*tex anchoring */ 
+    extend_last_tag           = 0x00001000, /*tex auto scale last variant */
+    italic_tag                = 0x00002000, 
+    n_ary_tag                 = 0x00004000, 
+    radical_tag               = 0x00008000, 
+    punctuation_tag           = 0x00010000, 
+    keep_base_tag             = 0x00020000, 
+    expansion_tag             = 0x00040000,
+    protrusion_tag            = 0x00080000,
+    above_baseline_tag        = 0x00100000,
+    below_baseline_tag        = 0x00200000,
+    force_extensible_tag      = 0x00400000,
+    protrusion_left_full_tag  = 0x00800000, /*tex hangs with its width on the left (full) */
+    protrusion_right_full_tag = 0x01000000, /*tex hangs with its width on the right (full) */
 } char_tag_codes;
 
 /*tex
@@ -649,6 +652,7 @@ extern extinfo  *tex_char_extensible_recipe_from_last   (halfword f, halfword c)
 extern halfword  tex_char_unchecked_top_anchor_from_font    (halfword f, halfword c);
 extern halfword  tex_char_unchecked_bottom_anchor_from_font (halfword f, halfword c);
 
+extern scaled    tex_char_xmove_from_glyph              (halfword g); /* x/y scaled */
 extern scaled    tex_char_width_from_glyph              (halfword g); /* x/y scaled */
 extern scaled    tex_char_height_from_glyph             (halfword g); /* x/y scaled */
 extern scaled    tex_char_depth_from_glyph              (halfword g); /* x/y scaled */
@@ -658,6 +662,7 @@ extern scaled    tex_char_width_italic_from_glyph       (halfword g); /* x/y sca
 extern scaledwhd tex_char_whd_from_glyph                (halfword g); /* x/y scaled */
 extern scaled    tex_char_left_protrusion_from_glyph    (halfword g); /* x/y scaled */
 extern scaled    tex_char_right_protrusion_from_glyph   (halfword g); /* x/y scaled */
+extern scaled    tex_char_full_protrusion_from_glyph    (halfword g, int tag, int control); /* x/y scaled */
 extern scaledkrn tex_char_corner_kerns_from_glyph       (halfword g); /* x/y scaled */
                                                        
 extern int       tex_valid_kern                         (halfword left, halfword right);            /* returns kern */
@@ -708,15 +713,30 @@ typedef enum math_extension_modes {
 typedef enum adjust_spacing_modes {
     adjust_spacing_off,
     adjust_spacing_unused, 
-    adjust_spacing_full,   /* glyphs and kerns */
-    adjust_spacing_font,   /* glyphs */
+    adjust_spacing_full,       /* glyphs and kerns */
+    adjust_spacing_font,       /* glyphs */
+    adjust_spacing_full_glue,  /* glyphs and kerns + glue shared */
+    adjust_spacing_font_glue,  /* glyphs + glue shared  */
 } adjust_spacing_modes;
 
+# define adjust_spacing_with_kerns(a) ((a) == adjust_spacing_full      || (a) == adjust_spacing_full_glue)
+# define adjust_spacing_with_glue(a)  ((a) == adjust_spacing_full_glue || (a) == adjust_spacing_font_glue)
+
+/*tex
+    Protrusion serves two purposes: optimizing the visual edge (the left and right codes) and
+    hanging punctuation (full: a glyph tagged for that side, or with that bit in the character
+    control of its character, hangs with its width). The parameter is a bitset; on a side where
+    the full bit is set such a glyph overloads the left or right code.
+*/
+
 typedef enum protrude_chars_modes {
-    protrude_chars_off,
-    protrude_chars_unused,
-    protrude_chars_normal,
-    protrude_chars_advanced,
+    protrude_chars_off        = 0x00,
+    protrude_chars_left       = 0x01, /* left codes  */
+    protrude_chars_right      = 0x02, /* right codes */
+    protrude_chars_full_left  = 0x04, /* the width of glyphs with a left full tag, instead of their left code */
+    protrude_chars_full_right = 0x08, /* the width of glyphs with a right full tag, instead of their right code */
+    protrude_chars_advanced   = 0x10, /* also deal with r2l (experimental) */
+    protrude_chars_all        = 0x1F,
 } protrude_chars_modes;
 
 /*
@@ -746,7 +766,7 @@ extern void          tex_char_malloc_mathinfo  (charinfo *ci);
 extern void          tex_reset_charinfo        (charinfo *ci);
 extern void          tex_reset_font            (halfword f);
 extern void          tex_dump_font_data        (dumpstream f);
-extern void          tex_undump_font_data      (dumpstream f);
+extern void          tex_undump_font_data      (undumpstream f);
 extern void          tex_create_null_font      (void);
 extern void          tex_delete_font           (int id);
 extern int           tex_read_font_info        (char *cnom, scaled s);

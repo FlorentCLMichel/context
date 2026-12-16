@@ -185,6 +185,11 @@ actions[v_line] = function(head,setting)
             return width
         end
 
+        -- Overflow detection was identified by Keith and Claude in their officedoc project
+        -- and a fix was provided (see firstlines-002.tex in test suite).
+
+        local overflow = false
+
         local function try(extra)
             local width = list_dimensions(list,start)
             if extra then
@@ -192,7 +197,8 @@ actions[v_line] = function(head,setting)
             end
          -- report_firstlines("line length: %p, progression: %p, text: %s",hsize,width,nodes.listtoutf(list,nil,nil,start))
             if width > hsize then
-                list = prev
+                list     = prev
+                overflow = true
                 return true
             else
                 linebreaks[i] = n
@@ -224,7 +230,14 @@ actions[v_line] = function(head,setting)
             end
             start = getnext(start)
         end
-        if not linebreaks[i] then
+
+        if not overflow then
+            -- the rest of the paragraph fits on this line, so no line ends here
+            -- and nothing is broken off
+            linebreaks[i] = false
+            nofchars      = n + 1
+            break
+        elseif not linebreaks[i] then
             linebreaks[i] = n
         end
     end

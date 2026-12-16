@@ -150,6 +150,67 @@ typedef enum node_types {
     passive_node,
 } node_types;
 
+typedef enum node_nature {
+    node_nature_system = 0x0,
+    node_nature_hlist  = 0x1,
+    node_nature_vlist  = 0x2,
+    node_nature_mlist  = 0x4,
+} node_nature;
+
+static const uint8_t node_natures[] = {
+    [hlist_node]           = node_nature_hlist | node_nature_vlist | node_nature_mlist,
+    [vlist_node]           = node_nature_hlist | node_nature_vlist | node_nature_mlist,
+    [rule_node]            = node_nature_hlist | node_nature_vlist | node_nature_mlist,
+    [insert_node]          = node_nature_hlist | node_nature_vlist | node_nature_mlist,
+    [mark_node]            = node_nature_hlist | node_nature_vlist | node_nature_mlist,
+    [adjust_node]          = node_nature_hlist | node_nature_vlist | node_nature_mlist,
+    [boundary_node]        = node_nature_hlist | node_nature_vlist | node_nature_mlist,
+    [disc_node]            = node_nature_hlist                     | node_nature_mlist,
+    [whatsit_node]         = node_nature_hlist | node_nature_vlist | node_nature_mlist,
+    [par_node]             = node_nature_hlist,
+    [dir_node]             = node_nature_hlist                     | node_nature_mlist,
+    [math_node]            = node_nature_hlist,
+    [glue_node]            = node_nature_hlist | node_nature_vlist | node_nature_mlist,
+    [kern_node]            = node_nature_hlist | node_nature_vlist | node_nature_mlist,
+    [penalty_node]         = node_nature_hlist | node_nature_vlist | node_nature_mlist,
+    [style_node]           =                                         node_nature_mlist,
+    [choice_node]          =                                         node_nature_mlist,
+    [parameter_node]       =                                         node_nature_mlist,
+    [simple_noad]          =                                         node_nature_mlist,
+    [radical_noad]         =                                         node_nature_mlist,
+    [fraction_noad]        =                                         node_nature_mlist,
+    [accent_noad]          =                                         node_nature_mlist,
+    [fence_noad]           =                                         node_nature_mlist,
+    [math_char_node]       =                                         node_nature_mlist,
+    [math_text_char_node]  =                                         node_nature_mlist,
+    [sub_box_node]         =                                         node_nature_mlist,
+    [sub_mlist_node]       =                                         node_nature_mlist,
+    [delimiter_node]       = node_nature_system,
+    [glyph_node]           = node_nature_hlist                     | node_nature_mlist,
+    [unset_node]           = node_nature_system,
+    [specification_node]   = node_nature_system,
+    [align_record_node]    = node_nature_system,
+    [attribute_list_node]  = node_nature_system,
+    [attribute_node]       = node_nature_system,
+    [glue_spec_node]       = node_nature_system,
+    [temp_node]            = node_nature_system,
+    [split_node]           = node_nature_system,
+    [expression_node]      = node_nature_system,
+    [lmtx_expression_node] = node_nature_system,
+    [rpn_expression_node]  = node_nature_system,
+    [loop_state_node]      = node_nature_system,
+    [math_spec_node]       = node_nature_system,
+    [font_spec_node]       = node_nature_system,
+    [nesting_node]         = node_nature_system,
+    [span_node]            = node_nature_system,
+    [align_stack_node]     = node_nature_system,
+    [if_node]              = node_nature_system,
+    [unhyphenated_node]    = node_nature_system,
+    [hyphenated_node]      = node_nature_system,
+    [delta_node]           = node_nature_system,
+    [passive_node]         = node_nature_system,
+} ;
+
 # define first_nodetype hlist_node
 # define last_nodetype  passive_node
 
@@ -210,7 +271,7 @@ extern halfword tex_get_node                  (int size);
 extern halfword tex_get_node_type             (int size, quarterword type);
 extern void     tex_free_node                 (halfword p, int size);
 extern void     tex_dump_node_mem             (dumpstream f);
-extern void     tex_undump_node_mem           (dumpstream f);
+extern void     tex_undump_node_mem           (undumpstream f);
 extern int      tex_used_node_count           (void);
 extern int      tex_free_node_count           (void);
 extern void     tex_initialize_node_mem       (void);
@@ -219,7 +280,7 @@ extern void     tex_initialize_nodes          (void);
 extern void     lmt_nodelib_initialize        (void); /* name ? */
 
 extern void     tex_dump_specification_data   (dumpstream f);
-extern void     tex_undump_specification_data (dumpstream f);
+extern void     tex_undump_specification_data (undumpstream f);
 
 /*tex
 
@@ -332,8 +393,29 @@ extern void     tex_undump_specification_data (dumpstream f);
                          
 # define node_none(a)    lvalue(a,0)
 
-# define node_head(a)    memtwo(a,0) /*tex the head of a disc sublist */
-# define node_tail(a)    memone(a,1) /*tex the tail of a disc node, overlaps with |node_attr()| */
+# define node_head(a)    memtwo(a,0) /*tex the head of a |disc| sublist, overlaps with |node_next| */
+# define node_tail(a)    memone(a,1) /*tex the tail of a |disc| node, overlaps with |node_attr| */
+
+/*tex
+
+    If we let all nodes have |attr|, |prev| and |next| we can simplify some code because then we 
+    don't need to test for nodes having such fields. We then need to check all nodes! 
+
+    # define node_none(a)    lvalue(a,0)  // no longer to be used, we need to set 0 and 1
+
+    # define node_type(a)    memone0(a,0)
+    # define node_subtype(a) memone1(a,0)
+    # define node_attr(a)    memone(a,1)
+    # define node_prev(a)    memone(a,0)
+    # define node_next(a)    memtwo(a,1)
+
+    # define node_head(a)    memtwo(a,1)
+    # define node_tail(a)    memone(a,1) 
+
+    But ... nodes of size two (temp, nesting, etc) then might become 3 so then waste a bit more 
+    then we want now. 
+
+*/
 
 /*tex
 
@@ -476,6 +558,49 @@ extern void     tex_undump_specification_data (dumpstream f);
 # define attribute_index(a)       memone(a,1)
 # define attribute_value(a)       memtwo(a,1)
 # define attribute_reset(a)       lvalue(a,1)
+
+static inline int tex_clamped_attribute_index(int i)
+{
+    return (i < 0) ? 0 : ((i > max_attribute_register_index) ? max_attribute_register_index : i);
+}
+
+# if 0 
+
+    /*tex We can't have these large values at the \TEX\ end so a no-go for now. */
+
+    # define attribute_node_size      2
+    # define attribute_index(a)       node_subtype(a) /* a quarterword */
+    # define attribute_value(a)       lvalue(a,1)
+
+    //define BITSET_UNSET_64 0xFFFFFFFF80000001
+    # define BITSET_UNSET_64 ((int64_t) unused_attribute_value)
+
+    static inline int tex_attribute_bits_are_set(int64_t val) 
+    {
+        return val != BITSET_UNSET_64;
+    }
+
+    static inline int64_t tex_attribute_unset_bits(void) 
+    {
+        return BITSET_UNSET_64;
+    }
+
+    static inline int tex_attribute_bit_is_set(int64_t val, int bit) 
+    {
+        return (val != BITSET_UNSET_64) && ((val & (1LL << bit)) != 0);
+    }
+
+    static inline int64_t tex_attribute_set_bit(int64_t val, int bit) 
+    {
+        return ((val == BITSET_UNSET_64 ? 0 : val) | (1LL << bit));
+    }
+
+    static inline int64_t tex_attribute_unset_bit(int64_t val, int bit) 
+    {
+        return (val == BITSET_UNSET_64) ? BITSET_UNSET_64 : (val & ~(1LL << bit));
+    }
+
+# endif
 
 /*tex
     Penalties have only one primitive so we don't have |_code| here, also because it would conflict
@@ -872,6 +997,9 @@ typedef enum disc_option_codes {
     disc_option_no_italic_correction      = 0x00000040,
     disc_option_no_zero_italic_correction = 0x00000080,
     disc_option_stand_alone               = 0x00000100,
+    /* */
+    disc_option_exception                 = 0x00000200,
+    disc_option_compound                  = 0x00000400,
     /*tex We permit user options. */
     disc_option_user_first                = 0x00010000,
     disc_option_user_last                 = 0x40000000,
@@ -1376,7 +1504,7 @@ static inline int  tex_has_rule_option    (halfword a, halfword r) { return (rul
 # define glyph_language(a)   memone0(a,7)
 # define glyph_script(a)     memone1(a,7)
 # define glyph_control(a)    memtwo0(a,7)  /*tex we store 0xXXXX in the |\cccode| */
-# define glyph_unused(a)     memtwo1(a,7) 
+# define glyph_design(a)     memtwo1(a,7) 
 
 # define glyph_lhmin(a)      memone00(a,8)
 # define glyph_rhmin(a)      memone01(a,8)
@@ -1512,6 +1640,13 @@ typedef enum glyph_processing_codes {
 } glyph_processing_codes;
 
 /* todo: make this a bitset so that we can also register breakpoints */
+
+typedef enum glyph_design_codes {
+    glyph_design_unset    = 0x0,
+    glyph_design_set      = 0x1,
+    glyph_design_overload = 0x2,
+    glyph_design_default  = 0x4, /*tex Checked: the font is already the design for this scale. */
+} glyph_design_codes;
 
 typedef enum glyph_discpart_codes {
     glyph_discpart_unset   = 0x0,
@@ -1759,28 +1894,51 @@ typedef enum align_record_subtypes {
 
 static inline int tex_nodetype_is_complex     (halfword t) { return t <= last_complex_node; }
 static inline int tex_nodetype_has_attributes (halfword t) { return t <= last_node_with_attributes; }
-static inline int tex_nodetype_has_subtype    (halfword t) { return t != glue_spec_node && t != math_spec_node && t != font_spec_node; }
-static inline int tex_nodetype_has_prev       (halfword t) { return t != glue_spec_node && t != math_spec_node && t != font_spec_node && t != attribute_node; }
-static inline int tex_nodetype_has_next       (halfword t) { return t != glue_spec_node && t != math_spec_node && t != font_spec_node; }
 static inline int tex_nodetype_is_valid       (halfword t) { return (t >= 0) && (t <= max_node_type); }
 static inline int tex_nodetype_is_visible     (halfword t) { return (t >= 0) && (t <= max_node_type) && lmt_interface.node_data[t].visible; }
 static inline int tex_nodetype_is_definable   (halfword t) { return (t >= 0) && (t <= max_node_type) && lmt_interface.node_data[t].definable; }
 
-// static const uint64_t has_prev_map = 0xFFFFFFFFFFFFFFFF
-//     & (~ (uint64_t) ((uint64_t) 1 << ((node_types) (glue_spec_node)) << 1))
-//     & (~ (uint64_t) ((uint64_t) 1 << ((node_types) (math_spec_node)) << 1))
-//     & (~ (uint64_t) ((uint64_t) 1 << ((node_types) (font_spec_node)) << 1))
-//     & (~ (uint64_t) ((uint64_t) 1 << ((node_types) (attribute_node)) << 1))
-// ;
-//
-// static const uint64_t has_next_map = 0xFFFFFFFFFFFFFFFF
-//     & (~ (uint64_t) ((uint64_t) 1 << ((node_types) (glue_spec_node)) << 1))
-//     & (~ (uint64_t) ((uint64_t) 1 << ((node_types) (math_spec_node)) << 1))
-//     & (~ (uint64_t) ((uint64_t) 1 << ((node_types) (font_spec_node)) << 1))
-// ;
-//
-// static inline int tex_nodetype_has_prev (halfword t) { return has_prev_map & (uint64_t) (((uint64_t) 1 << (node_types) t) << 1); }
-// static inline int tex_nodetype_has_next (halfword t) { return has_next_map & (uint64_t) (((uint64_t) 1 << (node_types) t) << 1); }
+//     inline int tex_nodetype_has_subtype    (halfword t) { return t != glue_spec_node && t != math_spec_node && t != font_spec_node; }
+//     inline int tex_nodetype_has_prev       (halfword t) { return t != glue_spec_node && t != math_spec_node && t != font_spec_node && t != attribute_node; }
+//     inline int tex_nodetype_has_next       (halfword t) { return t != glue_spec_node && t != math_spec_node && t != font_spec_node; }
+
+/* more readable and the compiler makes it efficient: */
+
+static inline int tex_nodetype_has_subtype(halfword t) {
+    switch (t) {
+        case glue_spec_node:
+        case math_spec_node:
+        case font_spec_node:
+            return 0;
+        default:
+            return 1;
+    }
+}
+
+static inline int tex_nodetype_has_prev(halfword t)
+{
+    switch (t) {
+        case glue_spec_node:
+        case math_spec_node:
+        case font_spec_node:
+        case attribute_node:
+            return 0;
+        default:
+            return 1;
+    }
+}
+
+static inline int tex_nodetype_has_next(halfword t)
+{
+    switch (t) {
+        case glue_spec_node:
+        case math_spec_node:
+        case font_spec_node:
+            return 0;
+        default:
+            return 1;
+    }
+}
 
 /*tex
     This is a bit weird place to define them but anyway. In the meantime in \LUAMETATEX\ we no
@@ -2313,6 +2471,7 @@ typedef enum noad_options {
 # define noad_option_no_more_scripts            (uint64_t) 0x0100000000000000
 # define noad_option_carry_over_classes         (uint64_t) 0x0200000000000000
 # define noad_option_use_callback               (uint64_t) 0x0400000000000000
+# define noad_option_aligned_pre_scripts        (uint64_t) 0x0800000000000000
 
 # define has_option(a,b)   (((a) & (b)) == (b))
 # define unset_option(a,b) ((a) & ~(b))
@@ -2399,6 +2558,7 @@ static inline int has_noad_no_script_option(halfword n, halfword option)
 # define has_noad_option_inherit_class(a)              (has_option(noad_options(a), noad_option_inherit_class))
 # define has_noad_option_discard_shape_kern(a)         (has_option(noad_options(a), noad_option_discard_shape_kern))
 # define has_noad_option_realign_scripts(a)            (has_option(noad_options(a), noad_option_realign_scripts))
+# define has_noad_option_aligned_pre_scripts(a)        (has_option(noad_options(a), noad_option_aligned_pre_scripts))
 # define has_noad_option_ignore_empty_sub_script(a)    (has_option(noad_options(a), noad_option_ignore_empty_sub_script))
 # define has_noad_option_ignore_empty_super_script(a)  (has_option(noad_options(a), noad_option_ignore_empty_super_script))
 # define has_noad_option_ignore_empty_prime_script(a)  (has_option(noad_options(a), noad_option_ignore_empty_prime_script))
@@ -2795,6 +2955,7 @@ typedef enum par_codes {                   /* extrahyphenpenalty : in parpass   
     par_emergency_right_skip_code,
     par_adjust_spacing_code,               /* parpass */
     par_protrude_chars_code,
+    par_protrusion_factor_code,
     par_pre_tolerance_code,
     par_tolerance_code,                    /* parpass */
     par_emergency_stretch_code,            /* parpass */ /* dimension */
@@ -2839,6 +3000,7 @@ typedef enum par_codes {                   /* extrahyphenpenalty : in parpass   
     par_hyphen_penalty_code,
     par_ex_hyphen_penalty_code,
     par_par_fill_mode_code,
+    par_hyphen_demerits_code,              /* parpass */
     par_n_of_codes,
 } par_codes;
 
@@ -2902,6 +3064,7 @@ static int par_category_to_codes[par_n_of_codes] = { /* explicit size is check *
     par_hyphen_penalty_category,      // par_hyphen_penalty_code
     par_hyphen_penalty_category,      // par_ex_hyphen_penalty_code
     par_skip_category,                // par_fill_mode_code
+    par_demerits_category,            // par_hyphen_demerits_code
 };
 
 typedef enum par_options {
@@ -2922,7 +3085,7 @@ typedef enum par_fillmodes {
 // todo: less because we can pack some
 // todo: reorder memone and memtwo 
 
-# define par_node_size                   36
+# define par_node_size                   37
 
 # define par_direction(a)                memtwo00(a, 2)
 # define par_options(a)                  memtwo01(a, 2)
@@ -2993,6 +3156,8 @@ typedef enum par_fillmodes {
 # define par_orphan_line_factors(a)      memone(a,34)
 # define par_line_snapping(a)            memtwo(a,35)
 # define par_par_fill_mode(a)            memone(a,35) /* can be single */
+# define par_hyphen_demerits(a)          memtwo(a,36)
+# define par_protrusion_factor(a)        memone(a,36) 
 
 /*
     At some point we will have this (array with double values), depends on the outcome of an
@@ -3490,12 +3655,27 @@ static inline quarterword tex_valid_subtype(halfword type, quarterword subtype)
 
 /*tex This is a bit strange place but better than a macro elsewhere: */
 
+// static inline int tex_math_skip_boundary(halfword n)
+// {
+//     return (n && node_type(n) == glue_node
+//               && (node_subtype(n) == space_skip_glue  ||
+//                   node_subtype(n) == xspace_skip_glue ||
+//                   node_subtype(n) == zero_space_skip_glue));
+// }
+
 static inline int tex_math_skip_boundary(halfword n)
 {
-    return (n && node_type(n) == glue_node
-              && (node_subtype(n) == space_skip_glue  ||
-                  node_subtype(n) == xspace_skip_glue ||
-                  node_subtype(n) == zero_space_skip_glue));
+    if (! n || node_type(n) != glue_node) {
+        return 0;
+    }
+    switch (node_subtype(n)) {
+        case space_skip_glue:
+        case xspace_skip_glue:
+        case zero_space_skip_glue:
+            return 1;
+        default:
+            return 0;
+    }
 }
 
 typedef enum special_node_list_types { /* not in sycn with the above .. maybe add bogus ones */
@@ -3519,5 +3699,9 @@ typedef enum special_node_list_types { /* not in sycn with the above .. maybe ad
 extern int      tex_is_special_node_list  (halfword n, int *istail);
 extern halfword tex_get_special_node_list (special_node_list_types list, halfword *tail);
 extern void     tex_set_special_node_list (special_node_list_types list, halfword head);
+
+extern int      tex_validate_hlist(halfword n);
+extern int      tex_validate_vlist(halfword n);
+extern int      tex_validate_mlist(halfword n);
 
 # endif

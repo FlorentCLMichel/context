@@ -471,7 +471,6 @@
    \fi}
 
 \permanent\tolerant\protected\def\stopregister[#1]#*[#2]%
-% {\expanded{\ctxlatecommand{extendregister("#1","#2")}}}
   {\clf_extendregisterlate{#1}{#2}}
 
 % a synonym, so that we can nest with overlap without syntax check problems
@@ -572,7 +571,7 @@
   {\doflushatpar{\strc_registers_register_page_entry{#1}{\c!label=#2,#3}{#4}}}
 
 \permanent\tolerant\protected\def\stopstructurepageregister[#1]#*[#2]%
-  {\expanded{\ctxlatecommand{structures.registers.extend("#1","#2")}}}
+  {\clf_extendregisterlate{#1}{#2}}
 
 \aliased\let\openstructurepageregisterrange \startstructurepageregister
 \aliased\let\closestructurepageregisterrange\stopstructurepageregister

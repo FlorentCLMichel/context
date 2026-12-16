@@ -1,6 +1,13 @@
 % interface=en output=pdftex
 
-\environment mstyle 
+% author    : Hans Hagen (and others when mentioned below)
+% copyright : PRAGMA ADE & ConTeXt Development Team
+% license   : Creative Commons Attribution ShareAlike 4.0 International
+% origin    : the ConTeXt distribution
+% comment   : see mreadme.pdf for detail
+% comment   : this also applies to embedded (typeset) files
+
+\environment mstyle
 
 \usemodule[chart]
 
@@ -48,7 +55,7 @@ to be presented both as a whole and in subchart parts. We
 wanted fonts, colors and the overall appearance as well as
 names of people, places, steps, activities and more to be
 consistent, especially because these charts are constantly
-updated. 
+updated.
 
 I use the term flowchart here because I want to stress that
 this module typesets charts which cells are connected by
@@ -58,7 +65,7 @@ actions, using some techniques originating years ago in
 programming environments: lines were not to cross, one
 should read from top to bottom and left to right, etc.
 However, the module presented here can be used to draw all
-kind of charts, and all kind of connections. 
+kind of charts, and all kind of connections.
 
 \subject{The grid}
 
@@ -66,7 +73,7 @@ A flowchart consists of shapes, positioned on a grid,
 connected by lines. The grid enables the user to anchor the
 shapes and enables the drawing routines to determine
 connections. One can either explicitly specify the grid, or
-let it be calculated automatically. 
+let it be calculated automatically.
 
 \startbuffer[grid]
 \setupFLOWcharts
@@ -129,7 +136,7 @@ been assigned names as indicated in \in {figure}
 identified by a number only. The total number of shapes
 will quite certainly increase. The shapes {\em up}, {\em
 down}, {\em left} and {\em right} are not really shapes,
-but lines that can be used to force a direction. 
+but lines that can be used to force a direction.
 
 \startFLOWchart [shapes]
 \startFLOWcell \name{a} \location{1,1} \shape{node}           \text{node}           \stopFLOWcell
@@ -208,7 +215,7 @@ lines have smooth curves and run across the grid lines. By
 using smooth curves, an option that can be turned off, the
 direction of touching curves is always clear. Here we use
 arrows. Smoothing, arrows and dashed lines are some of the
-attributes of lines. 
+attributes of lines.
 
 \startFLOWchart [connect]
   \startFLOWcell
@@ -338,7 +345,7 @@ demonstrates this several times. From the first shape to
 the third one, we see that the connection takes the
 shortest route possible without crossing other shapes. I
 have to admit that the routines in themselves are rather
-stupid, but for normal use they suffice. 
+stupid, but for normal use they suffice.
 
 \startFLOWchart [straightagain]
   \startFLOWcell
@@ -380,7 +387,7 @@ lines originate at the same point or cross eachother,
 readers can get confused. Therefore such lines are drawn in
 such a way that they don't touch. In this respect, \in
 {figure} [fig:white] demonstrates a less than optimal
-chart. 
+chart.
 
 \placefigure
   [here][fig:white]
@@ -393,7 +400,7 @@ In \in {figure} [fig:comment] we have added some comment to
 a connection. Like the dots at the connections, the point
 halfway the connection shows up in a special debugging
 mode. The comment will be placed relative to this point. In
-\in {figure} [fig:comment] this is to the left of the point. 
+\in {figure} [fig:comment] this is to the left of the point.
 
 \startFLOWchart [comment]
   \startFLOWcell
@@ -420,7 +427,7 @@ mode. The comment will be placed relative to this point. In
 It will be no surprise that a comment is defined using
 \type {\comment}. Comments can be anchored to eight
 locations, simply \type {l}, \type {r}, \type {t}, \type
-{b}, or a combination like \type {tr}. 
+{b}, or a combination like \type {tr}.
 
 \starttyping
 \startFLOWcell
@@ -519,7 +526,7 @@ new feature. To prevent us from retyping the same
 components again and again, it helps to partition the
 source code of the complete chart into subcharts. Inclusion
 of a part is straightforward: the subchart is called by
-name and positioned on the grid. 
+name and positioned on the grid.
 
 \startbuffer[include]
 \startFLOWchart [include]
@@ -567,7 +574,7 @@ fuzzy description is visualized in \in {figure}
 among the other processes involved are: color conversion
 and|/|or reduction to grayscales, and conversion to \PDF.
 When watching this module in action, don't feel disturbed
-by the many steps involved. 
+by the many steps involved.
 
 \startFLOWchart [process]
   \startFLOWcell
@@ -658,7 +665,7 @@ available shapes are shown. The zero numbered shape is
 actually a shape, but with zero dimensions. It can be used
 as a meeting point for lines. The unused numbers can be
 used for new shapes. The maximum number of shapes is
-limited to 4095, which is a \METAPOST\ limitation. 
+limited to 4095, which is a \METAPOST\ limitation.
 
 \placefigure
   [here][fig:collection]
@@ -671,7 +678,7 @@ Sometimes charts can become rather large, due to the many
 shapes used or lines drawn. At the same time charts can
 become unclear because more than one connection starts or
 ends at a shape. \in {Figure} [fig:bonus 1] shows a way out
-of this situation. 
+of this situation.
 
 \startFLOWchart [bonus 1]
   \startFLOWcell
@@ -789,7 +796,7 @@ cases. Each left, right, top and bottom point has two
 companion points: positive and negative. In connections the
 left points are: \type {pl}, \type {l} and \type {nl}:
 positive left, left and negative left, so the first cell in
-\in {figure} [fig:bonus 1] is defined as: 
+\in {figure} [fig:bonus 1] is defined as:
 
 \starttyping
 \startFLOWcell
@@ -807,7 +814,7 @@ Alternatively to \type {p} and \type {n} one may use \type
 points are used, the connection drawing routines will take
 into account the fact that they are off||center. This does
 not free users from thinking about better ways to draw such
-a chart. 
+a chart.
 
 \subject{Clip and focus}
 
@@ -900,7 +907,7 @@ line, shape and|/|or focus. In the near future some more
 options will be added. Once the \METAPOST\ module is stable
 and documented, the graphic code will also be accessible.
 The formal definition of the four setup commands is as
-follows (these diagrams conform the \CONTEXT\ conventions): 
+follows (these diagrams conform the \CONTEXT\ conventions):
 
 \setup{setupFLOWcharts}
 
@@ -917,7 +924,7 @@ frames||related features can have overlays. Because in this
 flowchart module shapes are drawn by \METAPOST, we use a
 slightly different approach: there can be overlays but they
 are sort of clipped by the shape. \in {Figure}
-[fig:overlay] illustrates this. 
+[fig:overlay] illustrates this.
 
 \defineoverlay
   [koe]
@@ -996,7 +1003,7 @@ One of the reasons for writing this module was that we
 wanted interactive flowcharts. The shape text can contain
 references. \footnote {Currently this only works ok when
 the chart is not scaled.} The shape as a whole becomes a
-button as soon as we add the \type {\destination} entry: 
+button as soon as we add the \type {\destination} entry:
 
 \starttyping
 \startFLOWcell
@@ -1146,19 +1153,19 @@ users should be made aware of this feature.
 Summarizing, we can put text in a shape, provide one or
 more overlays to this shape, make cells and|/|or part of
 the text in a shape into a hyperlink, and show help when
-requested. 
+requested.
 
 \subject{Splitting charts}
 
-Sometimes a chart does not fit comfortably on the page. In 
-such cases, it makes sense to split up the chart. There is a 
+Sometimes a chart does not fit comfortably on the page. In
+such cases, it makes sense to split up the chart. There is a
 dedicated setup command to serve splitting:
 
 \setup{setupFLOWsplit}
 
-An example of splitting is: 
+An example of splitting is:
 
-\starttyping 
+\starttyping
 \setupFLOWsplit
   [nx=5,ny=10,
    dx=1,dy=1,
@@ -1167,26 +1174,26 @@ An example of splitting is:
 \FLOWcharts[mybigflow]
 \stoptyping
 
-For easy alignment of the split pages, cut marks are added. 
-This can be turned off by setting \type {marking} to \type 
+For easy alignment of the split pages, cut marks are added.
+This can be turned off by setting \type {marking} to \type
 {off}. The \type {n} parameters determine the number of cells
-per split off subject, and the \type {d} parameters specify 
-the overlap: a value of~1 means that each split off subject 
-has one row and|/|or columns in common with its neighbour.  
+per split off subject, and the \type {d} parameters specify
+the overlap: a value of~1 means that each split off subject
+has one row and|/|or columns in common with its neighbour.
 
-The splitter can be used with the split float placement 
-macro: 
+The splitter can be used with the split float placement
+macro:
 
-\starttyping 
+\starttyping
 \splitfloat
   {\placefigure{What a big flowchart this is!}}
   {\FLOWcharts[mybigflow]}
-\stoptyping 
+\stoptyping
 
 Here every flowchart gets an caption with a decent subnumber.
 
-Related to splitting up charts is the option to define exit 
-points as demonstrated in the next chart.  
+Related to splitting up charts is the option to define exit
+points as demonstrated in the next chart.
 
 \startFLOWchart[metatex]
   \setupFLOWcharts
@@ -1249,9 +1256,9 @@ points as demonstrated in the next chart.
 \FLOWchart [metatex] [x=3,nx=2,frame=on]
 \stopbuffer
 
-When we ask for subcharts, the exit points will show up. 
+When we ask for subcharts, the exit points will show up.
 Because they don't attribute to the dimensions of the chart,
-you can still align charts as expected.  
+you can still align charts as expected.
 
 \startlinecorrection[blank] \getbuffer[a] \stoplinecorrection
 \typebuffer[a]
@@ -1263,13 +1270,13 @@ you can still align charts as expected.
 
 It is possible to predefine flow charts in a way similar to
 external figures. Currently this mechanism is under
-construction, so describing it would be a bit premature. 
+construction, so describing it would be a bit premature.
 
 Crossing lines, which are often forbidden in charts, can be
 made less confusing by adding a gap in the lines to be
 crossed. This is one of the features that are already
 implemented but not yet accessible by the \CONTEXT\ user
-interface. 
+interface.
 
 Another feature, used in this document, concerns automatic
 down||scaling. As soon as we start scaling illustrations, we
@@ -1282,8 +1289,8 @@ to, are able to automatically scale down in steps of
 presented at the anual meeting of the Polish user group in
 Bachotek 1999. Next it was published in the MAPS volume 23.
 After that it became Up||To||Date number 1999-003, and now
-it's part of the manual series.} 
+it's part of the manual series.}
 
-\ColofonPage 
+\ColofonPage
 
-\stoptext 
+\stoptext

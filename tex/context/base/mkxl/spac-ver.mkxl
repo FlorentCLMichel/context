@@ -1693,7 +1693,7 @@
     \mathdisplaypenaltyfactor \zerocount
 \stopinstallaligncommand
 
-%D These are used in the math book that we use for testign all these new paragraph related
+%D These are used in the math book that we use for testing all these new paragraph related
 %D features.
 
 \startinstallaligncommand[strictmath]

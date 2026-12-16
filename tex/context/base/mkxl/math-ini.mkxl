@@ -149,6 +149,8 @@
 
 \mathscriptsmode\ignoreemptyscriptsmodecode % we default to this but in manuals we can set it to zero
 
+\bitwiseflip\mathscriptsmode\alignedprescriptsmodecode % new per December 2026
+
 % These need to be set because otherwise the engine will not honor some font
 % properties. It also permits tracing. These might become engine defaults. As a
 % consequence we no longer check for traditional fonts but one can use font control
@@ -1220,6 +1222,11 @@
     \binoppenalty   \defaultbinoppenalty
     \prebinoppenalty\maxdimen
     \prerelpenalty  \maxdimen
+    %
+    \setmathdisplayprepenalty  \mathbinarycode   \plushundred
+    \setmathdisplaypostpenalty \mathbinarycode   \plusthousand
+    \setmathdisplayprepenalty  \mathrelationcode \plusfifty
+    \setmathdisplaypostpenalty \mathrelationcode \plusthousand
 \stopsetups
 
 \startsetups math:spacing:split

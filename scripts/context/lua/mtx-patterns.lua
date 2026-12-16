@@ -113,6 +113,7 @@ scripts.patterns.list = {
     { mnemonic = "eu",  name = "hyph-eu",            comment = "basque" },
  -- { mnemonic = "fa",  name = "hyph-fa",            comment = "farsi" },
     { mnemonic = "fi",  name = "hyph-fi",            comment = "finnish" },
+    { mnemonic = "fy",  name = "hyph-fy",            comment = "western frisian", lefthyphenmin = 2, righthyphenmin = 2 },
     { mnemonic = "fr",  name = "hyph-fr",            comment = "french", ignored = ignored_french },
     { mnemonic = "ga",  name = "hyph-ga",            comment = "irish" },
  -- { mnemonic = "??",  name = "hyph-gl",            comment = "galician" },
@@ -511,7 +512,11 @@ function scripts.patterns.prepare()
     if specification then
         local components = utilities.parsers.settings_to_array(specification)
         if #components == 3 then
-            table.insert(scripts.patterns.list,1,components)
+            table.insert(scripts.patterns.list,1,{
+                mnemonic = components[1],
+                name     = components[2],
+                comment  = components[3],
+            })
             report("specification added: %s %s %s",table.unpack(components))
         else
             report('invalid specification: %q, "xx,lang-yy,zzzz" expected',specification)

@@ -950,9 +950,13 @@ do
                     streamoffset = streamoffset + #blob
                     lastoffset   = tocardinal4(streamoffset)
                 else
-                    h = h + 1 ; horizontals[h] = zero4
+                    -- A glyph without outline (like space) still has an advance that has
+                    -- to match the W array, otherwise validators complain (ua-2 8.4.5.6).
+                    h = h + 1 ; horizontals[h] = tocardinal2(round(data.width or 0))
+                    h = h + 1 ; horizontals[h] = zero2
                     if vertical then
-                        v = v + 1 ; verticals[v] = zero4
+                        v = v + 1 ; verticals[v] = tocardinal2(round(data.height or 0))
+                        v = v + 1 ; verticals[v] = zero2
                     end
                  -- report_fonts("missing blob for index %i in font %a",index,basefontname)
                 end
@@ -1586,18 +1590,17 @@ do
                             end
                         end
                     else
+                        -- Keyed by index, because instances can use the same (private) unicode
+                        -- for different glyphs, and then the second glyph got no width and no
+                        -- tounicode. Only collectindices uses these, and it goes by index.
                         for k, v in next, chars do
-                            if descriptions[k] then
-                                -- done
-                            else
-                                local index = v.index
-                                if indices[index] or used[index] then -- play safe
-                                    descriptions[k] = {
-                                        index   = index,
-                                        width   = round((v.advance or v.width or 0) * factor),
-                                        unicode = v.unicode,
-                                    }
-                                end
+                            local index = v.index
+                            if index and not descriptions[index] and (indices[index] or used[index]) then -- play safe
+                                descriptions[index] = {
+                                    index   = index,
+                                    width   = round((v.advance or v.width or 0) * factor),
+                                    unicode = v.unicode,
+                                }
                             end
                         end
                     end
@@ -2045,6 +2048,7 @@ do
                 local units    = details.parameters.units
                 local factor   = units * bpfactor / scale
                 local fixdepth = pdfshapes.fixdepth
+                local boxes    = pdfshapes.boundingboxes
                 local useddoc  = used[pdfdoc]
                 local function pdftopdf(glyph,data)
                     local width     = (data.width or 0) * factor
@@ -2077,6 +2081,20 @@ do
                                 else
                                  -- report_fonts("no image in file %a, case %i",filename,1)
                                 end
+                            else
+                                -- the image has a tight bounding box, so without depth we put it
+                                -- at the corner of the glyph too (a minus is not on the baseline)
+                                local d = data.dropin.descriptions[data.index]
+                                local b = d and d.boundingbox
+                                if b then
+                                    stream = formatted(f_image_c_xy,1,1,b[1],b[2],name)
+                                end
+                            end
+                        else
+                            -- the run tells where the drawing is (svgshapestopdf)
+                            local b = boxes and boxes[glyph]
+                            if b then
+                                stream = formatted(f_image_c_xy,1,1,b[1],b[2],name)
                             end
                         end
                         if not stream then
@@ -2158,6 +2176,7 @@ do
                 local specification    = mpshapes.specification or { }
                 local shapedefinitions = mpshapes.shapes
                 local instance         = mpshapes.instance
+                local groups           = pdfdictionary { } -- svg glyphs can have groups
                 --
                 simplemprun(instance,"begingroup;",true,true)
                 setparameterset("mpsfont",specification)
@@ -2181,7 +2200,10 @@ do
                         if decompress then
                             mp = decompress(mp)
                         end
-                        local pdf   = simplemprun(instance,mp,true)
+                        local pdf, _, _, _, bbox = simplemprun(instance,mp,true)
+                        if find(pdf,"/Gp",1,true) then
+                            lpdf.collectgroups(pdf,groups)
+                        end
                         local width = width * factor
                         if usecolor then
                          -- return formatted(f_stream_c,width,pdf), width
@@ -2194,7 +2216,11 @@ do
                             local depth  = data.depth  or 0
                             local height = data.height or 0
                             if depth ~= 0 or height ~= 0 then
-                                return formatted(f_stream_d,width,(-height-depth)*factor,pdf), width
+                                -- the bottom of the drawing on the bottom of the glyph (as for pdf)
+                                local d = data.dropin.descriptions[data.index]
+                                local b = d and d.boundingbox
+                                local y = b and b[2] or -depth*factor
+                                return formatted(f_stream_d,width,y-bbox[2],pdf), width
                             end
                         end
                         return formatted(f_stream,width,pdf), width
@@ -2216,9 +2242,14 @@ do
                 end
                 --
                 local function getresources()
-                    return lpdf.collectedresources {
+                    local resources = lpdf.collectedresources {
                         serialize  = false,
                     }
+                    if next(groups) then
+                        resources = resources or pdfdictionary { }
+                        resources.XObject = groups
+                    end
+                    return resources
                 end
                 --
                 return mpshapes, 1/units, mpstopdf, resetmps, getresources

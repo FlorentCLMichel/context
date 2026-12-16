@@ -25,12 +25,14 @@
 
 \unprotect
 
-\cccode \periodasciicode          \ignoretwincharactercontrolcode
-\cccode \commaasciicode           \ignoretwincharactercontrolcode
-\cccode \exclamationmarkasciicode \ignoretwincharactercontrolcode
-\cccode \questionmarkasciicode    \ignoretwincharactercontrolcode
-\cccode \colonasciicode           \ignoretwincharactercontrolcode
-\cccode \semicolonasciicode       \ignoretwincharactercontrolcode
+% The character control is a bitset, also set in char-tex.lmt (hanging), so we add the bit.
+
+\cccode \periodasciicode          \numexpression\cccode\periodasciicode          bor \ignoretwincharactercontrolcode\relax
+\cccode \commaasciicode           \numexpression\cccode\commaasciicode           bor \ignoretwincharactercontrolcode\relax
+\cccode \exclamationmarkasciicode \numexpression\cccode\exclamationmarkasciicode bor \ignoretwincharactercontrolcode\relax
+\cccode \questionmarkasciicode    \numexpression\cccode\questionmarkasciicode    bor \ignoretwincharactercontrolcode\relax
+\cccode \colonasciicode           \numexpression\cccode\colonasciicode           bor \ignoretwincharactercontrolcode\relax
+\cccode \semicolonasciicode       \numexpression\cccode\semicolonasciicode       bor \ignoretwincharactercontrolcode\relax
 
 \installtexexperiment
   {parbuilder.twins}

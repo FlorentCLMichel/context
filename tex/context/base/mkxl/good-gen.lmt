@@ -226,7 +226,9 @@ function fontgoodies.designsizes.filename(name,spec,size,force) -- returns nil o
                     end
                 end
             end
-            return data.default or (ranges and ranges[#ranges][2])
+            -- above the largest entry that design fits better than the default one
+            local last = ranges and ranges[#ranges]
+            return last and last[2] or data.default
         end
     end
 end

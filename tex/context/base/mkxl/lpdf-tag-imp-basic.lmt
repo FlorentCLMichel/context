@@ -29,9 +29,11 @@ return {
     },
 
     endpoints = {
-        Part = "p",
-        Div  = "p",
-        Sect = "p",
+        Part       = "p",
+        Div        = "p",
+        Sect       = "p",
+        Aside      = "p", -- can have content but no Span or Quote
+        BlockQuote = "p", -- idem
     },
 
     mapping = {
@@ -42,10 +44,11 @@ return {
         t         = { pdf = "Span",     warning = true },
         m         = { pdf = "Artifact", warning = true },
 
-        highlight = { pdf = "Artifact" },
-        unit      = { pdf = "Artifact" },
-        narrower  = { pdf = "Div"      },
-        citation  = { pdf = "Artifact" },
+        highlight = { pdf = "Span"      },
+        unit      = { pdf = "Span"      },
+        narrower  = { pdf = "Div"       },
+        citation  = { pdf = "Span"      },
+        cite      = { pdf = "Reference" }, -- a citation to content elsewhere in the document
     },
 
 }

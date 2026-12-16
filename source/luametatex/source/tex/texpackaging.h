@@ -130,7 +130,7 @@ extern scaled    tex_char_shrink           (halfword p);
 /*     void      tex_get_char_expansion    (halfword p, halfword *stretch, halfword *shrink); */ /* no gain */
 extern scaled    tex_kern_stretch          (halfword p);
 extern scaled    tex_kern_shrink           (halfword p);
-extern scaled    tex_char_protrusion       (halfword p, int side);
+extern scaled    tex_char_protrusion       (halfword p, int side, int mode, scaled factor);
 /*     void      tex_kern_protrusion       (halfword p, int side, halfword *stretch, halfword *shrink); */
                                            
 extern scaled    tex_left_marginkern       (halfword p, int strict);
@@ -174,6 +174,9 @@ extern int       tex_show_packaging_record (void);
 
 extern int       tex_get_packaging_context (void);
 extern int       tex_get_packaging_shift   (void);
+
+extern void      tex_set_split_matcher     (void);
+extern void      tex_set_list_matcher      (void);
 
 extern int       tex_is_effectively_empty  (halfword n, halfword options); 
 

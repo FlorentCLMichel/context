@@ -151,7 +151,7 @@ end
 -- predefined classes
 
 registerengineclass("ordinary",    "ord")
-registerengineclass("operator",    "ope")
+registerengineclass("operator",    "opr")
 registerengineclass("binary",      "bin")
 registerengineclass("relation",    "rel")
 registerengineclass("open",        "ope")

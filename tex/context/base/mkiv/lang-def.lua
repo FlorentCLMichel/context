@@ -243,6 +243,15 @@ local specifications = allocate {
         ["variant"] = "fr",
     },
     {
+        ["description"] = "Western Frisian",
+        ["script"] = "latn",
+        ["bibliographical"] = "fry",
+        ["terminological"] = "fry",
+        ["context"] = "fy",
+        ["opentype"] = "fri",
+        ["variant"] = "fy",
+    },
+    {
         ["description"] = "Croatian",
         ["script"] = "latn",
         ["bibliographical"] = "scr",

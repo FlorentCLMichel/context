@@ -1,0 +1,31 @@
+if not modules then modules = { } end modules ['hand-imp-math'] = {
+    version   = 1.001,
+    comment   = "companion to font-ini.mkiv and hand-ini.mkiv",
+    author    = "Hans Hagen, PRAGMA-ADE, Hasselt NL",
+    copyright = "PRAGMA ADE / ConTeXt Development Team",
+    license   = "see context related readme files"
+}
+
+-- expansion (hz) --
+
+local expansions = fonts.expansions
+local classes    = expansions.classes
+local vectors    = expansions.vectors
+
+classes.math = {
+    vector = 'math',
+    factor = 1,
+}
+
+vectors.math = {
+    [0x002B] = { 4, 0 }, -- +
+    [0x2212] = { 4, 0 }, -- -
+    [0x003C] = { 8, 0 }, -- <
+    [0x003D] = { 8, 0 }, -- =
+    [0x003E] = { 8, 0 }, -- >
+    [0x002F] = { 2, 0 }, -- /
+    [0x0028] = { 2, 0 }, -- (
+    [0x0029] = { 2, 0 }, -- )
+    [0x005B] = { 2, 0 }, -- [
+    [0x005D] = { 2, 0 }, -- ]
+}

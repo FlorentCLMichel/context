@@ -365,29 +365,40 @@ end
 
 -- inspect(table.fastserialize { a = 1, b = { [0]=4, { 5, 6 } }, c = { d = 7, e = 'f"g\nh' } })
 
-function table.load(filename,loader)
-    if filename then
-        local t = (loader or io.loaddata)(filename)
-        if t and t ~= "" then
-            local t = utftoeight(t)
-            t = load(t)
-            if type(t) == "function" then
-                t = t()
-                if type(t) == "table" then
-                    return t
+do
+
+    local filesuffix = file.suffix
+    local serialize  = table.serialize
+    local savedata   = io.savedata
+    local loaddata   = io.loaddata
+    local compress   = xzip.compress
+    local decompress = xzip.decompress
+
+    function table.load(filename,loader)
+        if filename then
+            local t = (loader or loaddata)(filename)
+            if t and t ~= "" then
+                if filesuffix(filename) == "lgz" then
+                    t = decompress(t)
+                end
+                local t = utftoeight(t)
+                t = load(t)
+                if type(t) == "function" then
+                    t = t()
+                    if type(t) == "table" then
+                        return t
+                    end
                 end
             end
         end
     end
-end
-
-do
-
-    local serialize = table.serialize
-    local savedata  = io.savedata
 
     function table.save(filename,t,n)
-        savedata(filename,serialize(t,n == nil and true or n))
+        local t = serialize(t,n == nil and true or n)
+        if filesuffix(filename) == "lgz" then
+            t = compress(t)
+        end
+        savedata(filename,t)
     end
 
     table.tofile = table.save

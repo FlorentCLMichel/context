@@ -29,7 +29,7 @@
 \installcorenamespace{colorconversions}
 \installcorenamespace{colornumber}
 
-\registerctxluafile{colo-ini}{}
+\registerctxluafile{colo-ini}{autosuffix}
 \registerctxluafile{colo-icc}{autosuffix}
 
 \unprotect
@@ -1330,15 +1330,12 @@
      \colo_helpers_inherited_current_ta{#1} }
 
 \permanent\def\MPcoloronly#1%
-  {\clf_mpcolor
+  {\clf_mpcoloronly
      \c_attr_colormodel
-     \colo_helpers_inherited_current_ca{#1} %
-     \zerocount}
+     \colo_helpers_inherited_current_ca{#1} }
 
 \permanent\def\MPtransparency#1%
-  {\clf_mpcolor
-     \zerocount
-     \zerocount
+  {\clf_mptransparency
      \colo_helpers_inherited_current_ta{#1} }
 
 \permanent\def\MPoptions#1%

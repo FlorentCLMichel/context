@@ -54,17 +54,21 @@
       delta=\todimension{\insertheights-\totalinsertionheight}}%
    \page_one_command_set_vsize_new}
 
-\def\page_one_command_set_vsize_old
-  {\settotalinsertionheight
-   \pagegoal{\vsize-\totalinsertionheight}}
-
 \def\page_one_command_set_vsize_new
   {\pagegoal{%
       \vsize
-     -\d_page_floats_inserted_top
-     -\d_page_floats_inserted_bottom
+   % -\d_page_floats_inserted_top    % already in \insertheights (top float inserts)
+   % -\d_page_floats_inserted_bottom % already in \insertheights (bottom float inserts)
      -\insertheights
    }}
+
+% \def\page_one_command_set_vsize_new
+%   {\ifdim\pagegoal<\maxdimen
+%      % The engine has already subtracted the inserts on this page (floats, notes and
+%      % the note spacing) from \pagegoal, so we only follow a change in \vsize.
+%      \pagegoal{\pagegoal+\vsize-\pagevsize}%
+%      \pagevsize\vsize
+%    \fi}
 
 \def\snappedtextheight
   {\dimexpr
@@ -102,8 +106,6 @@
  % \writestatus{!!!!!!!!}{\the\vsize-> v:\the\pagevsize,g:\the\pagegoal,t:\the\pagetotal,i:\the\insertheights}%
    \ifconditional\c_page_one_set_vsize_tmp
      \page_one_command_set_vsize_tmp
-   \orelse\ifzeropt\insertheights
-     \page_one_command_set_vsize_old
    \else
      \page_one_command_set_vsize_new
    \fi}

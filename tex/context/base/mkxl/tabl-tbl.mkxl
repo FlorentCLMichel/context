@@ -457,6 +457,14 @@
 \def\tabl_tabulate_tag_stop_cell
   {\dostoptagged}
 
+% The lines split off from a paragraph cell go into extra rows but keep the tags of their
+% own row, so these extra rows get no signal, otherwise they end up as empty rows and cells.
+
+\protected\def\tabl_tabulate_tag_signal
+  {\ifempty\tabl_tabulate_flush_collected_indeed
+     \expandafter\dotagtabulatesignal
+   \fi}
+
 \noaligned\def\tabl_tabulate_disable_tagging
   {\lettonothing\tabl_tabulate_tag_start
    \lettonothing\tabl_tabulate_tag_start_row
@@ -523,7 +531,7 @@
                 \ifconditional\c_tabl_tabulate_reshape
                     \tabl_tabulate_shaped_par_begin
                 \fi
-                \dotagtabulatesignal % empty cells
+                \tabl_tabulate_tag_signal % empty cells
                 \noexpand\ifnum\noexpand\c_tabl_tabulate_type=\plusone\noexpand\else
                     \the\t_tabl_tabulate_bmath % maybe later? can interfere with char 0
                     \the\t_tabl_tabulate_font
@@ -2459,7 +2467,6 @@
 \protected\def\tabl_tabulate_bbskip_second_split_yes
   {\ifvoid\b_tabl_tabulate_current\c_tabl_tabulate_column
      \ifempty\tabl_tabulate_flush_collected_indeed\else
-       \tabl_tabulate_tag_start_cell\dotagtabulatesignal\tabl_tabulate_tag_stop_cell
        \setbox0\hbox
      \fi
   \fi}

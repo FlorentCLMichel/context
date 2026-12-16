@@ -12,7 +12,6 @@ local settings_to_array, settings_to_numbers = utilities.parsers.settings_to_arr
 local concat = table.concat
 local round = math.round
 
-local formatters = string.formatters
 local formatting = string.formatting
 local formatted  = string.formatted
 
@@ -34,6 +33,8 @@ local pdfdictionary           = lpdf.dictionary
 local pdfarray                = lpdf.array
 local pdfreference            = lpdf.reference
 local pdfverbose              = lpdf.verbose
+
+local pdfescaped              = lpdf.escaped
 
 local pdfflushobject          = lpdf.flushobject
 local pdfdelayedobject        = lpdf.delayedobject
@@ -68,7 +69,8 @@ local f_gray   <const> = formatting("%.3N g %.3N G")
 local f_rgb    <const> = formatting("%.3N %.3N %.3N rg %.3N %.3N %.3N RG")
 local f_cmyk   <const> = formatting("%.3N %.3N %.3N %.3N k %.3N %.3N %.3N %.3N K")
 
-local f_spot   <const> = formatting("/%s cs /%s CS %s SCN %s scn")
+----- f_spot   <const> = formatting("/%s cs /%s CS %s SCN %s scn")
+local f_spot   <const> = formatting("%s cs %s CS %s SCN %s scn")
 local f_tr     <const> = formatting("Tr%s")
 local f_cm     <const> = formatting("q %.6N %.6N %.6N %.6N %.6N %.6N cm")
 local f_effect <const> = formatting("%s Tc %s w %s Tr") -- %.6N ?
@@ -144,6 +146,7 @@ function nodeinjections.spotcolor(n,f,d,p)
     if type(p) == "string" then
         p = gsub(p,","," ") -- brr misuse of spot
     end
+    n = pdfescaped(n)
     return register(setstate(formatted(f_spot,n,n,p,p)))
 end
 
@@ -185,9 +188,11 @@ local pdf_rgb_range   = pdfarray { 0, 1, 0, 1, 0, 1 }
 local pdf_cmyk_range  = pdfarray { 0, 1, 0, 1, 0, 1, 0, 1 }
 local pdf_gray_range  = pdfarray { 0, 1 }
 
-local f_rgb_function  <const> = formatting("dup %s mul exch dup %s mul exch %s mul")
+-- Tint 0 is no ink, so white: t*c for cmyk but 1-t*(1-c) for rgb and gray.
+
+local f_rgb_function  <const> = formatting("dup 1 %s sub mul 1 exch sub exch dup 1 %s sub mul 1 exch sub exch 1 %s sub mul 1 exch sub")
 local f_cmyk_function <const> = formatting("dup %s mul exch dup %s mul exch dup %s mul exch %s mul")
-local f_gray_function <const> = formatting("%s mul")
+local f_gray_function <const> = formatting("1 %s sub mul 1 exch sub")
 
 local documentcolorspaces = pdfdictionary()
 
@@ -544,6 +549,7 @@ local function lpdfcolor(model,ca,default) -- todo: use gray when no color
                 if type(p) == "string" then
                     p = gsub(p,","," ") -- brr misuse of spot
                 end
+                n = pdfescaped(n)
                 return formatted(f_spot,n,n,p,p)
             end
         else

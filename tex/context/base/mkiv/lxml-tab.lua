@@ -1136,23 +1136,25 @@ local function install(spacenewline,spacing,anything)
     }
 
     local grammar_parsed_text_two = P { "followup",
-        followup = V("parent") * trailer,
+     -- followup = V("parent") * trailer,
+        followup = (V("parent") + emptyelement) * trailer,
         parent   = beginelement * V("children")^0 * endelement,
         children = parsedtext + V("parent") + emptyelement + comment + cdata + instruction + parsedcrap,
     }
 
---     local grammar_parsed_text_two = P { "followup",
---         followup = beginelement * V("children")^0 * endelement * trailer,
---         children = parsedtext + beginelement * V("children")^0 * endelement + emptyelement + comment + cdata + instruction + parsedcrap,
---     }
+ -- local grammar_parsed_text_two = P { "followup",
+ --     followup = beginelement * V("children")^0 * endelement * trailer,
+ --     children = parsedtext + beginelement * V("children")^0 * endelement + emptyelement + comment + cdata + instruction + parsedcrap,
+ -- }
 
--- local grammar_parsed_text_two = P { "followup",
---     followup = commonelement * cbeginelement * V("children")^0 * endelement * trailer,
---     children = parsedtext + commonelement * (cbeginelement * V("children")^0 * endelement + cemptyelement) + comment + cdata + instruction + parsedcrap,
--- }
+ -- local grammar_parsed_text_two = P { "followup",
+ --     followup = commonelement * cbeginelement * V("children")^0 * endelement * trailer,
+ --     children = parsedtext + commonelement * (cbeginelement * V("children")^0 * endelement + cemptyelement) + comment + cdata + instruction + parsedcrap,
+ -- }
 
     local grammar_unparsed_text = P { "preamble",
-        preamble = utfbom^0 * instruction^0 * (doctype + comment + instruction)^0 * V("parent") * trailer,
+     -- preamble = utfbom^0 * instruction^0 * (doctype + comment + instruction)^0 * V("parent") * trailer,
+        preamble = utfbom^0 * instruction^0 * (doctype + comment + instruction)^0 * (V("parent") + emptyelement) * trailer,
         parent   = beginelement * V("children")^0 * endelement,
         children = unparsedtext + V("parent") + emptyelement + comment + cdata + instruction + unparsedcrap,
     }

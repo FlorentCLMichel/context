@@ -1,0 +1,248 @@
+-- Comment: I (HH) didn't test this file but it operates bit different from
+-- how we normally do things. Why use different patterns? Is this code to
+-- some extend generated with help of AI (a bit of this and that). One can
+-- map an apostrophe (the real one) onto a hyphen but the rules actually are
+-- not to do that (seems old fashioned and even wrong, I found references to
+-- LaTeX doing that. Anyway ... up to Erik.
+
+-- lang-fy.llg : language goodies for Western Frisian (fy), LMTX only.
+--
+-- The Paadwizer Fryske stavering (Fryske Akademy, section 18.3a) prescribes
+-- spelling changes when a word is broken at the end of a line:
+--
+--   trema dropped        klaaiïng      klaai- | ing      disc {-}{i}{ï}
+--   ú loses its accent   revolúsjonêr  revolu- | sjonêr  disc {u-}{}{ú}
+--   double aa reduced    ...aa-...     ...a- | ...       disc {-}{}{a}
+--   apostrophe dropped   pdf’en        pdf- | en         disc {-}{}{’}
+--
+-- but the ú and aa rules never apply before "ch" (hú-chelje).
+--
+-- lang-fy.lua holds the "safe" patterns: they have no break points at these
+-- places, so ConTeXt (MkIV and LMTX) never produces a wrong spelling. This file
+-- adds the missing points with the right discretionaries. It uses the LMTX word
+-- handler that \setuplanguage[fy][goodies=lang-fy] installs: for every word
+-- the engine is about to hyphenate, the "experiments" function below gets the
+-- word as a string. When the word has a candidate letter, it is hyphenated
+-- with the *complete* patterns (lang-fy-full.lua, through the Lua hyphenator of
+-- lang-hyp), and if a complete-pattern break falls at an 18.3a place the
+-- function returns the word as a TeX exception string, e.g.
+--
+--   klaai{-}{i}{ï}ng      re-vo-l{u-}{}{ú}sjo-nêr      pdf{-}{}{’}en
+--
+-- which the engine then uses instead of its own patterns. All other words get
+-- the return value 2 (exceptions + patterns, i.e. the normal engine route).
+--
+-- Author: Erik Nijenhuis, 2026. Data: MIT (see lang-fy.rme).
+
+local find, gsub, gmatch, lower = string.find, string.gsub, string.gmatch, string.lower
+local concat = table.concat
+local utfsplit = utf.split
+
+local hyphenators = languages.hyphenators
+local traditional = hyphenators.traditional
+local report      = logs.reporter("languages","frisian")
+
+local leftmin, rightmin = 2, 2 -- Frisian hyphenmins
+
+-- A private Lua dictionary with the complete pattern set. We bypass the
+-- autoloading __index of hyphenators.dictionaries (that one wants a real,
+-- installed language).
+
+local dictionary = {
+    patterns   = { },
+    exceptions = { },
+    hyphenated = { },
+    specials   = { },
+    characters = { },
+    unicodes   = { },
+}
+
+do
+    local name = resolvers.findfile("lang-fy-full.lua") or ""
+    local data = name ~= "" and table.load(name)
+    if data and data.patterns and data.patterns.data then
+        rawset(hyphenators.dictionaries,"fy-full",dictionary)
+        traditional.registerpattern("fy-full",data.patterns.data)
+        report("complete patterns loaded from %a",name)
+    else
+        report("no lang-fy-full.lua, line-end spelling rules disabled")
+        dictionary = false
+    end
+end
+
+-- The straight apostrophe belongs to the word as well (pdf'en, sms'je). With
+-- apostrophe=yes (the default since 2025) the engine still treats it as a word
+-- boundary unless it has a hjcode, so we map it onto the typographic one, which
+-- is what the patterns use.
+
+do
+    local instance = languages.tolang("fy")
+    if instance then
+        instance:sethjcode(0x27,0x2019)
+    end
+end
+
+-- Exceptions from fryskhyph.hyp.txt. The plain ones are also in lang-fy.lua
+-- (engine), but jo{-}{}{o}kje cannot be expressed in the hyph-utf8 format that
+-- mtx-patterns reads, and a goodies "exceptions" list would short-circuit the
+-- "experiments" below, so we keep them all here. Syntax as in \hyphenation.
+
+local exceptions = { }
+
+for word in gmatch ( [[
+    fyts-te fyts-ten ka-straat ka-stra-ten bes-tiaal bes-ti-a-le
+    jo{-}{}{o}kje jo{-}{}{o}kjes
+]], "%S+") do
+    local key = gsub(gsub(word,"{[^}]*}{[^}]*}{([^}]*)}","%1"),"%-","")
+    exceptions[key] = word
+end
+
+-- character classes
+
+local trema = {
+    ["ä"] = "a", ["ë"] = "e", ["ï"] = "i", ["ö"] = "o", ["ü"] = "u",
+    ["Ä"] = "A", ["Ë"] = "E", ["Ï"] = "I", ["Ö"] = "O", ["Ü"] = "U",
+}
+local uacute     = { ["ú"] = "u", ["Ú"] = "U" }
+local a          = { ["a"] = true, ["A"] = true }
+local apostrophe = { ["’"] = true, ["'"] = true }
+local c          = { ["c"] = true, ["C"] = true }
+local h          = { ["h"] = true, ["H"] = true }
+local vowel      = { }
+
+for v in utf.characters("aeiouyâêôûúéèàáíóäëïöüAEIOUYÂÊÔÛÚÉÈÀÁÍÓÄËÏÖÜ") do
+    vowel[v] = true
+end
+
+local function beforech(chars,i) -- a break after i would be before "ch"
+    return c[chars[i+1]] and h[chars[i+2]]
+end
+
+-- Hyphenate with the complete patterns; returns a set of positions i such that
+-- a break may follow character i.
+
+local specification = { leftcharmin = leftmin, rightcharmin = rightmin }
+
+local function breakpoints(chars)
+    local n    = #chars
+    local word = concat(chars)
+    word = gsub(word,"'","’") -- the patterns only know the typographic one
+    local hyphenated = traditional.injecthyphens(dictionary,lower(word),specification)
+    local points = { }
+    local i = 0
+    for ch in utf.characters(hyphenated) do
+        if ch == "-" then
+            points[i] = true
+        else
+            i = i + 1
+        end
+    end
+    -- After an apostrophe a break is allowed even without a pattern point,
+    -- with at least two letters before and after it that are not split by
+    -- another point, and a vowel after it (pdf’-en, hbo’-er, sms’-je; not
+    -- foarsafier’t, not sa’n-tes).
+    for i=leftmin+1,n-rightmin do
+        if apostrophe[chars[i]] and not (points[i-2] or points[i-1] or points[i] or points[i+1]) then
+            for j=i+1,n do
+                if vowel[chars[j]] then
+                    points[i] = true
+                    break
+                end
+            end
+        end
+    end
+    return points
+end
+
+-- What kind of discretionary do we need for a break after position i?
+
+local function kind(chars,i)
+    if trema[chars[i+1]] then
+        return "trema"
+    elseif uacute[chars[i]] and not beforech(chars,i) then
+        return "uacute"
+    elseif a[chars[i]] and a[chars[i-1]] and not beforech(chars,i) then
+        return "aa"
+    elseif apostrophe[chars[i]] then
+        return "apostrophe"
+    end
+end
+
+local cache = { }
+
+local function frisian(original)
+    local cached = cache[original]
+    if cached ~= nil then
+        return cached
+    end
+    local result = 2 -- engine: exceptions + patterns
+    local key    = lower(original)
+    local except = exceptions[key]
+    if except then
+        result = except
+    elseif dictionary and (find(original,"[\195\226']") or find(key,"aa")) then
+        -- \195: lead byte of ä ë ï ö ü ú (and Ä ...), \226: lead byte of ’
+        local chars  = utfsplit(original)
+        local n      = #chars
+        local points = breakpoints(chars)
+        local out    = { }
+        local found  = false
+        local i      = 1
+        while i <= n do
+            local ch = chars[i]
+            local k  = i >= leftmin and i <= n - rightmin and points[i] and kind(chars,i)
+            if not k then
+                out[#out+1] = ch
+                if i >= leftmin and i <= n - rightmin and points[i] then
+                    out[#out+1] = "-"
+                end
+                i = i + 1
+            elseif k == "trema" then
+                -- klaai{-}{i}{ï}ng : the next letter is replaced
+                local nx = chars[i+1]
+                out[#out+1] = ch .. "{-}{" .. trema[nx] .. "}{" .. nx .. "}"
+                found = true
+                if points[i+1] and i + 1 <= n - rightmin then
+                    out[#out+1] = "-" -- unlikely, but keep the point
+                end
+                i = i + 2
+            elseif k == "uacute" then
+                out[#out+1] = "{" .. uacute[ch] .. "-}{}{" .. ch .. "}"
+                found = true
+                i = i + 1
+            else -- aa and apostrophe: the letter disappears at the break
+                out[#out+1] = "{-}{}{" .. ch .. "}"
+                found = true
+                i = i + 1
+            end
+        end
+        if found then
+            result = concat(out)
+        end
+    end
+    cache[original] = result
+    return result
+end
+
+-- for testing from a document: languages.frisian.hyphenate("klaaiïng")
+
+languages.frisian = { hyphenate = frisian }
+
+return {
+    name      = "frisian",
+    version   = "0.1",
+    comment   = "Line-end spelling of Western Frisian (Paadwizer 18.3a)",
+    author    = "Erik Nijenhuis",
+    copyright = "ConTeXt development team / Erik Nijenhuis",
+    options   = {
+        {
+            -- letters that do not occur in the patterns but do occur in
+            -- Frisian words (loans, names): give them a hjcode so that such
+            -- words are still hyphenated
+            characters = "àáèéíìîòóùýÿçñåÀÁÈÉÍÌÎÒÓÙÝŸÇÑÅ",
+        },
+        {
+            experiments = frisian,
+        },
+    },
+}
