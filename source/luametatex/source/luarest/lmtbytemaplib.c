@@ -8,7 +8,7 @@
 /*tex See |lmtinterface.h| for |BYTEMAP_METATABLE_INSTANCE|. */
 
 typedef enum bytemap_loop {
-    bytemap_loop_xy, 
+    bytemap_loop_xy,
     bytemap_loop_yx,
 } bytemap_loop;
 
@@ -73,20 +73,30 @@ static inline int bytemaplib_new(lua_State *L)
     int nx = lmt_tointeger(L, 1);
     int ny = lmt_optinteger(L, 2, nx);
     int nz = lmt_optinteger(L, 3, 1);
-    size_t nn = nx > 0 && ny > 0 && nz > 0 ? (size_t) nx * ny * nz : 0;
+    size_t nn = (nx > 0 && ny > 0 && nz > 0) ? (size_t) nx * (size_t) ny * (size_t) nz : 0;
+
     if (bytemap_okay(nx, ny, nz)) {
-        if (nn > 0) { 
-            bytemap_data * bytemap = lua_newuserdatauv(L, sizeof(bytemap_data), 0);
-            if (bytemap) { 
+        if (nn > 0) {
+            bytemap_data *bytemap = lua_newuserdatauv(L, sizeof(bytemap_data), 0);
+            if (bytemap) {
                 lua_get_metatablelua(bytemap_instance);
                 lua_setmetatable(L, -2);
                 bytemap_allocate(bytemap, nx, ny, nz, NULL);
+                if (bytemap->data && lua_type(L, 4) == LUA_TSTRING) {
+                    size_t len = 0;
+                    const char *src = lua_tolstring(L, 4, &len);
+                    if (src && len == nn) {
+                        memcpy(bytemap->data, src, nn);
+                    } else {
+                        tex_formatted_warning("bytemaplib",
+                            "new, string size mismatch: got %i, expected %i", (int) len, (int) nn);
+                    }
+                }
             }
         }
         return 1;
-    } else { 
-        /* -100 100 -1 also reports overflow .. whatever suits */
-        tex_formatted_warning("bytemaplib", "new, %s: %i x %i x %i", 
+    } else {
+        tex_formatted_warning("bytemaplib", "new, %s: %i x %i x %i",
             nn <= 0 ? "invalid" : "overflow", nx, ny, nz);
         return 0;
     }
@@ -95,7 +105,7 @@ static inline int bytemaplib_new(lua_State *L)
 static int bytemaplib_reset(lua_State *L)
 {
     bytemap_data *bytemap = bytemaplib_aux_valid(L, 1);
-    if (bytemap) { 
+    if (bytemap) {
         bytemap_reset(bytemap, NULL);
     }
     return 0;
@@ -104,7 +114,7 @@ static int bytemaplib_reset(lua_State *L)
 static int bytemaplib_reduce(lua_State *L)
 {
     bytemap_data *bytemap = bytemaplib_aux_valid(L, 1);
-    if (bytemap) { 
+    if (bytemap) {
         int method = lmt_optinteger(L, 2, bytemap_reduction_weighted);
         bytemap_reduce(bytemap, method, NULL);
     }
@@ -132,7 +142,7 @@ static int bytemaplib_fill_rgb(lua_State *L)
 static int bytemaplib_slice_gray(lua_State *L)
 {
     bytemap_data *bytemap = bytemaplib_aux_valid(L, 1);
-    if (bytemap) { 
+    if (bytemap) {
         int slot = 2;
         int x, y, dx, dy, s;
         if (lua_gettop(L) == 2) {
@@ -146,7 +156,7 @@ static int bytemaplib_slice_gray(lua_State *L)
             }
             slot += 4;
         }
-        s = lmt_tointeger(L, slot);
+        s = lmt_torounded(L, slot);
         bytemap_slice_gray(bytemap, x, y, dx, dy, s);
     }
     return 0;
@@ -155,7 +165,7 @@ static int bytemaplib_slice_gray(lua_State *L)
 static int bytemaplib_slice_rgb(lua_State *L)
 {
     bytemap_data *bytemap = bytemaplib_aux_valid(L, 1);
-    if (bytemap) { 
+    if (bytemap) {
         int slot = 2;
         int x, y, dx, dy, r, g, b;
         if (lua_gettop(L) == 4) {
@@ -169,9 +179,9 @@ static int bytemaplib_slice_rgb(lua_State *L)
             }
             slot += 4;
         }
-        r = lmt_tointeger(L, slot++);
-        g = lmt_tointeger(L, slot++);
-        b = lmt_tointeger(L, slot);
+        r = lmt_torounded(L, slot++);
+        g = lmt_torounded(L, slot++);
+        b = lmt_torounded(L, slot);
         bytemap_slice_rgb(bytemap, x, y, dx, dy, r, g, b);
     }
     return 0;
@@ -180,13 +190,13 @@ static int bytemaplib_slice_rgb(lua_State *L)
 static int bytemaplib_slice_range(lua_State *L)
 {
     bytemap_data *bytemap = bytemaplib_aux_valid(L, 1);
-    if (bytemap) { 
+    if (bytemap) {
         int x, y, dx, dy;
         if (!bytemaplib_aux_rectangle(L, 2, &x, &y, &dx, &dy)) {
             return 0;
         }
-        int min = lmt_tointeger(L, 6);
-        int max = lmt_tointeger(L, 7);
+        int min = lmt_torounded(L, 6);
+        int max = lmt_torounded(L, 7);
         bytemap_slice_range(bytemap, x, y, dx, dy, min, max);
     }
     return 0;
@@ -195,8 +205,8 @@ static int bytemaplib_slice_range(lua_State *L)
 static int bytemaplib_bounds(lua_State *L)
 {
     bytemap_data *bytemap = bytemaplib_aux_valid(L, 1);
-    if (bytemap) { 
-        int value = lmt_tointeger(L, 2);
+    if (bytemap) {
+        int value = lmt_torounded(L, 2);
         int llx   = 0;
         int lly   = 1;
         int urx   = bytemap->nx - 1;
@@ -215,7 +225,7 @@ static int bytemaplib_clip(lua_State *L)
 {
     bytemap_data *bytemap = bytemaplib_aux_valid(L, 1);
     if (bytemap) {
-        int value = lmt_tointeger(L, 2);
+        int value = lmt_torounded(L, 2);
         bytemap_clip(bytemap, value, NULL);
     }
     return 0;
@@ -224,19 +234,19 @@ static int bytemaplib_clip(lua_State *L)
 static int bytemaplib_copy(lua_State *L)
 {
     bytemap_data *source = bytemaplib_aux_valid(L, 1);
-    if (source) { 
+    if (source) {
         bytemap_data *target = NULL;
         if (lua_gettop(L) > 1) {
             target = bytemaplib_aux_valid(L, 2);
-        } else { 
+        } else {
             target = lua_newuserdatauv(L, sizeof(bytemap_data), 0);
-            if (target) { 
+            if (target) {
                 lua_get_metatablelua(bytemap_instance);
                 lua_setmetatable(L, -2);
                 bytemap_wipe(target);
             }
         }
-        if (target) { 
+        if (target) {
             bytemap_copy(source, target, NULL);
             return 1;
         }
@@ -247,8 +257,8 @@ static int bytemaplib_copy(lua_State *L)
 static int bytemaplib_has_byte_gray(lua_State *L)
 {
     bytemap_data *bytemap = bytemaplib_aux_valid(L, 1);
-    if (bytemap) { 
-        int s = lmt_tointeger(L, 2);
+    if (bytemap) {
+        int s = lmt_torounded(L, 2);
         lua_pushboolean(L, bytemap_has_byte_gray(bytemap, s));
         return 1;
     }
@@ -258,9 +268,9 @@ static int bytemaplib_has_byte_gray(lua_State *L)
 static int bytemaplib_has_byte_range(lua_State *L)
 {
     bytemap_data *bytemap = bytemaplib_aux_valid(L, 1);
-    if (bytemap) { 
-        int min = lmt_tointeger(L, 2);
-        int max = lmt_tointeger(L, 3);
+    if (bytemap) {
+        int min = lmt_torounded(L, 2);
+        int max = lmt_torounded(L, 3);
         lua_pushboolean(L, bytemap_has_byte_range(bytemap, min, max));
         return 1;
     }
@@ -270,24 +280,24 @@ static int bytemaplib_has_byte_range(lua_State *L)
 static int bytemaplib_has_byte_rgb(lua_State *L)
 {
     bytemap_data *bytemap = bytemaplib_aux_valid(L, 1);
-    if (bytemap) { 
-        int r = lmt_tointeger(L, 2);
-        int g = lmt_tointeger(L, 3);
-        int b = lmt_tointeger(L, 4);
+    if (bytemap) {
+        int r = lmt_torounded(L, 2);
+        int g = lmt_torounded(L, 3);
+        int b = lmt_torounded(L, 4);
         lua_pushboolean(L, bytemap_has_byte_rgb(bytemap, r, g, b));
         return 1;
-    } else { 
+    } else {
         return 0;
-}
+    }
 }
 
 static int bytemaplib_set_gray(lua_State *L)
 {
     bytemap_data *bytemap = bytemaplib_aux_valid(L, 1);
-    if (bytemap) { 
+    if (bytemap) {
         int x = lmt_tointeger(L, 2);
         int y = lmt_tointeger(L, 3);
-        int s = lmt_tointeger(L, 4);
+        int s = lmt_torounded(L, 4);
         bytemap_set_gray(bytemap, x, y, s);
     }
     return 0;
@@ -296,12 +306,12 @@ static int bytemaplib_set_gray(lua_State *L)
 static int bytemaplib_set_rgb(lua_State *L)
 {
     bytemap_data *bytemap = bytemaplib_aux_valid(L, 1);
-    if (bytemap) { 
+    if (bytemap) {
         int x = lmt_tointeger(L, 2);
         int y = lmt_tointeger(L, 3);
-        int r = lmt_tointeger(L, 4);
-        int g = lmt_tointeger(L, 5);
-        int b = lmt_tointeger(L, 6);
+        int r = lmt_torounded(L, 4);
+        int g = lmt_torounded(L, 5);
+        int b = lmt_torounded(L, 6);
         bytemap_set_rgb(bytemap, x, y, r, g, b);
     }
     return 0;
@@ -310,12 +320,12 @@ static int bytemaplib_set_rgb(lua_State *L)
 static int bytemaplib_set_gray_add(lua_State *L)
 {
     bytemap_data *bytemap = bytemaplib_aux_valid(L, 1);
-    if (bytemap) { 
+    if (bytemap) {
         int x  = lmt_tointeger(L, 2);
         int y  = lmt_tointeger(L, 3);
-        int s1 = lmt_tointeger(L, 4);
-        int s2 = lmt_tointeger(L, 5);
-        int s3 = lmt_tointeger(L, 6);
+        int s1 = lmt_torounded(L, 4);
+        int s2 = lmt_torounded(L, 5);
+        int s3 = lmt_torounded(L, 6);
         bytemap_set_gray_add(bytemap, x, y, s1, s2, s3);
     }
     return 0;
@@ -324,12 +334,12 @@ static int bytemaplib_set_gray_add(lua_State *L)
 static int bytemaplib_set_gray_min(lua_State *L)
 {
     bytemap_data *bytemap = bytemaplib_aux_valid(L, 1);
-    if (bytemap) { 
+    if (bytemap) {
         int x  = lmt_tointeger(L, 2);
         int y  = lmt_tointeger(L, 3);
-        int s1 = lmt_tointeger(L, 4);
-        int s2 = lmt_tointeger(L, 5);
-        int s3 = lmt_tointeger(L, 6);
+        int s1 = lmt_torounded(L, 4);
+        int s2 = lmt_torounded(L, 5);
+        int s3 = lmt_torounded(L, 6);
         bytemap_set_gray_min(bytemap, x, y, s1, s2, s3);
     }
     return 0;
@@ -338,7 +348,7 @@ static int bytemaplib_set_gray_min(lua_State *L)
 static int bytemaplib_get_byte(lua_State *L)
 {
     bytemap_data *bytemap = bytemaplib_aux_valid(L, 1);
-    if (bytemap) { 
+    if (bytemap) {
         int x = lmt_tointeger(L, 2);
         int y = lmt_tointeger(L, 3);
         int z = lmt_tointeger(L, 4);
@@ -351,12 +361,12 @@ static int bytemaplib_get_byte(lua_State *L)
 static int bytemaplib_get_bytes(lua_State *L)
 {
     bytemap_data *bytemap = bytemaplib_aux_valid(L, 1);
-    if (bytemap) { 
+    if (bytemap) {
         int x = lmt_tointeger(L, 2);
         int y = lmt_tointeger(L, 3);
         unsigned char b1, b2, b3;
         bytemap_get_bytes(bytemap, x, y, &b1, &b2, &b3);
-        if (bytemap->nz == 1) { 
+        if (bytemap->nz == 1) {
             lua_pushinteger(L, b1);
             return 1;
         } else {
@@ -381,11 +391,10 @@ static int bytemaplib_get_luminance(lua_State *L)
     return 0;
 }
 
-
 static int bytemaplib_get_value(lua_State *L)
 {
     bytemap_data *bytemap = bytemaplib_aux_valid(L, 1);
-    if (bytemap) { 
+    if (bytemap) {
         int   nx = 0;
         int   ny = 0;
         int   nz = 0;
@@ -404,10 +413,10 @@ static int bytemaplib_get_value(lua_State *L)
     return 0;
 }
 
-/* 
+/*
     This one is modelled after the effects octave one but here there is only some gain when we
-    want access to the values so when the third argument in true because then we save a call 
-    and a userdata lookup (which we can actually speed up anyway). 
+    want access to the values so when the third argument in true because then we save a call
+    and a userdata lookup (which we can actually speed up anyway).
 */
 
 /* bytemap function [existing] [looptype] */
@@ -438,7 +447,7 @@ static void bytemaplib_aux_loop(lua_State * L,  unsigned char * bytemap, int nx,
                             lua_pushinteger(L, (int) *p);
                             lua_pushinteger(L, (int) *(p+1));
                             lua_pushinteger(L, (int) *(p+2));
-                        } else if (existing == 1) { 
+                        } else if (existing == 1) {
                             lua_pushinteger(L, (int) *p);
                         }
                         /* call function */
@@ -446,7 +455,7 @@ static void bytemaplib_aux_loop(lua_State * L,  unsigned char * bytemap, int nx,
                             tex_formatted_warning("bytemaplib", "run bytemap: %s", lua_tostring(L, -1));
                         }
                         /* use results */
-                        if (nz == 3) { 
+                        if (nz == 3) {
                             *p++ = clipped(lmt_roundnumber(L, -3));
                             *p++ = clipped(lmt_roundnumber(L, -2));
                         }
@@ -469,7 +478,7 @@ static void bytemaplib_aux_loop(lua_State * L,  unsigned char * bytemap, int nx,
                             lua_pushinteger(L, (int) p[i  ]);
                             lua_pushinteger(L, (int) p[i+1]);
                             lua_pushinteger(L, (int) p[i+2]);
-                        } else if (existing == 1) {  
+                        } else if (existing == 1) {
                             lua_pushinteger(L, (int) p[i  ]);
                         }
                         /* call function */
@@ -477,7 +486,7 @@ static void bytemaplib_aux_loop(lua_State * L,  unsigned char * bytemap, int nx,
                             tex_formatted_warning("bytemaplib", "run bytemap: %s", lua_tostring(L, -1));
                         }
                         /* use results */
-                        if (nz == 3) { 
+                        if (nz == 3) {
                             p[i++] = clipped(lmt_roundnumber(L, -3)); /* slot + 1 */
                             p[i++] = clipped(lmt_roundnumber(L, -2)); /* slot + 2 */
                         }
@@ -664,7 +673,7 @@ static int bytemaplib_gc(lua_State *L)
 static int bytemaplib_dimensions(lua_State *L)
 {
     bytemap_data *bytemap = bytemaplib_aux_valid(L, 1);
-    if (bytemap) { 
+    if (bytemap) {
         lua_pushinteger(L, bytemap->nx);
         lua_pushinteger(L, bytemap->ny);
         lua_pushinteger(L, bytemap->nz);
@@ -684,7 +693,7 @@ static int bytemaplib_dimensions(lua_State *L)
 //         return 0;
 //     }
 // }
-// 
+//
 // static int bytemaplib_ny(lua_State *L)
 // {
 //     bytemap_data *bytemap = bytemaplib_aux_valid(L, 1);
@@ -695,7 +704,7 @@ static int bytemaplib_dimensions(lua_State *L)
 //         return 0;
 //     }
 // }
-// 
+//
 // static int bytemaplib_nz(lua_State *L)
 // {
 //     bytemap_data *bytemap = bytemaplib_aux_valid(L, 1);
@@ -716,7 +725,7 @@ static const luaL_Reg bytemaplib_metatable[] =
  // { "nz",         bytemaplib_nz       },
     { NULL,         NULL                },
 };
- 
+
 static struct luaL_Reg bytemaplib_function_list[] = {
     { "new",          bytemaplib_new            },
     { "reset",        bytemaplib_reset          },

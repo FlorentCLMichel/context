@@ -51,6 +51,8 @@
 %registerctxluafile{mlib-eff}{autosuffix} % delayed
 %registerctxluafile{mlib-thr}{autosuffix} % delayed
 
+\registerctxluafile{mlib-ren}{autosuffix}
+
 \unprotect
 
 \defineframed

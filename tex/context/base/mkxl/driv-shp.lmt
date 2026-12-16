@@ -599,7 +599,7 @@ local flush_character, flush_space  do
 
     local onetimemessage -- could be defined later (todo: make plug for this)
 
-    flush_character = function(current,font,char,factor,vfcommands,pos_h,pos_v,pos_r,csx,csy,slnt)
+    flush_character = function(current,font,char,factor,vfcommands,pos_h,pos_v,pos_r,csx,csy,slnt,wght)
 
         if font ~= lastfont then
             lastfont       = font
@@ -624,6 +624,7 @@ local flush_character, flush_space  do
         local width, height, depth, naturalwidth, sx, sy, slant, weight
         if current then
             width, height, depth, factor, sx, sy, slant, weight = getglyphdimensions(current)
+            -- should we also look at wght
         else
             width  = data.width or 0
             height = data.height or 0
@@ -634,8 +635,8 @@ local flush_character, flush_space  do
             end
             sx     = 1
             sy     = 1
-            slant  = 0
-            weight = 0
+            slant  = slnt or 0 -- yes or no
+            weight = wght or 0 -- new
         end
         if pos_r == righttoleft_code then
             pos_h = pos_h - width -- here ?
@@ -923,7 +924,7 @@ local hlist_out, vlist_out  do
         for current, id, subtype in hnextnode, current do
             if id == glyph_code then
                 local char, font = isglyph(current)
-                local x_offset, y_offset, left, right, raise = getoffsets(current)
+                local x_offset, y_offset, left, right, raise, xmove = getoffsets(current)
                 if x_offset ~= 0 or y_offset ~= 0 then
                     if pos_r == righttoleft_code then
                         pos_h = ref_h - (cur_h + x_offset)
@@ -935,7 +936,7 @@ local hlist_out, vlist_out  do
                     -- synced
                 end
                 pos_v = pos_v + raise
-                pos_h = pos_h - left
+                pos_h = pos_h - left + xmove
                 local wd = flush_character(current,font,char,false,true,pos_h,pos_v,pos_r)
              -- cur_h = cur_h + wd - right -- hm, no left here?
                 cur_h = cur_h + wd -- see new tabulate alignment code
@@ -1029,7 +1030,7 @@ local hlist_out, vlist_out  do
                                     end
                                     if id == glyph_code then
                                         local char, font = isglyph(leader)
-                                        local x_offset, y_offset, left, right, raise = getoffsets(leader)
+                                        local x_offset, y_offset, left, right, raise, xmove = getoffsets(leader)
                                         local h = ref_h
                                         local v = ref_v
                                         if x_offset ~= 0 or y_offset ~= 0 then
@@ -1041,7 +1042,7 @@ local hlist_out, vlist_out  do
                                             v = v + y_offset
                                         end
                                         v = v + raise
-                                        h = h - left
+                                        h = h - left + xmove
                                         local boxdir = getdirection(leader) or pos_r
                                         local basepoint_h = 0
                                         if boxdir ~= pos_r then

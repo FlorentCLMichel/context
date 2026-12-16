@@ -1,5 +1,12 @@
 % interface=english language=uk signal=squid
 
+% author    : Hans Hagen (and others when mentioned below)
+% copyright : PRAGMA ADE & ConTeXt Development Team
+% license   : Creative Commons Attribution ShareAlike 4.0 International
+% origin    : the ConTeXt distribution
+% comment   : see mreadme.pdf for detail
+% comment   : this also applies to embedded (typeset) files
+
 % The first version of this manual showed up in \MKII\ and it was later adapted
 % to \MKIV. Maintainance shifted from Ton Otten to Willi Egger but Ton is still
 % involved. The manual also tells a bit about Hasself NL, the place where Ton

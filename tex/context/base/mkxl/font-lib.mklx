@@ -93,6 +93,7 @@
 % shapes
 
 \registerctxluafile{font-shp}{autosuffix}
+\registerctxluafile{font-ren}{autosuffix}
 
 % so far
 
@@ -111,6 +112,7 @@
 
 \registerctxluafile{font-def}{autosuffix}
 \registerctxluafile{font-ctx}{autosuffix} % after def as it overloads
+\registerctxluafile{font-dsz}{autosuffix} % experimental design size variants
 
 % extensions, order matters
 
@@ -124,7 +126,12 @@
 \registerctxluafile{font-imp-math}{autosuffix}
 \registerctxluafile{font-imp-notused}{}
 \registerctxluafile{font-imp-effects}{autosuffix}
-\registerctxluafile{font-imp-quality}{autosuffix}
+
+\registerctxluafile{font-pek}{autosuffix}
+\registerctxluafile{hand-imp-quality}{autosuffix}
+\registerctxluafile{hand-imp-identify}{autosuffix}
+\registerctxluafile{hand-imp-math}{autosuffix}
+
 \registerctxluafile{font-imp-italics}{autosuffix}
 \registerctxluafile{font-imp-dimensions}{autosuffix}
 \registerctxluafile{font-imp-spacekerns}{}
@@ -134,6 +141,7 @@
 \registerctxluafile{font-imp-sanitize}{autosuffix} % fixes for indic fonts
 \registerctxluafile{font-imp-digits}{autosuffix}
 \registerctxluafile{font-imp-compound}{autosuffix}
+\registerctxluafile{font-imp-collapse}{autosuffix}
 
 \registerctxluafile{font-imp-tracing}{autosuffix} % comes last!
 

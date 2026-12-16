@@ -1,0 +1,2560 @@
+%D \module
+%D   [       file=meta-imp-tilings,
+%D        version=2026.12.02,
+%D          title=\METAPOST\ Graphics,
+%D       subtitle=Tilings,
+%D         author=Claude, with instructions by Mikael Sundqvist,
+%D           date=\currentdate,
+%D      copyright={PRAGMA ADE \& \CONTEXT\ Development Team}]
+%C
+%C This module is part of the \CONTEXT\ macro||package and is
+%C therefore copyrighted by \PRAGMA. See mreadme.pdf for
+%C details.
+
+%D This module draws tilings: the Archimedean tilings (\type {archimedean}) and their
+%D Laves duals (\type {laves}), the fifteen kinds of convex pentagon that tile (\type
+%D {pentagon}), the chair (\type {chair}) and the sphinx (\type {sphinx}), Penrose
+%D rhombs (\type {penrose}) and the Robinson triangles they are made of (\type
+%D {robinson}), Penrose kites and darts (\type {kites}), the golden bee (\type
+%D {goldenbee}), the squares and rhombs of Ammann and Beenker (\type {ammannbeenker}),
+%D the rhomb tilings of a multigrid (\type {multigrid}), the Tübingen triangles (\type
+%D {tuebingen}), Danzer's triangles (\type {danzer}), pinwheels (\type {pinwheel}), hats
+%D (\type {hat}), spectres (\type {spectre}) and the tilings built on their supertiles
+%D with hats and turtles (\type {hatturtle}, \type {turtlehat}) or hexagons (\type
+%D {spectrehex}), and tilings of your own. They are generated in \LUA\ and drawn in
+%D \METAPOST. A tile is a prototype, a polygon in tile units, placed by a transform, and
+%D only the tiles that meet the window are generated. The \type {unit} is usually the
+%D length of an edge. Each tiling is a fixed infinite one and the window, centered at
+%D the origin, shows part of it: a larger window shows more of the same tiling, with
+%D tiles of the same size.
+%D
+%D A tiling of your own is defined with \type {lmt_definetiling}: its prototypes and
+%D either rules (a substitution: the children of a prototype in that prototype blown up)
+%D or a lattice (one period and two vectors). The tiles of any tiling can get shapes of
+%D your own (\type {shapes}, a path per prototype through its corners, or \type {edge},
+%D one curve for all edges). Definitions and shapes are checked, and what does not fit
+%D is reported, with the reason.
+%D
+%D The library is loaded with \type {\useMPlibrary[tilings]}. At the \METAPOST\ end
+%D there is \type {lmt_tiling}. With \type {method = "store"} nothing is drawn and the
+%D tiles can be fetched with \type {tilingcount}, \type {tilingkind}, \type
+%D {tilingclass}, \type {tilinglabel}, \type {tilingtransform}, \type {tilingshape},
+%D \type {tilingcenter}, \type {tilingprototypes}, \type {tilingprototype} and \type
+%D {tilingcorner}. The supertiles of the levels asked for with \type {supertiles} are
+%D fetched with \type {tilingsupercount}, \type {tilingsuper}, \type {tilingsupertype},
+%D \type {tilingsuperclass} and \type {tilingsuperoutline}, and the borders between them
+%D with \type {tilingbordercount} and \type {tilingborder}. Decorations (the arcs of the
+%D Penrose tilings and the Ammann bars of the rhombs) come with \type
+%D {tilingdecorations}, \type {tilingdecoration} and \type {tilingdecorationclass}, and
+%D the tiles of each fill color, as they are drawn, with \type {tilingfillcount} and
+%D \type {tilingfilltile}.
+%D
+%D Tiles can be decorated (arcs, bars), drawn with a gap between them, jittered by a
+%D noise field and warped by a macro of the user. Jitter and warps only depend on where
+%D a point is, so neighbours keep their common edges (as long as both sides of an edge
+%D have the same knots) and a larger window shows the same tiles. A warp that pulls
+%D tiles in from outside the window needs a \type {margin}.
+%D
+%D Credits. The eleven Archimedean tilings are those of Johannes Kepler (Harmonices
+%D Mundi, 1619), their duals are named after Fritz Laves (1931), and the chair is one of
+%D the rep|-|tiles of Solomon Golomb (\quotation {Replicating figures in the plane}, 1964).
+%D The fifteen kinds of convex pentagon that tile were found by Karl Reinhardt (1918),
+%D Richard B.~Kershner (1968), Richard E.~James III (1975), Marjorie Rice (1976 and
+%D 1977), Rolf Stein (1985) and Casey Mann, Jennifer McLoud|-|Mann and David Von Derau
+%D (2015), and Michaël Rao showed that there are no others (2017). Their tilings follow
+%D the chart by Ed Pegg Jr (public domain) and the drawing of the fifteenth by Tom Ruen
+%D (CC BY-SA 4.0) on Wikimedia Commons, computed again from the conditions; the full
+%D references are in the Credits section of the manual below.
+%D The Penrose tilings are made with the triangles of Raphael Robinson, using
+%D the subdivision rules as written up by Jeff Preshing in \quotation {Penrose tiling
+%D explained} (2011). The hat is from \quotation {An aperiodic monotile} by David Smith,
+%D Joseph Samuel Myers, Craig S.~Kaplan and Chaim Goodman|-|Strauss (2023), the spectre
+%D from \quotation {A chiral aperiodic monotile} by the same authors (2023). Their
+%D constructions are ports of hatviz (\type {https://github.com/isohedral/hatviz}) and
+%D spectreviz (\type {https://cs.uwaterloo.ca/~csk/spectre/}) by Craig S.~Kaplan, which
+%D come with a BSD 3|-|Clause license: see \type {meta-imp-tilings.lmt}. The hats with
+%D turtles, the turtles with hats and the hexagons built on the supertiles of the
+%D spectre are ports of spectreviz too. The pinwheel is from \quotation {The pinwheel
+%D tilings of the plane} by Charles Radin (1994), after a dissection by John Conway. The
+%D sphinx tiling is from \quotation {The sphinx: a limit|-|periodic tiling of the plane} by
+%D Claude Godrèche (1989). The multigrid is from \quotation {Algebraic theory of
+%D Penrose's non|-|periodic tilings of the plane} by Nicolaas Govert de Bruijn (1981);
+%D with four grids it gives the tiling of Robert Ammann and of F.~P.~M.~Beenker
+%D (\quotation {Algebraic theory of non|-|periodic tilings of the plane by two simple
+%D building blocks: a square and a rhombus}, 1982), which also comes as a substitution
+%D with the rules of the PostScript program \type {oct.ps} by Franz Gähler (\type
+%D {https://www.math.uni-bielefeld.de/~gaehler/tilings_ps.html}). The golden bee is
+%D Ammann's tiling A2 from \quotation {Tilings and patterns} by Branko Grünbaum and G.~C.
+%D Shephard (1987), where Ammann's bars appear too; the name is from \quotation {A note
+%D on aperiodic Ammann tiles} by Shigeki Akiyama (2012). The bars on the rhombs are
+%D drawn as in \quotation {Penrose tiles talk across miles} by David Austin (AMS feature
+%D column, 2005), and as Uli Gaenshirt describes them in \quotation {Ammann grid and knot
+%D structure of a quasiperiodic Girih pattern} (Bridges, 2024). The Tübingen triangles
+%D are from \quotation {Planar patterns with fivefold symmetry as sections of periodic
+%D structures in 4|-|space} by Michael Baake, Peter Kramer, Martin Schlottmann and
+%D Dieter Zeidler (1990), Danzer's triangles from \quotation {A construction of
+%D inflation rules based on $n$|-|fold symmetry} by Klaus|-|Peter Nischke and Ludwig
+%D Danzer (1996). The rules of these three are those of the Tilings Encyclopedia of Dirk
+%D Frettlöh, Franz Gähler and Edmund Harriss (\type
+%D {https://tilings.math.uni-bielefeld.de}).
+
+\registerctxluafile{meta-imp-tilings}{autosuffix}
+
+%D The default colors of the families.
+
+\definecolor[tiling:thin] [r=.36,g=.50,b=.70]
+\definecolor[tiling:thick][r=.94,g=.84,b=.62]
+\definecolor[tiling:kite] [r=.94,g=.84,b=.62]
+\definecolor[tiling:dart] [r=.36,g=.50,b=.70]
+\definecolor[tiling:arc:1][r=.75,g=.15,b=.10]
+\definecolor[tiling:arc:2][r=.10,g=.40,b=.25]
+\definecolor[tiling:bar]  [s=.15]
+
+%D The colors of the hats are those of hatviz by Craig S.\ Kaplan, those of the spectres
+%D are from figure 5.3 of the paper, as in spectreviz.
+
+\definecolor[tiling:hat:H1][r=.000,g=.537,b=.831]
+\definecolor[tiling:hat:H] [r=.580,g=.804,b=.922]
+\definecolor[tiling:hat:T] [s=.984]
+\definecolor[tiling:hat:P] [s=.980]
+\definecolor[tiling:hat:F] [s=.749]
+
+\definecolor[tiling:spectre:Gamma] [r=.796,g=.616,b=.494]
+\definecolor[tiling:spectre:Delta] [r=.639,g=.588,b=.522]
+\definecolor[tiling:spectre:Theta] [r=.816,g=.843,b=.588]
+\definecolor[tiling:spectre:Lambda][r=.722,g=.804,b=.698]
+\definecolor[tiling:spectre:Xi]    [r=.827,g=.694,b=.565]
+\definecolor[tiling:spectre:Pi]    [r=.855,g=.773,b=.631]
+\definecolor[tiling:spectre:Sigma] [r=.749,g=.573,b=.494]
+\definecolor[tiling:spectre:Phi]   [r=.894,g=.835,b=.655]
+\definecolor[tiling:spectre:Psi]   [r=.878,g=.875,b=.612]
+
+\startMPextensions
+
+    newscriptindex mfid_tiling_generate  ; mfid_tiling_generate  := scriptindex "tiling_generate" ;
+    newscriptindex mfid_tilingcount      ; mfid_tilingcount      := scriptindex "tilingcount" ;
+    newscriptindex mfid_tilingkind       ; mfid_tilingkind       := scriptindex "tilingkind" ;
+    newscriptindex mfid_tilingclass      ; mfid_tilingclass      := scriptindex "tilingclass" ;
+    newscriptindex mfid_tilinglabel      ; mfid_tilinglabel      := scriptindex "tilinglabel" ;
+    newscriptindex mfid_tilingtransform  ; mfid_tilingtransform  := scriptindex "tilingtransform" ;
+    newscriptindex mfid_tilingshape      ; mfid_tilingshape      := scriptindex "tilingshape" ;
+    newscriptindex mfid_tilingprototypes ; mfid_tilingprototypes := scriptindex "tilingprototypes" ;
+    newscriptindex mfid_tilingprototype  ; mfid_tilingprototype  := scriptindex "tilingprototype" ;
+
+    newscriptindex mfid_tilingsupercount   ; mfid_tilingsupercount   := scriptindex "tilingsupercount" ;
+    newscriptindex mfid_tilingsuper        ; mfid_tilingsuper        := scriptindex "tilingsuper" ;
+    newscriptindex mfid_tilingsupertype    ; mfid_tilingsupertype    := scriptindex "tilingsupertype" ;
+    newscriptindex mfid_tilingsuperclass   ; mfid_tilingsuperclass   := scriptindex "tilingsuperclass" ;
+    newscriptindex mfid_tilingsuperoutline ; mfid_tilingsuperoutline := scriptindex "tilingsuperoutline" ;
+    newscriptindex mfid_tilingbordercount  ; mfid_tilingbordercount  := scriptindex "tilingbordercount" ;
+    newscriptindex mfid_tilingborder       ; mfid_tilingborder       := scriptindex "tilingborder" ;
+
+    newscriptindex mfid_tilingdecorations     ; mfid_tilingdecorations     := scriptindex "tilingdecorations" ;
+    newscriptindex mfid_tilingdecoration      ; mfid_tilingdecoration      := scriptindex "tilingdecoration" ;
+    newscriptindex mfid_tilingdecorationclass ; mfid_tilingdecorationclass := scriptindex "tilingdecorationclass" ;
+
+    newscriptindex mfid_tilingfillcount ; mfid_tilingfillcount := scriptindex "tilingfillcount" ;
+    newscriptindex mfid_tilingfilltile  ; mfid_tilingfilltile  := scriptindex "tilingfilltile" ;
+
+    newscriptindex mfid_tilingcorner  ; mfid_tilingcorner  := scriptindex "tilingcorner" ;
+    newscriptindex mfid_tilingcenter  ; mfid_tilingcenter  := scriptindex "tilingcenter" ;
+    newscriptindex mfid_tiling_define ; mfid_tiling_define := scriptindex "tiling_define" ;
+
+    def tilingcount      = runscript mfid_tilingcount      enddef ;
+    def tilingkind       = runscript mfid_tilingkind       enddef ;
+    def tilingclass      = runscript mfid_tilingclass      enddef ;
+    def tilinglabel      = runscript mfid_tilinglabel      enddef ;
+    def tilingtransform  = runscript mfid_tilingtransform  enddef ;
+    def tilingshape      = runscript mfid_tilingshape      enddef ;
+    def tilingprototypes = runscript mfid_tilingprototypes enddef ;
+    def tilingprototype  = runscript mfid_tilingprototype  enddef ;
+
+    def tilingsupercount   = runscript mfid_tilingsupercount   enddef ; % name level
+    def tilingsuper        = runscript mfid_tilingsuper        enddef ; % name level tile
+    def tilingsupertype    = runscript mfid_tilingsupertype    enddef ; % name level supertile
+    def tilingsuperclass   = runscript mfid_tilingsuperclass   enddef ; % name level supertile
+    def tilingsuperoutline = runscript mfid_tilingsuperoutline enddef ; % name level supertile
+    def tilingbordercount  = runscript mfid_tilingbordercount  enddef ; % name level
+    def tilingborder       = runscript mfid_tilingborder       enddef ; % name level border
+
+    def tilingdecorations     = runscript mfid_tilingdecorations     enddef ; % name kind
+    def tilingdecoration      = runscript mfid_tilingdecoration      enddef ; % name kind index
+    def tilingdecorationclass = runscript mfid_tilingdecorationclass enddef ; % name kind index
+
+    def tilingfillcount = runscript mfid_tilingfillcount enddef ; % name color
+    def tilingfilltile  = runscript mfid_tilingfilltile  enddef ; % name color index
+
+    def tilingcorner = runscript mfid_tilingcorner enddef ; % name kind corner
+    def tilingcenter = runscript mfid_tilingcenter enddef ; % name tile
+
+    % The window is a rectangle of the given width and height centered at the origin,
+    % or any closed path. With clip false the tiles whose center lies inside are drawn
+    % whole. A level larger than zero draws that supertile instead (supertile is its
+    % type). Tiles are colored by class, by the class of their supertile of the given
+    % colorlevel or not at all, and the colors are names; the family has defaults. Each
+    % entry of supertiles draws the borders of the supertiles of a level: its keys are
+    % level, rulethickness (three times that of the edges, and 0 draws nothing),
+    % drawcolor (that of the edges) and boundary, the outline of the supertile (the
+    % default when the family has them, is not a lattice and the tiles are neither
+    % jittered nor warped) or along the tiles ("tiles").
+
+    presetparameters "tiling" [
+        alternative         = "penrose",  % archimedean laves pentagon chair sphinx robinson
+                                          % kites goldenbee ammannbeenker multigrid
+                                          % tuebingen danzer pinwheel hat spectre hatturtle
+                                          % turtlehat spectrehex
+        unit                = 5mm,        % edge length
+        width               = 6cm,
+        height              = 4cm,
+      % path                = fullcircle, % instead of width and height
+        clip                = true,
+        level               = 0,
+        supertile           = "",
+      % curved              = true,       % spectre: curved (default) or straight edges
+        coloring            = "class",    % supertile none
+        colorlevel          = 1,
+        fillcolors          = { },
+        supertiles          = { },
+        drawcolor           = "black",
+        rulethickness       = .2pt,
+        decoration          = "",         % arcs bars
+        decorationcolors    = { },
+        decorationthickness = 1pt,
+        gap                 = 0,          % between tiles
+        jitter              = 0,          % the largest shift of a coordinate by noise
+        warp                = "",         % the name of a macro that maps a pair to a pair
+        shapes              = { },        % paths through the corners of the prototypes
+      % edge                = path,       % from (0,0) to (1,0), on every edge
+      % vertex              = "3.4.6.4",  % archimedean and laves: the polygons around a corner
+      % type                = 1,          % pentagon: one of the fifteen kinds, 1 to 15
+      % grids               = 5,          % multigrid: the number of families of lines
+      % offsets             = { },        % multigrid: their shifts
+        margin              = 0,          % tiles are taken from this much around the window
+        name                = "tiling",
+        method              = "picture",  % store
+    ] ;
+
+    def lmt_tiling = applyparameters "tiling" "lmt_do_tiling" enddef ;
+
+    vardef lmt_do_tiling =
+        pushparameters "tiling" ;
+        runscript mfid_tiling_generate ;
+        if (getparameter "method") = "store" :
+            popparameters ;
+        else :
+            image (
+                mfun_tiling_draw ;
+                popparameters ;
+            )
+        fi
+    enddef ;
+
+    % A tiling of your own: prototypes (closed paths) and either rules or a lattice.
+    % The rules of a prototype are a list of its children, each a prototype placed by a
+    % transform (turns, mirrors and shifts) in the prototype that is inflated once. A
+    % lattice is two vectors, and a period the tiles that it repeats: placed prototypes,
+    % by default every prototype once, as it is.
+
+    presetparameters "definetiling" [
+        name       = "",
+        inflation  = 2,
+        prototypes = { },
+        rules      = { },
+      % lattice    = { (1,0), (0,1) },
+      % period     = { [ prototype = 1, transform = identity ] },
+        classes    = { },
+        fillcolors = { },
+    ] ;
+
+    def lmt_definetiling = applyparameters "definetiling" "lmt_do_definetiling" enddef ;
+
+    vardef lmt_do_definetiling =
+        runscript mfid_tiling_define ;
+    enddef ;
+
+    % Paths are walked with within, which keeps track of where it is: pathpoint and its
+    % controls are those of the current point, deltapoint 1 is the next one (and on a
+    % cycle the first one after the last), while point i of p counts from the start.
+
+    % The curved edges of the spectre, as in spectreviz: each edge becomes a cubic with
+    % its controls at .33 and .67 of the edge, moved sideways by .6 of its length, to
+    % alternating sides. The neighbour along an edge has the other side there, so the
+    % curves fit.
+
+    vardef mfun_tiling_curved(expr p) =
+        save d ; pair d ;
+        for i within p :
+            hide (
+                d := ((deltapoint 1 - pathpoint) rotated 90) scaled (if odd i : .6 else : -.6 fi) ;
+            )
+            pathpoint .. controls (pathpoint + .33(deltapoint 1 - pathpoint) + d)
+                and (pathpoint + .67(deltapoint 1 - pathpoint) + d) ..
+        endfor cycle
+    enddef ;
+
+    % A gap between tiles: the edges of a prototype (a polygon) move inwards by half the
+    % gap and meet in new corners. Two edges in line (the long edge of a hat is split)
+    % just move.
+
+    vardef mfun_tiling_inset(expr p, d) =
+        save s, e ;
+        s := 0 ;
+        for i within p :
+            s := s + (pathpoint crossprod (deltapoint 1)) ;
+        endfor
+        e := if s < 0 : -d else : d fi ;
+        for i within p :
+            mfun_tiling_corner(deltapoint -1,pathpoint,deltapoint 1,e) --
+        endfor cycle
+    enddef ;
+
+    vardef mfun_tiling_corner(expr a, b, c, e) = % corner b of edges a b and b c, moved in
+        save u, v, x ; pair u, v, x ;
+        u := e * (unitvector(b - a) rotated 90) ;
+        v := e * (unitvector(c - b) rotated 90) ;
+        if abs(unitvector(b - a) crossprod unitvector(c - b)) < 1/1000 :
+            b + v
+        else :
+            x = whatever[a + u,b + u] ;
+            x = whatever[b + v,c + v] ;
+            x
+        fi
+    enddef ;
+
+    % Disturbances. Jitter moves each point of a path, and its controls with it, by a
+    % smooth noise field of the given strength and scale; the move of the next point is
+    % kept for the next round, and on a cycle that of the first point for the last. A
+    % warp is a macro of the user that maps a point to a point; it gets paths with each
+    % segment cut in eight (in a helper, as pathpoint and its kin belong to the loop
+    % within, not to one inside it). Both only depend on where a point is, so neighbours
+    % keep sharing their edges (when both sides have the same knots) and a larger window
+    % changes nothing.
+
+    vardef mfun_tiling_moved(expr p, a, s) = % by the noise at p
+        a * (perlinnoise(xpart p / s + .37,ypart p / s + .19,.5), perlinnoise(xpart p / s + .37,ypart p / s + .19,7.5))
+    enddef ;
+
+    vardef mfun_tiling_jittered(expr q, a, s) =
+        save d, e, f ; pair d, e, f ;
+        for i within q :
+            hide (
+                if pathfirst :
+                    d := mfun_tiling_moved(pathpoint,a,s) ;
+                    f := d ;
+                fi
+                e := if pathlast : f else : mfun_tiling_moved(deltapoint 1,a,s) fi ;
+            )
+            (pathpoint + d)
+            if not pathlast :
+                .. controls (pathpostcontrol + d) and (deltaprecontrol 1 + e) ..
+            elseif cycle q :
+                .. controls (pathpostcontrol + d) and (deltaprecontrol 1 + e) .. cycle
+            fi
+            hide (
+                d := e ;
+            )
+        endfor
+    enddef ;
+
+    vardef mfun_tiling_warped(expr q) =
+        for i within q :
+            if (not pathlast) or (cycle q) :
+                mfun_tiling_cut(pathpoint .. controls pathpostcontrol and (deltaprecontrol 1) .. (deltapoint 1)) &
+            fi
+        endfor
+        if cycle q : cycle else : nocycle fi
+    enddef ;
+
+    vardef mfun_tiling_cut(expr s) = % a segment in eight, warped
+        mfun_tiling_warp(point 0 of s) for j=1 upto 8 : .. mfun_tiling_warp(point (j/8) of s) endfor
+    enddef ;
+
+    % The warp of the user sees the variables that the macros around it save, so these
+    % macros save none, and the drawing below saves only names of two letters.
+
+    vardef mfun_tiling_disturbed(expr q, a, s, w) =
+        if a > 0 :
+            mfun_tiling_jittered(if w : mfun_tiling_warped(q) else : q fi,a,s)
+        elseif w :
+            mfun_tiling_warped(q)
+        else :
+            q
+        fi
+    enddef ;
+
+    % What is drawn in one color is drawn as one path, made with &&: the tiles as one
+    % path per fill color, all their edges as one path (made of those), the decorations
+    % as one path per color and the borders of supertiles as one path per level. Such a
+    % path is one object to MetaPost and in the PDF, which saves the work of an object per
+    % tile (faster for polygons, about even for curves, a larger PDF), and a transparent
+    % color is laid once, also where tiles meet. It needs a
+    % part, so a color that no tile has is skipped. The tiles of each fill color come
+    % from Lua, and each tile is shaped, placed and disturbed once, as a part of the
+    % path of its color; the edges are made of those paths (an array of a path per tile
+    % would be slow, as MetaPost looks up an element by counting). The PDF then holds
+    % each tile twice, far apart, which compresses less well than a fill with its edges
+    % right after it, but only so can a transparent color be laid once. Colors are
+    % names, as in lmt_chart, so they can be fetched once. The prototypes are shaped
+    % once: ps[] as drawn (with gap and curves), bs[] for the borders (only curves).
+    % This helper sees the variables of the drawing macro.
+
+    vardef mfun_tiling_tile(expr i) =
+        if ds :
+            mfun_tiling_disturbed(ps[tilingkind nm i] transformed (tilingtransform nm i),jt,js,wp)
+        else :
+            ps[tilingkind nm i] transformed (tilingtransform nm i)
+        fi
+    enddef ;
+
+    vardef mfun_tiling_draw =
+        save nm, cg, kd, lv, un, lw, nc, fc, dc, sc, pn, sp, br, ps, bs, tp, wn, tf,
+            jt, js, wp, ds, nd, dp, dl, dh, nk, dk, dn, fd, nf, fl ;
+        string nm, cg, fc[], dc, sc, dk[] ; pen pn, sp, dn ; pair br ;
+        path ps[], bs[], tp[], wn, dp[][] ; transform tf ; boolean wp, ds, fd, dh[][], fl ;
+        nm := getparameter "name" ;
+        un := getparameter "unit" ;
+        cg := getparameter "coloring" ;
+        lw := getparameter "rulethickness" ;
+        dc := getparameter "drawcolor" ;
+        pn := pencircle scaled lw ;
+        jt := getparameter "jitter" ;
+        js := 2un ;
+        wp := (getparameter "warp") <> "" ;
+        ds := wp or (jt > 0) ;
+        if wp :
+            scantokens("def mfun_tiling_warp = " & (getparameter "warp") & " enddef ;") ;
+        fi
+        if jt > 0 :
+            lmt_load_mlib_eff ;
+        fi
+        nc := getparametercount "fillcolors" ;
+        for i=1 upto nc :
+            fc[i] := getparameter "fillcolors" i ;
+        endfor
+        for i=1 upto tilingprototypes nm :
+            bs[i] := tilingprototype nm i ;
+            ps[i] := bs[i] ;
+            if (getparameter "gap") > 0 :
+                ps[i] := mfun_tiling_inset(ps[i],(getparameter "gap")/(2un)) ;
+            fi
+            if getparameter "curved" :
+                ps[i] := mfun_tiling_curved(ps[i]) ;
+                bs[i] := mfun_tiling_curved(bs[i]) ;
+            fi
+        endfor
+        fl := (cg = "class") or (cg = "supertile") ;
+        if fl or (lw > 0) :
+            nf := if fl : nc else : 1 fi ;
+            for c=1 upto nf :
+                if (tilingfillcount nm c) > 0 :
+                    tp[c] := for j=1 upto tilingfillcount nm c :
+                        mfun_tiling_tile(tilingfilltile nm c j) &&
+                    endfor nocycle ;
+                    if fl :
+                        fill tp[c] && cycle withcolor fc[c] ;
+                    fi
+                fi
+            endfor
+            if (lw > 0) and ((tilingcount nm) > 0) :
+                draw for c=1 upto nf : if known tp[c] : tp[c] && fi endfor cycle withpen pn withcolor dc ;
+            fi
+        fi
+        if (getparameter "decoration") <> "" :
+            dn := pencircle scaled (getparameter "decorationthickness") ;
+            nk := getparametercount "decorationcolors" ;
+            for i=1 upto nk :
+                dk[i] := getparameter "decorationcolors" i ;
+            endfor
+            for i=1 upto tilingprototypes nm :
+                nd[i] := tilingdecorations nm i ;
+                for c=1 upto nk :
+                    dh[i][c] := false ;
+                endfor
+                for j=1 upto nd[i] :
+                    dp[i][j] := tilingdecoration nm i j ;
+                    dl[i][j] := ((tilingdecorationclass nm i j) - 1) mod nk + 1 ; % its color
+                    dh[i][dl[i][j]] := true ;
+                endfor
+            endfor
+            for c=1 upto nk :
+                fd := false ;
+                for i=1 upto tilingcount nm :
+                    kd := tilingkind nm i ;
+                    fd := dh[kd][c] ;
+                    exitif fd ;
+                endfor
+                if fd :
+                    draw
+                        for i=1 upto tilingcount nm :
+                            hide (
+                                kd := tilingkind nm i ;
+                                tf := tilingtransform nm i ;
+                            )
+                            for j=1 upto nd[kd] :
+                                if dl[kd][j] = c :
+                                    mfun_tiling_disturbed(dp[kd][j] transformed tf,jt,js,wp) &&
+                                fi
+                            endfor
+                        endfor nocycle
+                        withpen dn withcolor dk[c] ;
+                fi
+            endfor
+        fi
+        % The borders of supertiles go on top: their outlines, or edges of the tiles (as
+        % curved as the tiles are). A variable after the name has to be fenced, as nm lv
+        % would be the variable nm.lv. Borders of thickness 0 are not drawn, like edges.
+        for i=1 upto getparametercount "supertiles" :
+            if (getparameter "supertiles" i "rulethickness") > 0 :
+                lv := getparameter "supertiles" i "level" ;
+                sp := pencircle scaled (getparameter "supertiles" i "rulethickness") ;
+                sc := getparameter "supertiles" i "drawcolor" ;
+                if (getparameter "supertiles" i "boundary") = "outline" :
+                    if (tilingsupercount nm (lv)) > 0 :
+                        draw
+                            for j=1 upto tilingsupercount nm (lv) :
+                                mfun_tiling_disturbed(tilingsuperoutline nm (lv) j,jt,js,wp) &&
+                            endfor nocycle
+                            withpen sp withcolor sc ;
+                    fi
+                elseif (tilingbordercount nm (lv)) > 0 :
+                    draw
+                        for j=1 upto tilingbordercount nm (lv) :
+                            hide (
+                                br := tilingborder nm (lv) j ;
+                                kd := tilingkind nm (xpart br) ;
+                            )
+                            mfun_tiling_disturbed(
+                                subpath (tilingcorner nm (kd) (ypart br), tilingcorner nm (kd) (ypart br + 1)) of (bs[kd] transformed (tilingtransform nm (xpart br))),
+                                jt,js,wp) &&
+                        endfor nocycle
+                        withpen sp withcolor sc ;
+                fi
+            fi
+        endfor
+        if (getparameter "level") <= 0 :
+            if getparameter "clip" :
+                wn := if hasparameter "path" : getparameter "path" else : fullsquare xyscaled (getparameter "width", getparameter "height") fi ;
+                clip currentpicture to wn ;
+                setbounds currentpicture to wn ;
+            fi
+        fi
+    enddef ;
+
+    permanent
+        lmt_tiling,
+        tilingcount, tilingkind, tilingclass, tilinglabel, tilingfillcount, tilingfilltile,
+        tilingtransform, tilingshape, tilingprototypes, tilingprototype,
+        tilingsupercount, tilingsuper, tilingsupertype, tilingsuperclass, tilingsuperoutline,
+        tilingbordercount, tilingborder,
+        tilingdecorations, tilingdecoration, tilingdecorationclass,
+        tilingcorner, tilingcenter, lmt_definetiling ;
+
+\stopMPextensions
+
+\continueifinputfile{meta-imp-tilings.mkxl}
+
+\usemodule[article-basic]
+
+\enableexperiments[metapost.optimizelines]
+
+\setupbodyfont[plex,ss,10pt]
+
+\setupwhitespace[medium]
+
+\setuphead
+  [section]
+  [style=\tfb]
+
+\setuppagenumbering
+  [location=footer]
+
+\usemodule[scite]
+
+\setuptyping
+  [option=TEX,
+   style=\switchtobodyfont[9pt]\tt]
+
+\setupcombination
+  [style=\tfx]
+
+% The cover: hats with a gap on a page background. The hats of T and P are white, as in
+% hatviz, and would vanish in the gaps, so here they are light gray.
+
+\definecolor[cover:T][s=.90]
+\definecolor[cover:P][s=.84]
+
+\starttext
+
+\startMPpage[pagestate=start]
+  StartPage ;
+    draw lmt_tiling [
+        alternative   = "hat", unit = 3mm, gap = .7mm, rulethickness = 0,
+        width         = PaperWidth, height = PaperWidth,
+        fillcolors    = { "tiling:hat:H1", "tiling:hat:H", "cover:T", "cover:P", "tiling:hat:F" }
+    ] shifted (PaperWidth/2, PaperHeight - PaperWidth/2) ;
+    draw textext("\bf TILINGS")
+        xsized (PaperWidth - 20mm)
+        shifted (PaperWidth/2, (PaperHeight - PaperWidth)/2)
+        withcolor "tiling:hat:H1" ;
+  StopPage ;
+\stopMPpage
+
+
+\startsection[title={Introduction}]
+
+This library draws tilings of the plane: the periodic tilings of Kepler and Laves, the
+fifteen kinds of convex pentagon that tile, tilings by substitution like the chair and
+the sphinx, the tilings of Penrose and of Ammann, the rhombs of de Bruijn's multigrids,
+tilings made as models of quasicrystals, the pinwheel, the hat and the spectre, and
+tilings of your own. The library is loaded with
+
+\starttyping
+\useMPlibrary[tilings]
+\stoptyping
+
+after which \type {lmt_tiling} draws a tiling in a window. The window, here a square of
+2.8cm, is centered at the origin, the \type {unit} is usually the length of an edge and
+\type {alternative} is the tiling.
+
+\startbuffer
+\startMPcode
+    draw lmt_tiling [ alternative = "hat", unit = 1.5mm, width = 2.8cm, height = 2.8cm ] ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer
+
+\startlinecorrection
+\midaligned{\startcombination[4*4]
+    {\startMPcode draw lmt_tiling [ alternative = "archimedean", unit = 2.5mm, width = 2.8cm, height = 2.8cm ] ; \stopMPcode} {\type {archimedean}}
+    {\startMPcode draw lmt_tiling [ alternative = "laves", vertex = "3.3.4.3.4", unit = 3mm, width = 2.8cm, height = 2.8cm ] ; \stopMPcode} {\type {laves}}
+    {\startMPcode draw lmt_tiling [ alternative = "pentagon", type = 9, unit = 3mm, width = 2.8cm, height = 2.8cm ] ; \stopMPcode} {\type {pentagon}}
+    {\startMPcode draw lmt_tiling [ alternative = "chair", unit = 2mm, width = 2.8cm, height = 2.8cm ] ; \stopMPcode} {\type {chair}}
+    {\startMPcode draw lmt_tiling [ alternative = "sphinx", unit = 2mm, width = 2.8cm, height = 2.8cm ] ; \stopMPcode} {\type {sphinx}}
+    {\startMPcode draw lmt_tiling [ alternative = "penrose", unit = 3mm, width = 2.8cm, height = 2.8cm ] ; \stopMPcode} {\type {penrose}}
+    {\startMPcode draw lmt_tiling [ alternative = "kites", unit = 4mm, width = 2.8cm, height = 2.8cm ] ; \stopMPcode} {\type {kites}}
+    {\startMPcode draw lmt_tiling [ alternative = "goldenbee", unit = 3mm, width = 2.8cm, height = 2.8cm ] ; \stopMPcode} {\type {goldenbee}}
+    {\startMPcode draw lmt_tiling [ alternative = "ammannbeenker", unit = 3mm, width = 2.8cm, height = 2.8cm ] ; \stopMPcode} {\type {ammannbeenker}}
+    {\startMPcode draw lmt_tiling [ alternative = "multigrid", grids = 7, unit = 3mm, width = 2.8cm, height = 2.8cm ] ; \stopMPcode} {\type {multigrid}}
+    {\startMPcode draw lmt_tiling [ alternative = "tuebingen", unit = 4mm, width = 2.8cm, height = 2.8cm ] ; \stopMPcode} {\type {tuebingen}}
+    {\startMPcode draw lmt_tiling [ alternative = "danzer", unit = 4mm, width = 2.8cm, height = 2.8cm ] ; \stopMPcode} {\type {danzer}}
+    {\startMPcode draw lmt_tiling [ alternative = "pinwheel", unit = 2.5mm, width = 2.8cm, height = 2.8cm ] ; \stopMPcode} {\type {pinwheel}}
+    {\startMPcode draw lmt_tiling [ alternative = "hat", unit = 1.5mm, width = 2.8cm, height = 2.8cm ] ; \stopMPcode} {\type {hat}}
+    {\startMPcode draw lmt_tiling [ alternative = "spectre", unit = 2mm, width = 2.8cm, height = 2.8cm ] ; \stopMPcode} {\type {spectre}}
+    {\startMPcode draw lmt_tiling [ alternative = "hatturtle", unit = 1.2mm, width = 2.8cm, height = 2.8cm ] ; \stopMPcode} {\type {hatturtle}}
+\stopcombination}
+\stoplinecorrection
+
+The tiles are generated in \LUA, only those that meet the window, and drawn in
+\METAPOST, so the result is an ordinary picture that can be clipped and combined with
+other graphics. Each tiling is one fixed infinite tiling, and the window shows the part
+around the origin. A larger window shows more of the same tiling: with the default
+Penrose rhombs, the small window on the left is the middle of the large one on the
+right.
+
+\startbuffer
+\startMPcode
+    draw lmt_tiling [ unit = 2mm, width = 2cm, height = 2cm ] ;
+    draw lmt_tiling [ unit = 2mm, width = 6cm, height = 4cm ] shifted (6cm,0) ;
+    draw fullsquare scaled 2cm shifted (6cm,0)
+        withpen pencircle scaled 1pt withcolor "darkred" ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer \getbuffer
+
+The window can be any closed path. Here we only draw the edges, and with \type {clip
+= false} the tiles whose center lies inside are drawn whole.
+
+\startbuffer
+\startMPcode
+    draw lmt_tiling [
+        unit          = 3mm,
+        path          = fullcircle scaled 5cm,
+        coloring      = "none",
+        rulethickness = .4pt,
+    ] ;
+    draw lmt_tiling [
+        unit          = 3mm,
+        path          = fullcircle scaled 5cm,
+        clip          = false,
+        fillcolors    = { "lightgray", "darkgray" },
+        drawcolor     = "white",
+    ] shifted (6cm,0) ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer \getbuffer
+
+People have tiled floors and walls with repeating patterns since antiquity. That a set
+of tiles can cover the plane only without repeating was found in the 1960s: first with
+thousands of tiles, then with six, in the 1970s with two, and in 2023 with a single
+tile. The next sections follow this history. Each tiling comes with a few words on where
+it comes from and on how it is built, with a link for more. Then come supertiles,
+drawing tiles yourself, decorating and disturbing tiles, and making tilings and shapes
+of your own. All keys and accessors are listed at the end.
+
+\stopsection
+
+\startsection[title={Periodic tilings}]
+
+The oldest tilings repeat a period along two directions. Johannes Kepler showed in his
+Harmonices Mundi (1619) that there are exactly eleven tilings by regular polygons in
+which all corners look alike: three with a single polygon and eight Archimedean ones.
+They are named by the polygons around a corner, which is the key \type {vertex}: in
+\type {3.4.6.4} a triangle, a square, a hexagon and a square meet. The unit is the
+length of an edge, and the polygons are colored by their number of sides.
+
+\startbuffer
+\startMPcode
+    draw lmt_tiling [
+        alternative = "archimedean", vertex = "3.4.6.4",
+        unit = 4mm, width = TextWidth, height = 3cm
+    ] ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer \getbuffer
+
+\startlinecorrection
+\startcombination[6*2]
+    {\startMPcode draw lmt_tiling [ alternative = "archimedean", vertex = "3.3.3.3.3.3", unit = 2.5mm, width = 2.4cm, height = 2.4cm ] ; \stopMPcode} {\type {3.3.3.3.3.3}}
+    {\startMPcode draw lmt_tiling [ alternative = "archimedean", vertex = "4.4.4.4", unit = 2.5mm, width = 2.4cm, height = 2.4cm ] ; \stopMPcode} {\type {4.4.4.4}}
+    {\startMPcode draw lmt_tiling [ alternative = "archimedean", vertex = "6.6.6", unit = 2.5mm, width = 2.4cm, height = 2.4cm ] ; \stopMPcode} {\type {6.6.6}}
+    {\startMPcode draw lmt_tiling [ alternative = "archimedean", vertex = "3.3.3.3.6", unit = 2.5mm, width = 2.4cm, height = 2.4cm ] ; \stopMPcode} {\type {3.3.3.3.6}}
+    {\startMPcode draw lmt_tiling [ alternative = "archimedean", vertex = "3.3.3.4.4", unit = 2.5mm, width = 2.4cm, height = 2.4cm ] ; \stopMPcode} {\type {3.3.3.4.4}}
+    {\startMPcode draw lmt_tiling [ alternative = "archimedean", vertex = "3.3.4.3.4", unit = 2.5mm, width = 2.4cm, height = 2.4cm ] ; \stopMPcode} {\type {3.3.4.3.4}}
+    {\startMPcode draw lmt_tiling [ alternative = "archimedean", vertex = "3.4.6.4", unit = 2.5mm, width = 2.4cm, height = 2.4cm ] ; \stopMPcode} {\type {3.4.6.4}}
+    {\startMPcode draw lmt_tiling [ alternative = "archimedean", vertex = "3.6.3.6", unit = 2.5mm, width = 2.4cm, height = 2.4cm ] ; \stopMPcode} {\type {3.6.3.6}}
+    {\startMPcode draw lmt_tiling [ alternative = "archimedean", vertex = "3.12.12", unit = 2.5mm, width = 2.4cm, height = 2.4cm ] ; \stopMPcode} {\type {3.12.12}}
+    {\startMPcode draw lmt_tiling [ alternative = "archimedean", vertex = "4.6.12", unit = 2.5mm, width = 2.4cm, height = 2.4cm ] ; \stopMPcode} {\type {4.6.12}}
+    {\startMPcode draw lmt_tiling [ alternative = "archimedean", vertex = "4.8.8", unit = 2.5mm, width = 2.4cm, height = 2.4cm ] ; \stopMPcode} {\type {4.8.8}}
+    {} {}
+\stopcombination
+\stoplinecorrection
+
+A tiling of this kind is one period, repeated along two lattice vectors. Its dual has a
+corner in the middle of every polygon and a tile around every corner, through the
+middles of the polygons that meet there. The duals of the Archimedean tilings are named
+after Fritz Laves (1931) and use the same key: the dual of \type {3.3.4.3.4} is the
+Cairo tiling of pentagons. All tiles of such a dual are congruent. More on both, with
+figures of all of them, is in the chapter on mathematical background of Craig Kaplan's
+dissertation (2002): \hyphenatedurl
+{https://cs.uwaterloo.ca/~csk/other/phd/kaplan_diss_mathematics_print.pdf}.
+
+\startbuffer
+\startMPcode
+    draw lmt_tiling [
+        alternative = "laves", vertex = "3.3.4.3.4",
+        unit = 6mm, width = TextWidth, height = 3cm
+    ] ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer \getbuffer
+
+\startlinecorrection
+\startcombination[4*2]
+    {\startMPcode draw lmt_tiling [ alternative = "laves", vertex = "3.3.3.3.6", unit = 3mm, width = 3.5cm, height = 2.4cm ] ; \stopMPcode} {\type {3.3.3.3.6}}
+    {\startMPcode draw lmt_tiling [ alternative = "laves", vertex = "3.3.3.4.4", unit = 3mm, width = 3.5cm, height = 2.4cm ] ; \stopMPcode} {\type {3.3.3.4.4}}
+    {\startMPcode draw lmt_tiling [ alternative = "laves", vertex = "3.3.4.3.4", unit = 3mm, width = 3.5cm, height = 2.4cm ] ; \stopMPcode} {\type {3.3.4.3.4}}
+    {\startMPcode draw lmt_tiling [ alternative = "laves", vertex = "3.4.6.4", unit = 3mm, width = 3.5cm, height = 2.4cm ] ; \stopMPcode} {\type {3.4.6.4}}
+    {\startMPcode draw lmt_tiling [ alternative = "laves", vertex = "3.6.3.6", unit = 3mm, width = 3.5cm, height = 2.4cm ] ; \stopMPcode} {\type {3.6.3.6}}
+    {\startMPcode draw lmt_tiling [ alternative = "laves", vertex = "3.12.12", unit = 3mm, width = 3.5cm, height = 2.4cm ] ; \stopMPcode} {\type {3.12.12}}
+    {\startMPcode draw lmt_tiling [ alternative = "laves", vertex = "4.6.12", unit = 3mm, width = 3.5cm, height = 2.4cm ] ; \stopMPcode} {\type {4.6.12}}
+    {\startMPcode draw lmt_tiling [ alternative = "laves", vertex = "4.8.8", unit = 3mm, width = 3.5cm, height = 2.4cm ] ; \stopMPcode} {\type {4.8.8}}
+\stopcombination
+\stoplinecorrection
+
+\stopsection
+
+\startsection[title={Pentagons},reference=pentagons]
+
+A regular pentagon does not tile the plane, but many other convex pentagons do, all
+tiles being congruent. Karl Reinhardt found five kinds of them (1918) and Richard
+Kershner three more (1968). After Martin Gardner wrote about these in his column in
+Scientific American (July 1975), Richard James found one more the same year, and
+Marjorie Rice, an amateur mathematician who had read that column too, found four in 1976
+and 1977. Rolf Stein found one in 1985, and Casey Mann, Jennifer McLoud|-|Mann and David
+Von Derau the fifteenth in 2015, with a computer. With a computer too, Michaël Rao
+showed in 2017 that there are no others.
+
+A kind is given by conditions on the sides $a$ to $e$ and the angles $A$ to $E$ of the
+pentagon, where side $b$ runs from corner $A$ to corner $B$, $c$ from $B$ to $C$ and so
+on, and $a$ from $E$ back to $A$. Type 9, one of Marjorie Rice's, has $b = c = d = e$
+and $2A + C = D + 2E = 360$ degrees. Most kinds allow a range of shapes, and some allow
+several tilings. The key \type {type} picks one of the fifteen (the default is 1), with
+the periodic tiling of the chart that Ed Pegg Jr drew of the first fourteen and of Tom
+Ruen's drawing of the fifteenth. Their pentagons were made exact, as the nearest
+pentagons for which the conditions hold, and the tiles were glued together again along
+the corners and edges that they share. The unit is the mean length of a side, and the
+two classes are the two mirror images of the pentagon, left being that of the first tile
+of a period.
+
+\startbuffer
+\startMPcode
+    draw lmt_tiling [
+        alternative = "pentagon", type = 9,
+        unit = 5mm, width = TextWidth, height = 3cm
+    ] ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer \getbuffer
+
+These are the fifteen types with their finders. In most of these tilings a corner of one
+tile lies on an edge of another one. The tile gets a flat corner there, so that both
+sides of an edge have the same knots and jitter and warps keep the tiles together
+(\in{section}[works]). Tiles with other flat corners are other prototypes of the same
+class: type 11 for instance has four prototypes and two classes. This matters for
+\type {tilingkind}, \type {tilingprototypes} and shapes given per prototype.
+
+\startlinecorrection
+\startcombination[5*3]
+    {\startMPcode draw lmt_tiling [ alternative = "pentagon", type = 1, unit = 3mm, width = 2.8cm, height = 2.8cm ] ; \stopMPcode} {1 Reinhardt}
+    {\startMPcode draw lmt_tiling [ alternative = "pentagon", type = 2, unit = 3mm, width = 2.8cm, height = 2.8cm ] ; \stopMPcode} {2 Reinhardt}
+    {\startMPcode draw lmt_tiling [ alternative = "pentagon", type = 3, unit = 3mm, width = 2.8cm, height = 2.8cm ] ; \stopMPcode} {3 Reinhardt}
+    {\startMPcode draw lmt_tiling [ alternative = "pentagon", type = 4, unit = 3mm, width = 2.8cm, height = 2.8cm ] ; \stopMPcode} {4 Reinhardt}
+    {\startMPcode draw lmt_tiling [ alternative = "pentagon", type = 5, unit = 3mm, width = 2.8cm, height = 2.8cm ] ; \stopMPcode} {5 Reinhardt}
+    {\startMPcode draw lmt_tiling [ alternative = "pentagon", type = 6, unit = 3mm, width = 2.8cm, height = 2.8cm ] ; \stopMPcode} {6 Kershner}
+    {\startMPcode draw lmt_tiling [ alternative = "pentagon", type = 7, unit = 3mm, width = 2.8cm, height = 2.8cm ] ; \stopMPcode} {7 Kershner}
+    {\startMPcode draw lmt_tiling [ alternative = "pentagon", type = 8, unit = 3mm, width = 2.8cm, height = 2.8cm ] ; \stopMPcode} {8 Kershner}
+    {\startMPcode draw lmt_tiling [ alternative = "pentagon", type = 9, unit = 3mm, width = 2.8cm, height = 2.8cm ] ; \stopMPcode} {9 Rice}
+    {\startMPcode draw lmt_tiling [ alternative = "pentagon", type = 10, unit = 3mm, width = 2.8cm, height = 2.8cm ] ; \stopMPcode} {10 James}
+    {\startMPcode draw lmt_tiling [ alternative = "pentagon", type = 11, unit = 3mm, width = 2.8cm, height = 2.8cm ] ; \stopMPcode} {11 Rice}
+    {\startMPcode draw lmt_tiling [ alternative = "pentagon", type = 12, unit = 3mm, width = 2.8cm, height = 2.8cm ] ; \stopMPcode} {12 Rice}
+    {\startMPcode draw lmt_tiling [ alternative = "pentagon", type = 13, unit = 3mm, width = 2.8cm, height = 2.8cm ] ; \stopMPcode} {13 Rice}
+    {\startMPcode draw lmt_tiling [ alternative = "pentagon", type = 14, unit = 3mm, width = 2.8cm, height = 2.8cm ] ; \stopMPcode} {14 Stein}
+    {\startMPcode draw lmt_tiling [ alternative = "pentagon", type = 15, unit = 3mm, width = 2.8cm, height = 2.8cm ] ; \stopMPcode} {15 Mann et al.}
+\stopcombination
+\stoplinecorrection
+
+\stopsection
+
+\startsection[title={Rep-tiles and substitution}]
+
+Solomon Golomb (1964) called a tile that can be cut into smaller copies of itself a
+rep|-|tile. Such a tile gives a tiling by substitution: blow it up and cut it into
+copies, blow those up and cut them again, and so on. After $k$ steps the copies form a
+supertile of level $k$, and ever larger supertiles cover the plane. The module cuts a
+window out of one large supertile and skips everything that misses the window. The
+tilings of the chair and the sphinx below are not periodic, but nearly so: a patch
+repeats along a lattice, a larger patch along a coarser one.
+
+The chair, an L of three squares, is filled by four chairs when it is blown up by 2:
+one in the corner, one in the middle and two turned ones. The middles of its long edges
+are corners too, because that is where neighbours meet them. Here is a chair after four
+steps, with the supertiles of levels one and two. More in the Tilings Encyclopedia:
+\hyphenatedurl {https://tilings.math.uni-bielefeld.de/substitution/chair/}.
+
+\startbuffer
+\startMPcode
+    draw lmt_tiling [
+        alternative = "chair", level = 4, unit = 2mm,
+        supertiles  = {
+            [ level = 1, rulethickness = .6pt ],
+            [ level = 2, rulethickness = 1.6pt, drawcolor = "darkred" ]
+        }
+    ] ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer \getbuffer
+
+The sphinx consists of six equilateral triangles with edges of one unit. Four sphinxes
+fill one twice as large, three of them mirrored, and that is the only way to do it.
+Claude Godrèche (1989) called the tiling that this gives limit|-|periodic. The colors
+show the two hands, and all points of the triangles on the border are corners. More in
+the encyclopedia: \hyphenatedurl
+{https://tilings.math.uni-bielefeld.de/substitution/sphinx/}.
+
+\startbuffer
+\startMPcode
+    draw lmt_tiling [
+        alternative = "sphinx", unit = 3mm, width = .45TextWidth, height = 5cm
+    ] ;
+    draw lmt_tiling [
+        alternative = "sphinx", level = 3, unit = 3mm,
+        supertiles  = { [ level = 1, rulethickness = 1pt ] }
+    ] shifted (.225TextWidth + 45mm,0) ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer \getbuffer
+
+\stopsection
+
+\startsection[title={The first aperiodic sets}]
+
+In 1961 Hao Wang studied square tiles with colored edges, now called Wang tiles, that
+may only meet where their colors agree. He conjectured that a set of them that tiles
+the plane can also tile it periodically. Robert Berger (1966) found a set of 20\,426
+Wang tiles that only tiles without a period, and showed with it that no program can
+decide for every set of tiles whether it tiles the plane. Raphael Robinson (1971) did it
+with six tiles. Their markings force a hierarchy: blocks of tiles act as larger tiles,
+blocks of those again, and so on, which no period allows. The tilings of the next
+sections rest on the same kind of hierarchy, with fewer tiles and no colors. These sets
+of marked squares are not drawn by this module.
+
+\stopsection
+
+\startsection[title={Penrose's tilings},reference=penrose]
+
+Roger Penrose published his first aperiodic set in 1974: pentagons of three kinds, a
+star, a boat and a diamond. He soon brought it down to two tiles, in two ways: kites and
+darts, and thin and thick rhombs. Martin Gardner made them famous with his column in
+Scientific American of January 1977. The first set is not here: its substitution places
+tiles that stick out of their parents and overlap those of their neighbours, see
+\hyphenatedurl
+{https://tilings.math.uni-bielefeld.de/substitution/penrose-pentagon-boat-star/}.
+
+\startsubsection[title={Rhombs}]
+
+The default tiling is made of Penrose rhombs, colored by class: thin and thick. The
+unit is the length of an edge.
+
+\startbuffer
+\startMPcode
+    draw lmt_tiling [ unit = 4mm, width = TextWidth, height = 4cm ] ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer \getbuffer
+
+A level larger than zero draws a supertile: here a thick rhomb after five steps of
+the substitution. Tiles stick out of a Penrose supertile, that is how this
+substitution works.
+
+\startbuffer
+\startMPcode
+    draw lmt_tiling [ level = 5, supertile = "thick", unit = 2mm ] ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer \getbuffer
+
+The rhombs are made of halves: the triangles of Raphael Robinson, a golden triangle
+(with 36 degrees at its apex) and a golden gnomon (with 108 degrees). Blown up by the
+golden ratio, a triangle is cut into smaller ones, and two halves that meet along their
+base make a rhomb. Only a half that is not mirrored draws its rhomb, so every rhomb
+comes out once. Jeff Preshing explains the rules in \quotation {Penrose tiling
+explained}: \hyphenatedurl {https://preshing.com/20110831/penrose-tiling-explained/}.
+With \type {robinson} the triangles are shown as they are.
+
+\startbuffer
+\startMPcode
+    draw lmt_tiling [ alternative = "robinson", unit = 5mm, width = TextWidth, height = 4cm ] ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer \getbuffer
+
+\stopsubsection
+
+\startsubsection[title={Kites and darts}]
+
+Kites and darts are made of the same two triangles, but with the gnomon smaller by the
+golden ratio: two triangles that meet along a leg make a kite, two gnomons a dart. The
+unit is the length of their long edges. More in the encyclopedia: \hyphenatedurl
+{https://tilings.math.uni-bielefeld.de/substitution/penrose-kite-dart/}.
+
+\startbuffer
+\startMPcode
+    draw lmt_tiling [ alternative = "kites", unit = 5mm, width = TextWidth, height = 4cm ] ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer \getbuffer
+
+Supertiles of kites and darts are again kites and darts, but tiles stick out here too.
+
+\startbuffer
+\startMPcode
+    draw lmt_tiling [ alternative = "kites", level = 5, supertile = "kite", unit = 2mm ] ;
+    draw lmt_tiling [ alternative = "kites", level = 5, supertile = "dart", unit = 2mm ]
+        shifted (5cm,0) ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer \getbuffer
+
+\stopsubsection
+
+\startsubsection[title={Arcs and bars}]
+
+Penrose drew his rhombs with arcs that enforce how they fit, and Conway did the same for
+kites and darts. With \type {decoration = "arcs"} these arcs are drawn on top of the
+tiles. Across every edge they join into smooth curves.
+
+\startbuffer
+\startMPcode
+    draw lmt_tiling [
+        unit = 5mm, width = .48TextWidth, height = 5cm, decoration = "arcs"
+    ] ;
+    draw lmt_tiling [
+        alternative = "kites", unit = 7mm, width = .48TextWidth, height = 5cm,
+        decoration = "arcs"
+    ] shifted (.52TextWidth,0) ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer \getbuffer
+
+Robert Ammann found that the rhombs can also carry straight segments, now called Ammann
+bars, that enforce the same rules: the bars of neighbours have to join into straight
+lines. Together they make five families of parallel lines. Neighbouring lines of a
+family are a long or a short distance apart, in the golden ratio, and the long and short
+distances follow each other as the letters of the Fibonacci word. With \type
+{decoration = "bars"} they are drawn.
+
+\startbuffer
+\startMPcode
+    draw lmt_tiling [
+        unit = 6mm, width = .48TextWidth, height = 5cm,
+        decoration = "bars", decorationthickness = .6pt
+    ] ;
+    draw lmt_tiling [
+        unit = 6mm, width = .48TextWidth, height = 5cm,
+        decoration = "bars", decorationthickness = .6pt,
+        coloring = "none", rulethickness = 0
+    ] shifted (.52TextWidth,0) ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer \getbuffer
+
+In a rhomb the bars run like a billiard ball: in perpendicular to an edge near an acute
+corner, bounced off the edges, and out perpendicular to an edge, with one piece in each
+of the five directions. So they are drawn in David Austin's column \quotation {Penrose
+tiles talk across miles} (\hyphenatedurl
+{https://www.ams.org/featurecolumn/archive/penrose.html}), and so Uli Gaenshirt
+describes them. That they go straight on across every edge then fixes where they cross
+an edge: at $1/2$, $1/(4\varphi)$ and $1/(2\varphi^2)$ of its length. Grünbaum and
+Shephard draw the same lines over kites and darts whose long edges are as long as the
+edges of the rhombs. There, whether a side corner of a kite is cut off by a bar depends
+on the neighbours of the kite, so these bars are no decoration of the tiles, and kites
+and darts get none here.
+
+\stopsubsection
+
+\stopsection
+
+\startsection[title={Ammann's tilings}]
+
+Robert Ammann found several sets of tiles that only tile without a period in 1977;
+Branko Grünbaum and G.~C.~Shephard published them in \quotation {Tilings and patterns}
+(1987). Two of them are here.
+
+The golden bee is a hexagon with five right angles. Blown up by $\sqrt\varphi$, where
+$\varphi$ is the golden ratio, it holds a copy of itself turned by 90 degrees and a copy
+that is $\sqrt\varphi$ times smaller and mirrored, and that small one, blown up, is the
+large one again. So the tiles come in two sizes, with $\varphi$ times as many large ones
+as small ones. This is Ammann's tiling A2; the name, after the letter b, is used by
+Shigeki Akiyama (2012). Tiles meet where a neighbour has no corner, so these points are
+corners too: four on the large tile and two on the small one. The unit is the width of
+a large tile. More in the Tilings Encyclopedia, which calls it the Ammann chair:
+\hyphenatedurl {https://tilings.math.uni-bielefeld.de/substitution/ammann-chair/}.
+
+\startbuffer
+\startMPcode
+    draw lmt_tiling [
+        alternative = "goldenbee", unit = 4mm, width = TextWidth, height = 4cm
+    ] ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer \getbuffer
+
+A large tile after eight steps, with the supertiles of level two, shows how the sizes
+nest.
+
+\startbuffer
+\startMPcode
+    draw lmt_tiling [
+        alternative = "goldenbee", level = 8, unit = 4mm,
+        supertiles  = { [ level = 2, rulethickness = 1pt ] }
+    ] ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer \getbuffer
+
+The other one is Ammann's A5, found again by F.~P.~M.~Beenker in 1982: squares and
+rhombs with angles of 45 and 135 degrees. Blown up by $1 + \sqrt2$ every tile is cut
+into squares and rhombs, and as with the Penrose rhombs a square is made of two
+triangles that are cut on their own. The rules are those of the program \type {oct.ps}
+by Franz Gähler. The same kind of tiling comes from a multigrid with four families of
+lines, see below. The unit is the length of an edge. More in the encyclopedia:
+\hyphenatedurl {https://tilings.math.uni-bielefeld.de/substitution/ammann-beenker/}.
+
+\startbuffer
+\startMPcode
+    draw lmt_tiling [
+        alternative = "ammannbeenker", unit = 4mm, width = TextWidth, height = 4cm
+    ] ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer \getbuffer
+
+\stopsection
+
+\startsection[title={Multigrids}]
+
+Nicolaas de Bruijn showed in 1981 that Penrose rhombs are what five families of parallel lines
+become when every crossing is replaced by a rhomb. More families, set with \type
+{grids}, give more kinds of rhombs: with $n$ families, class $k$ has an angle of $k$
+times $180/n$ degrees. With four families this gives the tiling of rhombs and squares of
+Robert Ammann and F.~P.~M.~Beenker, with five families Penrose rhombs. The unit is the
+length of an edge. A multigrid has no supertiles, so it has no levels either.
+More in de Bruijn's paper: \hyphenatedurl
+{https://doi.org/10.1016/1385-7258(81)90016-0}.
+
+\startbuffer
+\startMPcode
+    draw lmt_tiling [
+        alternative = "multigrid", grids = 7, unit = 3mm, width = 3.8cm, height = 3.8cm
+    ] ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer
+
+\startlinecorrection
+\startcombination[4*1]
+    {\startMPcode
+        draw lmt_tiling [ alternative = "multigrid", grids = 4, unit = 3mm, width = 3.8cm, height = 3.8cm ] ;
+    \stopMPcode} {\type {grids = 4}}
+    {\startMPcode
+        draw lmt_tiling [ alternative = "multigrid", grids = 5, unit = 3mm, width = 3.8cm, height = 3.8cm ] ;
+    \stopMPcode} {\type {grids = 5}}
+    {\startMPcode
+        draw lmt_tiling [ alternative = "multigrid", grids = 7, unit = 3mm, width = 3.8cm, height = 3.8cm ] ;
+    \stopMPcode} {\type {grids = 7}}
+    {\startMPcode
+        draw lmt_tiling [ alternative = "multigrid", grids = 12, unit = 3mm, width = 3.8cm, height = 3.8cm ] ;
+    \stopMPcode} {\type {grids = 12}}
+\stopcombination
+\stoplinecorrection
+
+The lines of a family are shifted by an offset, one per family, set with \type
+{offsets}. With five families the rhombs only form a Penrose tiling when the offsets add
+up to an integer, as the default ones do. Equal offsets make the lines, and so the
+tiling, symmetric about the middle: on the left they add up to one, on the right they
+do not. Where three or more lines meet in one point, the rhombs around it can be laid in
+several ways. The module moves every family by a tiny amount of its own, which decides
+how such a point is filled; the rhombs themselves don't move. With more than three
+families the amounts add up to zero, so a Penrose tiling stays one; with three, an
+integer sum would put every crossing on a third line, so there the sum moves too.
+
+\startbuffer
+\startMPcode
+    draw lmt_tiling [
+        alternative = "multigrid", grids = 5, offsets = { .2, .2, .2, .2, .2 },
+        unit = 4mm, width = .48TextWidth, height = 5cm
+    ] ;
+    draw lmt_tiling [
+        alternative = "multigrid", grids = 5, offsets = { .5, .5, .5, .5, .5 },
+        unit = 4mm, width = .48TextWidth, height = 5cm
+    ] shifted (.52TextWidth,0) ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer \getbuffer
+
+\stopsection
+
+\startsection[title={Quasicrystals},reference=quasicrystals]
+
+In 1982 Dan Shechtman found an alloy of aluminium and manganese whose diffraction
+pattern has a symmetry that no periodic crystal can have; in 2011 he got the Nobel
+prize in chemistry for it. Tilings like those of Penrose became models of such
+quasicrystals, and new ones were made for that purpose.
+
+The Tübingen triangles of Michael Baake, Peter Kramer, Martin Schlottmann and Dieter
+Zeidler (1990) are the triangles of kites and darts, blown up by the golden ratio as
+well, but a triangle is not cut in a mirror symmetric way. So every triangle comes in
+two hands, and the four classes show them: left and right triangles and gnomons.
+Penrose's tilings can be derived from this one locally, but not the other way round.
+The unit is a short edge. More in the encyclopedia: \hyphenatedurl
+{https://tilings.math.uni-bielefeld.de/substitution/tuebingen-triangle/}.
+
+\startbuffer
+\startMPcode
+    draw lmt_tiling [
+        alternative = "tuebingen", unit = 5mm, width = TextWidth, height = 4cm
+    ] ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer \getbuffer
+
+The triangles of Klaus|-|Peter Nischke and Ludwig Danzer (1996) have sevenfold symmetry.
+All three have legs of one unit, with an angle of $\pi/7$, $3\pi/7$ or $5\pi/7$ at the
+apex: narrow, middle and wide. Blown up by $1 + 2\cos(\pi/7)$, about 2.8, the narrow
+one is cut into five triangles, the middle one into nine and the wide one into eight.
+A dot on a corner of the base tells how a triangle is cut; it is not drawn. Neighbours
+meet on the base of the middle and the wide triangle, so these points are corners too.
+More in the encyclopedia: \hyphenatedurl
+{https://tilings.math.uni-bielefeld.de/substitution/danzers-7-fold/}.
+
+\startbuffer
+\startMPcode
+    draw lmt_tiling [
+        alternative = "danzer", unit = 5mm, width = TextWidth, height = 4cm
+    ] ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer \getbuffer
+
+Here is a middle triangle after two steps, with the supertiles of level one.
+
+\startbuffer
+\startMPcode
+    draw lmt_tiling [
+        alternative = "danzer", level = 2, supertile = "middle", unit = 5mm,
+        supertiles  = { [ level = 1, rulethickness = 1pt ] }
+    ] ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer \getbuffer
+
+Squares and triangles also make tilings with twelvefold symmetry, models of quasicrystals
+of that kind. In Martin Schlottmann's substitution the children of the marked squares
+and triangles stick out of their parents. Dirk Frettlöh cut them into quarter squares
+and half triangles and got one in which they do not. This module only joins halves into
+tiles, not quarters, so these tilings are not here; see \hyphenatedurl
+{https://tilings.math.uni-bielefeld.de/substitution/square-triangle/}. Twelvefold rhomb
+tilings come from a multigrid with twelve families.
+
+\stopsection
+
+\startsection[title={Pinwheels}]
+
+The pinwheel tiling of John Conway and Charles Radin (1994) has a single tile, a right
+triangle with legs of one and two units, and its mirror image. Five triangles fill one
+that is $\sqrt5$ times larger: two of the same hand and three mirrored. A triangle is
+turned against its parent by an angle whose tangent is $1/2$, so the triangles point
+in more and more directions. Neighbours meet in the middle of a long leg, which is
+therefore a corner too. The colors show the two hands. More in the encyclopedia:
+\hyphenatedurl {https://tilings.math.uni-bielefeld.de/substitution/pinwheel/}.
+
+\startbuffer
+\startMPcode
+    draw lmt_tiling [
+        alternative = "pinwheel", unit = 4mm, width = TextWidth, height = 5cm
+    ] ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer \getbuffer
+
+Here is a supertile of level three, with those of levels one and two.
+
+\startbuffer
+\startMPcode
+    draw lmt_tiling [
+        alternative = "pinwheel", level = 3, unit = 4mm,
+        supertiles  = {
+            [ level = 1, rulethickness = .8pt ],
+            [ level = 2, rulethickness = 2pt, drawcolor = "darkred" ]
+        }
+    ] ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer \getbuffer
+
+\stopsection
+
+\startsection[title={Einsteins}]
+
+An einstein, one stone, is a single tile that tiles the plane, but only without a
+period. In 2023 David Smith, Joseph Samuel Myers, Craig S.~Kaplan and Chaim
+Goodman|-|Strauss found the hat, and soon after the spectre, which does not even need
+its mirror image.
+
+\startsubsection[title={Hats}]
+
+The hat needs its mirror image: some hats are reflected. They are colored by the metatile they belong to, as in the paper and in
+hatviz: the reflected hats are dark blue, the others light blue (H), white (T and P)
+or gray (F). The unit is the length of a short edge.
+
+\startbuffer
+\startMPcode
+    draw lmt_tiling [ alternative = "hat", unit = 2mm, width = TextWidth, height = 5cm ] ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer \getbuffer
+
+The hats are not cut from larger hats. They lie in four metatiles H, T, P and F, and
+the metatiles are substituted: blown up, each is filled with metatiles again, as in the
+paper (\hyphenatedurl {https://arxiv.org/abs/2303.10798}) and in hatviz. A level larger
+than zero draws a metatile as a supertile. Here is the H after two steps, with 169
+hats.
+
+\startbuffer
+\startMPcode
+    draw lmt_tiling [ alternative = "hat", level = 2, supertile = "H", unit = 1.5mm ] ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer \getbuffer
+
+\stopsubsection
+
+\startsubsection[title={Spectres}]
+
+The spectre does without reflections, and its curved edges see to that. With \type {curved = false} we get the
+polygon Tile(1,1) that the paper uses in its figures, at the same places. The colors
+are those of figure 5.3 in the paper and show the type of supertile that a spectre
+belongs to. The unit is the length of an edge.
+
+\startbuffer
+\startMPcode
+    draw lmt_tiling [
+        alternative = "spectre", unit = 3mm, width = TextWidth, height = 5cm
+    ] ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer \getbuffer
+
+\startbuffer
+\startMPcode
+    draw lmt_tiling [
+        alternative = "spectre", unit = 3mm, width = TextWidth, height = 5cm, curved = false
+    ] ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer \getbuffer
+
+As with the hat, it is not the tile that is substituted but its supertiles. They come
+in nine types, named Gamma, Delta, Theta, Lambda, Xi, Pi, Sigma, Phi and Psi, as in the
+paper (\hyphenatedurl {https://arxiv.org/abs/2305.17743}) and in spectreviz. A Gamma is a pair of spectres, the others start as a single spectre. Here is
+a Delta after two steps, with 71 spectres.
+
+\startbuffer
+\startMPcode
+    draw lmt_tiling [
+        alternative = "spectre", level = 2, supertile = "Delta", unit = 3mm
+    ] ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer \getbuffer
+
+The supertiles of the spectre can also be built on other shapes, as spectreviz shows.
+With \type {hatturtle} the tiles are hats, Tile(1,$\sqrt3$), and every mystic becomes a
+hat and a turtle, Tile($\sqrt3$,1); with \type {turtlehat} it is the other way round.
+With \type {spectrehex} every tile is a regular hexagon, and the colors and supertiles
+show the structure. No tile is reflected, and the colors are those of the spectres. The
+unit is the length of a short edge.
+
+\startbuffer
+\startMPcode
+    draw lmt_tiling [
+        alternative = "hatturtle", unit = 1.5mm, width = .48TextWidth, height = 5cm
+    ] ;
+    draw lmt_tiling [
+        alternative = "turtlehat", unit = 1.5mm, width = .48TextWidth, height = 5cm
+    ] shifted (.52TextWidth,0) ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer \getbuffer
+
+\startbuffer
+\startMPcode
+    draw lmt_tiling [
+        alternative = "spectrehex", unit = 2mm, width = TextWidth, height = 4cm,
+        supertiles  = { [ level = 1, rulethickness = 1pt ] }
+    ] ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer \getbuffer
+
+\stopsubsection
+
+\stopsection
+
+\startsection[title={Supertiles}]
+
+The borders of the supertiles of a level are drawn on top of the tiles with \type
+{supertiles}, a list of levels with their own line and color. Here the rhombs show the
+rhombs of two levels up: inflating a Penrose tiling gives a Penrose tiling.
+
+\startbuffer
+\startMPcode
+    draw lmt_tiling [
+        unit       = 3mm, width = TextWidth, height = 4cm,
+        supertiles = { [ level = 2, rulethickness = 1pt, drawcolor = "darkred" ] }
+    ] ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer \getbuffer
+
+The hats show the metatiles H, T, P and F that they come from (level 0) and the ones of
+the next level. As in the paper, the hats stick out of the outlines of their metatiles.
+
+\startbuffer
+\startMPcode
+    draw lmt_tiling [
+        alternative = "hat", unit = 2mm, width = TextWidth, height = 5cm,
+        supertiles  = {
+            [ level = 0, rulethickness = .6pt ],
+            [ level = 1, rulethickness = 1.6pt, drawcolor = "darkred" ]
+        }
+    ] ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer \getbuffer
+
+Supertiles of spectres have no outline, so their borders follow the spectres, and they
+are as curved as the spectres are. The borders of the supertiles of the hat follow the
+hats with \type {boundary = "tiles"}. With \type {coloring = "supertile"} the tiles get
+the color of the class of their supertile of \type {colorlevel}.
+
+\startbuffer
+\startMPcode
+    draw lmt_tiling [
+        alternative = "spectre", unit = 2.5mm, width = TextWidth, height = 5cm,
+        supertiles  = { [ level = 1, rulethickness = 1.2pt ] }
+    ] ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer \getbuffer
+
+\startbuffer
+\startMPcode
+    draw lmt_tiling [
+        alternative = "hat", unit = 1.5mm, width = TextWidth, height = 5cm,
+        coloring    = "supertile", colorlevel = 1,
+        supertiles  = { [ level = 1, rulethickness = 1.2pt, boundary = "tiles" ] }
+    ] ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer \getbuffer
+
+So tiles are colored by \type {class}, which is the default, by the class of their
+\type {supertile} of level \type {colorlevel}, or not at all with \type {none}. The
+third of the hats below is made with:
+
+\startbuffer
+\startMPcode
+    draw lmt_tiling [
+        alternative = "hat", unit = .6mm, width = 3.8cm, height = 3.8cm,
+        coloring    = "supertile", colorlevel = 2
+    ] ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer
+
+\startlinecorrection
+\startcombination[4*1]
+    {\startMPcode
+        draw lmt_tiling [
+            alternative = "hat", unit = .6mm, width = 3.8cm, height = 3.8cm
+        ] ;
+    \stopMPcode} {\type {coloring = "class"}}
+    {\startMPcode
+        draw lmt_tiling [
+            alternative = "hat", unit = .6mm, width = 3.8cm, height = 3.8cm,
+            coloring    = "supertile", colorlevel = 1
+        ] ;
+    \stopMPcode} {\type {colorlevel = 1}}
+    {\startMPcode
+        draw lmt_tiling [
+            alternative = "hat", unit = .6mm, width = 3.8cm, height = 3.8cm,
+            coloring    = "supertile", colorlevel = 2
+        ] ;
+    \stopMPcode} {\type {colorlevel = 2}}
+    {\startMPcode
+        draw lmt_tiling [
+            alternative = "hat", unit = .6mm, width = 3.8cm, height = 3.8cm,
+            coloring    = "none"
+        ] ;
+    \stopMPcode} {\type {coloring = "none"}}
+\stopcombination
+\stoplinecorrection
+
+\stopsection
+
+\startsection[title={Drawing tiles yourself},reference=store]
+
+With \type {method = "store"} nothing is drawn. The tiles are kept under the given
+\type {name} instead, to be fetched one by one. A tile is one of the prototypes of the
+tiling, a polygon in tile units, placed by a transform that includes the unit. Here
+the rhombs get a color that depends on how they are turned.
+
+\startbuffer
+\startMPcode
+    lmt_tiling [
+        name = "demo", method = "store", unit = 4mm, width = TextWidth, height = 4cm
+    ] ;
+    path p[] ; transform t ; numeric f ;
+    for k=1 upto tilingprototypes "demo" :
+        p[k] := tilingprototype "demo" k ;
+    endfor
+    for i=1 upto tilingcount "demo" :
+        t := tilingtransform "demo" i ;
+        f := .5 + .5 * cosd(angle(xxpart t, yxpart t)) ;
+        fill p[tilingkind "demo" i] transformed t withcolor f[(.1,.2,.5),(.9,.9,.8)] ;
+    endfor
+    clip currentpicture to fullsquare xyscaled (TextWidth,4cm) ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer \getbuffer
+
+The accessors read their arguments as expressions, and in \METAPOST\ two expressions
+in a row can merge: \type {0 j} is \type {0*j}, as \type {2x} is \type {2*x}, and \type
+{s n} is the variable \type {s.n}. So a number or a variable that is followed by
+another argument goes between parentheses, as in \type {tilingsuperoutline "demo" (0)
+j} or \type {tilingkind (s) n}. Strings and loop variables need no parentheses. When an
+operator like \type {scaled} or \type {shifted} follows, the accessor itself goes
+between parentheses, as in \type {(tilingshape "demo" i) shifted (1cm,0)}, else the
+operator becomes part of its last argument.
+
+The placed polygon of a tile, its class and the name of that class are also
+available, and \type {tilingcenter} gives the average of the corners of a tile. It
+lies inside the tiles of the module, which makes it a good place for a label; a tile of
+your own may need another point.
+
+\startbuffer
+\startMPcode
+    lmt_tiling [
+        name = "demo", method = "store", unit = 10mm, width = TextWidth, height = 5cm
+    ] ;
+    path q ;
+    for i=1 upto tilingcount "demo" :
+        q := tilingshape "demo" i ;
+        fill q withcolor if (tilingclass "demo" i) = 1 : "lightgray" else : "white" fi ;
+        draw q withcolor "darkgray" ;
+        draw textext("\tfxx " & tilinglabel "demo" i) shifted tilingcenter "demo" i ;
+    endfor
+    clip currentpicture to fullsquare xyscaled (TextWidth,5cm) ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer \getbuffer
+
+The supertiles of a level can be fetched when that level is asked for with \type
+{supertiles}. For the hat, the supertiles of level zero are the metatiles H, T, P and F
+of the paper. A supertile has a type, a class (a number, for colors) and an outline.
+
+\startbuffer
+\startMPcode
+    lmt_tiling [
+        alternative = "hat", name = "demo", method = "store", unit = 3mm,
+        width = TextWidth, height = 5cm, supertiles = { [ level = 0 ] }
+    ] ;
+    path o ; string c[] ;
+    c[2] := "tiling:hat:H" ; c[3] := "tiling:spectre:Theta" ;
+    c[4] := "tiling:spectre:Xi" ; c[5] := "tiling:spectre:Lambda" ;
+    for j=1 upto tilingsupercount "demo" 0 :
+        o := tilingsuperoutline "demo" (0) j ;
+        fill o withcolor c[tilingsuperclass "demo" (0) j] ;
+        draw o withpen pencircle scaled 1pt ;
+        draw textext("\bf " & tilingsupertype "demo" (0) j) shifted center o ;
+    endfor
+    for i=1 upto tilingcount "demo" :
+        draw tilingshape "demo" i withcolor "darkgray" ;
+    endfor
+    clip currentpicture to fullsquare xyscaled (TextWidth,5cm) ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer \getbuffer
+
+Each tile knows the supertile of a level that it belongs to. Here the hats move away
+from the middle with their supertile of level one. The colors are names, so the name
+of a class makes the name of a color.
+
+\startbuffer
+\startMPcode
+    lmt_tiling [
+        alternative = "hat", name = "demo", method = "store", unit = 2mm,
+        width = TextWidth, height = 6cm, supertiles = { [ level = 1 ] }
+    ] ;
+    path q ; pair c ;
+    for i=1 upto tilingcount "demo" :
+        c := center tilingsuperoutline "demo" (1) (tilingsuper "demo" (1) i) ;
+        q := (tilingshape "demo" i) shifted (.2c) ;
+        fill q withcolor ("tiling:hat:" & tilinglabel "demo" i) ;
+        draw q ;
+    endfor
+    clip currentpicture to fullsquare xyscaled (TextWidth,6cm) ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer \getbuffer
+
+The borders between supertiles run along edges of tiles. A border is a pair: a tile
+and its edge, where edge $i$ runs from corner $i$ to the next corner. The time of a
+corner on a prototype comes from \type {tilingcorner}, which also works for shapes of
+your own (\in{section}[shapes]). Here the borders of the supertiles of level one of
+the hat are dashed.
+
+\startbuffer
+\startMPcode
+    lmt_tiling [
+        alternative = "hat", name = "demo", method = "store", unit = 2mm,
+        width = TextWidth, height = 5cm, supertiles = { [ level = 1 ] }
+    ] ;
+    pair e ; numeric t, k ;
+    for i=1 upto tilingcount "demo" :
+        draw tilingshape "demo" i withcolor "middlegray" ;
+    endfor
+    for j=1 upto tilingbordercount "demo" 1 :
+        e := tilingborder "demo" (1) j ;
+        t := xpart e ;
+        k := tilingkind "demo" t ;
+        draw subpath (tilingcorner "demo" (k) (ypart e), tilingcorner "demo" (k) (ypart e + 1))
+            of ((tilingprototype "demo" k) transformed (tilingtransform "demo" t))
+            dashed evenly withpen pencircle scaled 1pt withcolor "darkred" ;
+    endfor
+    clip currentpicture to fullsquare xyscaled (TextWidth,5cm) ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer \getbuffer
+
+\stopsection
+
+\startsection[title={Decorating and disturbing}]
+
+The arcs and the Ammann bars of the Penrose tilings (\in{section}[penrose]) are
+decorations: paths on the prototypes, drawn on top of the tiles. The arcs come in two
+classes. Their colors are set with \type {decorationcolors}, the width of their lines
+with \type {decorationthickness}. Without fills and edges only the curves that the
+arcs make are left.
+
+\startbuffer
+\startMPcode
+    draw lmt_tiling [
+        alternative = "kites", unit = 6mm, width = TextWidth, height = 5cm,
+        decoration = "arcs", decorationcolors = { "darkred", "darkblue" },
+        decorationthickness = 2pt, coloring = "none", rulethickness = 0
+    ] ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer \getbuffer
+
+In store mode the paths of the decoration that a tiling was made with are fetched in
+tile units, with their class, and placed with the transform of a tile. Here only the
+arcs of the first class are drawn, over thin edges. The edges are joined into one path
+with \type {&&}, and so are the arcs: such a path is one object for \METAPOST\ and in
+the PDF, drawn with one pen and one color, which takes much less time than a draw for
+each part. A path of closed parts ends with \type {cycle}, one of open parts with \type
+{nocycle}, and assignments on the way go into \type {hide}.
+
+\startbuffer
+\startMPcode
+    lmt_tiling [
+        name = "demo", method = "store", unit = 5mm, width = TextWidth, height = 5cm,
+        decoration = "arcs"
+    ] ;
+    numeric k ; transform t ;
+    draw
+        for i=1 upto tilingcount "demo" :
+            (tilingshape "demo" i) &&
+        endfor cycle
+        withcolor "lightgray" ;
+    draw
+        for i=1 upto tilingcount "demo" :
+            hide (
+                k := tilingkind "demo" i ;
+                t := tilingtransform "demo" i ;
+            )
+            for j=1 upto tilingdecorations "demo" k :
+                if (tilingdecorationclass "demo" (k) j) = 1 :
+                    (tilingdecoration "demo" (k) j) transformed t &&
+                fi
+            endfor
+        endfor nocycle
+        withpen pencircle scaled 1.5pt withcolor "darkred" ;
+    clip currentpicture to fullsquare xyscaled (TextWidth,5cm) ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer \getbuffer
+
+A \type {gap} between the tiles gives a mosaic. With \type {jitter} every point moves
+through a smooth noise field, by at most the given distance in each direction, so that
+neighbours keep their common edges.
+
+\startbuffer
+\startMPcode
+    draw lmt_tiling [
+        alternative = "hat", unit = 3mm, width = .48TextWidth, height = 4cm,
+        gap = .6mm, rulethickness = 0
+    ] ;
+    draw lmt_tiling [
+        alternative = "hat", unit = 3mm, width = .48TextWidth, height = 4cm,
+        jitter = 1mm
+    ] shifted (.52TextWidth,0) ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer \getbuffer
+
+A \type {warp} is a macro of your own that maps a point to a point. The edges are cut
+in eight pieces first, so that they bend along. Here the middle is twisted; the arcs
+follow. Mind the parentheses in the exponent: in \METAPOST\ \type {-x**2} is \type
+{(-x)**2}.
+
+\startbuffer
+\startMPdefinitions
+    vardef mytwist(expr p) = p rotated (40 * exp(-(((abs p)/3cm)**2))) enddef ;
+\stopMPdefinitions
+
+\startMPcode
+    draw lmt_tiling [
+        unit = 5mm, width = TextWidth, height = 6cm, warp = "mytwist", decoration = "arcs"
+    ] ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer \getbuffer
+
+The tiles are taken from the window before they are warped. A warp that pulls tiles in
+from outside the window therefore needs a \type {margin}: here the tiling is shrunk to
+half its size, so the tiles that end up in a window of 4cm come from 8cm, 2cm more on
+each side. Without the margin (on the left) the border stays empty. Jitter moves points
+by a known amount, and shapes of your own reach out of their prototypes by a known
+amount: both are added to the margin by themselves. Both jitter and warps move
+the knots of a path: when a shape of your own splits an edge, its neighbour has to split
+it in the same places, or the edge can open. The check of shapes reports this.
+
+\startbuffer
+\startMPdefinitions
+    vardef halved(expr p) = p scaled 1/2 enddef ;
+\stopMPdefinitions
+
+\startMPcode
+    draw lmt_tiling [
+        unit = 4mm, width = 4cm, height = 4cm, warp = "halved"
+    ] ;
+    draw lmt_tiling [
+        unit = 4mm, width = 4cm, height = 4cm, warp = "halved", margin = 2cm
+    ] shifted (5cm,0) ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer \getbuffer
+
+Effects per tile are done in store mode. The noise at the center of a tile gives a
+value between $-1$ and $1$, which stays the same when the window grows. Here it turns
+the tiles and mixes their colors. The noise functions have to be loaded first. A
+turned tile needs room, so the tiles are made smaller too, around their \type
+{tilingcenter}, from which a spectre sees all of its border. Made 85\% as large, two
+neighbouring spectres can only turn by 2 degrees without overlapping, at 70\% by 15
+degrees, so here they turn by at most 12.
+
+\startbuffer
+\startMPcode
+    lmt_tiling [
+        alternative = "spectre", name = "demo", method = "store", unit = 3mm,
+        width = TextWidth, height = 5cm
+    ] ;
+    lmt_load_mlib_eff ;
+    path q ; pair c ; numeric n ; color a, b ;
+    a := resolvedcolor("tiling:spectre:Delta") ;
+    b := resolvedcolor("tiling:spectre:Psi") ;
+    for i=1 upto tilingcount "demo" :
+        q := tilingshape "demo" i ;
+        c := tilingcenter "demo" i ;
+        n := perlinnoise(xpart c / 1cm, ypart c / 1cm, .5) ;
+        fill q shifted -c rotated 12n scaled .7 shifted c
+            withcolor (.5 + .5n)[a,b] ;
+    endfor
+    clip currentpicture to fullsquare xyscaled (TextWidth,5cm) ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer \getbuffer
+
+\stopsection
+
+\startsection[title={Tilings of your own},reference=own]
+
+A tiling of your own is made of prototypes, the tiles as they are drawn, and a way to
+repeat them. There are two ways: by substitution, where each tile is cut into smaller
+tiles, and by a lattice, where one period is repeated. A tiling is defined once, with
+\type {lmt_definetiling}, and from then on it can be used with \type {lmt_tiling} like
+the tilings of the module. Definitions made in \type {\startMPdefinitions} come too
+early, as those are read before this library, so the definition goes into a graphic,
+for instance in \type {\startMPcode}.
+
+\startsubsection[title={Substitution}]
+
+We start with the simplest tiling there is. Blow up a square by a factor 2, the
+inflation, and it is filled by four squares of the old size. These four are the rule
+of the square: its children, each a prototype placed by a transform in the square that
+is blown up.
+
+\startbuffer
+\startMPcode
+    lmt_definetiling [
+        name       = "squares",
+        inflation  = 2,
+        prototypes = { unitsquare },
+        rules      = { {
+            [ prototype = 1, transform = identity ],
+            [ prototype = 1, transform = identity shifted (1,0) ],
+            [ prototype = 1, transform = identity shifted (0,1) ],
+            [ prototype = 1, transform = identity shifted (1,1) ]
+        } }
+    ] ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer \getbuffer
+
+The supertile of level one shows a rule: the prototype blown up, here with a thick line,
+and its children in their order. This is the picture to check while you write rules.
+The parameter of the macro is not called \type {name}, because that would also replace
+the key \type {name} inside the brackets.
+
+\startbuffer[rule]
+\startMPdefinitions
+    vardef showrule(expr which) =
+        image (
+            draw lmt_tiling [
+                alternative = which, level = 1, unit = 1cm, rulethickness = .5pt,
+                supertiles  = { [ level = 1, rulethickness = 2pt ] }
+            ] ;
+            lmt_tiling [
+                alternative = which, level = 1, unit = 1cm, name = "rule", method = "store"
+            ] ;
+            for i=1 upto tilingcount "rule" :
+                draw textext("\bf " & decimal i) shifted tilingcenter "rule" i ;
+            endfor
+        )
+    enddef ;
+\stopMPdefinitions
+\stopbuffer
+
+\typebuffer[rule] \getbuffer[rule]
+
+\startbuffer
+\startMPcode
+    draw showrule("squares") ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer \getbuffer
+
+Children may be turned and mirrored, but not scaled. The chair is an L of three squares
+that, blown up by 2, is filled by four L's: one in the corner, one in the middle and
+two turned ones. The middles of the long edges are corners too, because that is where
+other chairs meet them.
+
+\startbuffer
+\startMPcode
+    lmt_definetiling [
+        name       = "mychair",
+        inflation  = 2,
+        prototypes = {
+            (origin -- (1,0) -- (2,0) -- (2,1) -- (1,1) -- (1,2) -- (0,2) -- (0,1) -- cycle)
+        },
+        rules      = { {
+            [ prototype = 1, transform = identity ],
+            [ prototype = 1, transform = identity shifted (1,1) ],
+            [ prototype = 1, transform = identity rotated  90 shifted (4,0) ],
+            [ prototype = 1, transform = identity rotated -90 shifted (0,4) ]
+        } }
+    ] ;
+    draw showrule("mychair") ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer \getbuffer
+
+Now the chair can be used as any tiling, here with the supertiles of level two. It is
+also built in, as \type {chair}.
+
+\startbuffer
+\startMPcode
+    draw lmt_tiling [
+        alternative = "mychair", unit = 2mm, width = TextWidth, height = 4cm,
+        supertiles  = { [ level = 2, rulethickness = 1pt ] }
+    ] ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer \getbuffer
+
+A tiling with more prototypes gives each of them a list of children, in the order of
+the prototypes, and a child can be any prototype.
+
+\stopsubsection
+
+\startsubsection[title={Lattice}]
+
+A periodic tiling is simpler: draw one period of tiles and give two vectors that repeat
+it. Here a period is a single hexagon.
+
+\startbuffer
+\startMPcode
+    lmt_definetiling [
+        name       = "hexagons",
+        prototypes = { (for i=0 upto 5 : (dir(30 + 60i) / sqrt 3) -- endfor cycle) },
+        lattice    = { (1,0), dir 60 }
+    ] ;
+    draw lmt_tiling [
+        alternative = "hexagons", unit = 5mm, width = TextWidth, height = 3cm
+    ] ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer \getbuffer
+
+A period can have more tiles, here an octagon and a square. The classes of the
+prototypes get names with \type {classes}, which is what \type {tilinglabel} returns,
+and default colors with \type {fillcolors}.
+
+\startbuffer
+\startMPcode
+    numeric s ; s := 1 + sqrt 2 ;
+    lmt_definetiling [
+        name       = "octagons",
+        prototypes = {
+            (for i=0 upto 7 : (dir(22.5 + 45i) * sqrt(1 + 1/sqrt 2)) -- endfor cycle),
+            (unitsquare rotated 45 shifted (s/2,1/2))
+        },
+        lattice    = { (s,0), (0,s) },
+        classes    = { "octagon", "square" },
+        fillcolors = { "tiling:spectre:Lambda", "tiling:spectre:Gamma" }
+    ] ;
+    draw lmt_tiling [
+        alternative = "octagons", unit = 4mm, width = TextWidth, height = 3cm
+    ] ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer \getbuffer
+
+A prototype can also be placed more than once in a period, turned or mirrored, with
+\type {period}: a list of placements like the children of a rule. Then all its copies
+share a class, a color and a shape of your own. In this basket weave a brick of two by
+one lies twice as it is and twice turned, in two squares of two by two. A long side of a
+brick meets two others in its middle, so that is a corner too.
+
+\startbuffer
+\startMPcode
+    lmt_definetiling [
+        name       = "basketweave",
+        prototypes = { (origin -- (1,0) -- (2,0) -- (2,1) -- (1,1) -- (0,1) -- cycle) },
+        lattice    = { (2,2), (2,-2) },
+        period     = {
+            [ prototype = 1, transform = identity ],
+            [ prototype = 1, transform = identity shifted (0,1) ],
+            [ prototype = 1, transform = identity rotated 90 shifted (3,0) ],
+            [ prototype = 1, transform = identity rotated 90 shifted (4,0) ]
+        }
+    ] ;
+    draw lmt_tiling [
+        alternative = "basketweave", unit = 3mm, width = TextWidth, height = 3cm
+    ] ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer \getbuffer
+
+\stopsubsection
+
+\startsubsection[title={Mistakes}]
+
+A definition is checked: the children of a prototype have to fill it when it is blown
+up, without sticking out, and the tiles of a period have to cover it. Every edge of a
+child has to meet the edge of another child, unless it lies on the border of the
+prototype blown up. Then a patch of the new tiling is made, and in its middle every edge
+has to meet the edge of a neighbour. That also means that a tile needs a corner wherever
+a corner of another tile touches its edge, like the middles of the long edges of the
+chair. Curved prototypes are checked along their curves, as shapes are (see below). What
+is wrong is reported in the log file, for instance for a chair with its last child
+misplaced:
+
+\starttyping
+tiling 'wrong': child 4 of prototype 1 sticks out of the inflated prototype at (1.000,5.000)
+\stoptyping
+
+and for the octagons with the square shifted by \type {(s/2,0)} instead of \type
+{(s/2,1/2)}, where the areas are still right:
+
+\starttyping
+tiling 'octagons': tiles overlap or leave a gap near (3.268,-1.354), maybe a corner is
+missing where tiles meet
+\stoptyping
+
+\stopsubsection
+
+\stopsection
+
+\startsection[title={Shapes of your own},reference=shapes]
+
+The tiles of a tiling can get shapes of your own, as long as neighbours still fit. You
+can give one curve that is used for every edge, or a path for each prototype. Either
+way a shape keeps the corners of the tile.
+
+\startsubsection[title={Corners}]
+
+To design a shape you need the prototype, which is a polygon in tile units. Its corners
+are numbered from one, and edge $i$ runs from corner $i$ to the next one. This is how
+to show them for the spectre. The accessor goes between parentheses because \type
+{scaled} follows (see \in{section}[store]). A loop \type {within} a path visits its
+points, counted from zero: \type {pathpoint} is the current one and \type {deltapoint}
+the one that many points further. A number is put at a right angle to the line from the
+previous corner to the next, outward, as the polygon runs counterclockwise; so it stays
+outside, also at the corners that point inward.
+
+\startbuffer
+\startMPcode
+    lmt_tiling [ alternative = "spectre", name = "corners", method = "store" ] ;
+    path p ; p := (tilingprototype "corners" 1) scaled 1cm ;
+    pair d ;
+    draw p withpen pencircle scaled 1pt ;
+    for i within p :
+        d := unitvector((deltapoint 1 - deltapoint -1) rotated -90) ;
+        draw textext("\tfx " & decimal (i + 1)) shifted (pathpoint + 2.5mm * d) ;
+    endfor
+    drawdot origin withpen pencircle scaled 4pt withcolor "darkred" ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer \getbuffer
+
+\stopsubsection
+
+\startsubsection[title={One edge}]
+
+An \type {edge} is a path from $(0,0)$ to $(1,0)$; it is turned and scaled onto every
+edge. Two neighbours run along their common edge in opposite directions, so an edge fits
+when it is the same seen from both ends, that is: when it is symmetric about its middle.
+An S does that.
+
+\startbuffer
+\startMPcode
+    draw lmt_tiling [
+        alternative = "spectre", unit = 3mm, width = .48TextWidth, height = 5cm,
+        edge = (origin {dir 40} .. {dir 40} (1,0)), curved = false
+    ] ;
+    draw lmt_tiling [
+        alternative = "penrose", unit = 5mm, width = .48TextWidth, height = 5cm,
+        edge = (origin {dir 35} .. {dir 35} (1,0))
+    ] shifted (.52TextWidth,0) ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer \getbuffer
+
+\stopsubsection
+
+\startsubsection[title={A shape per prototype}]
+
+A path per prototype allows more, for instance the pieces of a jigsaw puzzle made of
+squares. The path has to run through the corners of the prototype in their order. The
+bottom edge gets a knob, and the top edge is the same curve moved up, so that it makes
+the hole for the knob of the piece above. The right and left edges do the same
+sideways.
+
+\startbuffer
+\startMPcode
+    path bottom, side, piece ;
+    bottom := origin -- (.35,0) .. (.38,-.12) .. (.5,-.28)
+           .. (.62,-.12) .. (.65,0) -- (1,0) ;
+    side   := bottom rotated 90 ;
+    piece  := bottom
+            & (side shifted (1,0))
+            & reverse (bottom shifted (0,1))
+            & reverse side
+            & cycle ;
+    draw lmt_tiling [
+        alternative = "squares", unit = 1cm, width = TextWidth, height = 4cm,
+        shapes = { piece }, fillcolors = { "tiling:thick" }
+    ] ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer \getbuffer
+
+\stopsubsection
+
+\startsubsection[title={Shapes that do not fit}]
+
+Shapes are checked on a patch of the tiling: every edge has to meet the edge of its
+neighbour. With a knob on all four sides the pieces overlap,
+
+\starttyping
+piece := bottom & (side shifted (1,0))
+       & reverse (bottom yscaled -1 shifted (0,1))
+       & reverse (side xscaled -1) & cycle ;
+\stoptyping
+
+and the log file says where:
+
+\starttyping
+tiling 'squares': the shape of prototype 1 does not fit along edges 1-4 (edge i runs
+from corner i), it is up to 0.318 away from its neighbours
+\stoptyping
+
+Hats come in two mirror images, so a changed edge would also have to fit its own mirror
+image, and no curve can do both; this is reported too. The check only compares edges
+with their neighbours, so it does not see a shape that crosses itself.
+
+\stopsubsection
+
+\stopsection
+
+\startsection[title={How it works},reference=works]
+
+All tilings here but the periodic ones and the multigrid are substitution tilings. A
+supertile of level zero holds one or a few tiles, and a supertile of level $k$ holds
+supertiles of level $k-1$, each placed by a transform. The Penrose tilings are made of the triangles of Robinson, each half a rhomb,
+a kite or a dart. A half is cut into smaller halves, and only a half that keeps its
+orientation emits its whole tile, so each tile comes out once. The hat is built from the
+metatiles H, T, P and F and the spectre from nine types of supertiles, as in the code
+of Craig Kaplan. A periodic tiling, built in or your own, is one period of a lattice,
+and a block of two by two periods is its supertile one level up. A tiling of your own by
+substitution is given by its rules.
+
+Each supertile knows the bounds of all that it holds. A window is filled by walking down
+from one large supertile and skipping all that misses the window, so the work grows
+with the number of tiles that is drawn, not with the size of that supertile. The large
+supertile is found along a chain: a supertile, the supertile that it lies in, and so
+on, such that the origin stays deep inside. So all windows show parts of one infinite
+tiling. A multigrid fills its window directly: it only needs the crossings of its lines
+in a box about $2/n$ times as large, for $n$ families of lines, and the offsets fix the
+infinite tiling.
+
+\LUA\ does all this and hands over a prototype, a class and a transform per tile.
+\METAPOST\ shapes each prototype once (curves, gaps, shapes of your own), fills the
+placed tiles as one path per color and draws all their edges as one path. Jitter and
+warps act on the placed paths and only
+depend on positions, so neighbours keep sharing their edges, as long as both sides of an
+edge have the same knots.
+
+\stopsection
+
+\startsection[title={Speed}]
+
+Generating tiles takes little time: \LUA\ makes the 11\,000 Penrose rhombs of the table
+in 0.02 seconds. The time goes into \METAPOST\ and the PDF, some 16 microseconds per
+tile, more for tiles with more corners or with curves. The table gives the seconds per
+figure for a window of 20cm by 16cm, as the best of ten runs minus an empty run (0.27
+seconds), with \CONTEXT\ 2026.12.07 and \LUAMETATEX\ 2.11.10 on an Intel Core Ultra 5
+115U laptop, without the experiment \type {metapost.optimizelines} that this manual
+switches on.
+
+\starttabulate[|l|r|r|r|]
+\HL
+\NC \bf tiling, unit \NC \bf tiles \NC \bf seconds \NC \bf PDF (kB) \NC \NR
+\HL
+\NC \type {archimedean}, 1.9mm          \NC  9\,792 \NC 0.22 \NC 266    \NC \NR
+\NC \type {laves}, 1.9mm                \NC 10\,672 \NC 0.21 \NC 276    \NC \NR
+\NC \type {pentagon}, type 9, 1.5mm     \NC 10\,856 \NC 0.24 \NC 601    \NC \NR
+\NC \type {chair}, 1.1mm                \NC  9\,582 \NC 0.27 \NC 342    \NC \NR
+\NC \type {sphinx}, 1.1mm               \NC 11\,508 \NC 0.30 \NC 532    \NC \NR
+\NC \type {penrose}, 2mm                \NC 10\,986 \NC 0.18 \NC 299    \NC \NR
+\NC \type {penrose}, 1mm                \NC 41\,763 \NC 0.67 \NC 1\,141 \NC \NR
+\NC \type {robinson}, 2.9mm             \NC 10\,808 \NC 0.15 \NC 163    \NC \NR
+\NC \type {kites}, 2.6mm                \NC 10\,548 \NC 0.18 \NC 284    \NC \NR
+\NC \type {goldenbee}, 1.9mm            \NC 10\,413 \NC 0.27 \NC 392    \NC \NR
+\NC \type {ammannbeenker}, 2mm          \NC 10\,768 \NC 0.19 \NC 265    \NC \NR
+\NC \type {multigrid}, 5 grids, 2mm     \NC 10\,101 \NC 0.17 \NC 333    \NC \NR
+\NC \type {multigrid}, 12 grids, 2mm    \NC 10\,460 \NC 0.19 \NC 453    \NC \NR
+\NC \type {tuebingen}, 2.3mm            \NC 10\,610 \NC 0.15 \NC 216    \NC \NR
+\NC \type {danzer}, 2.9mm               \NC 11\,057 \NC 0.15 \NC 262    \NC \NR
+\NC \type {pinwheel}, 1.8mm             \NC 11\,174 \NC 0.19 \NC 321    \NC \NR
+\NC \type {hat}, 0.63mm                 \NC  7\,051 \NC 0.29 \NC 695    \NC \NR
+\NC \type {spectre}, 0.75mm             \NC  7\,990 \NC 0.60 \NC 4\,248 \NC \NR
+\NC \type {spectre}, \type {curved = false} \NC 7\,990 \NC 0.38 \NC 1\,347 \NC \NR
+\NC \type {hatturtle}, 0.5mm            \NC 10\,175 \NC 0.42 \NC 1\,120 \NC \NR
+\NC \type {spectrehex}, 1.1mm           \NC 11\,239 \NC 0.25 \NC 508    \NC \NR
+\NC \type {hexagons}, 2mm               \NC 10\,185 \NC 0.22 \NC 332    \NC \NR
+\HL
+\stoptabulate
+
+The hexagons are the lattice of \in{section}[own]. Defining them with all checks takes
+0.03 seconds, the chair of that section 0.05 seconds, once per run. The keys change the
+time as follows, for the Penrose rhombs of 2mm:
+
+\starttabulate[|l|r|r|]
+\HL
+\NC \bf keys \NC \bf seconds \NC \bf PDF (kB) \NC \NR
+\HL
+\NC none                                \NC 0.18 \NC 299    \NC \NR
+\NC \type {method = "store"}            \NC 0.04 \NC        \NC \NR
+\NC \type {coloring = "none"}           \NC 0.13 \NC 130    \NC \NR
+\NC \type {rulethickness = 0}           \NC 0.13 \NC 151    \NC \NR
+\NC \type {supertiles}, level 2         \NC 0.20 \NC 320    \NC \NR
+\NC \type {gap = .2mm}                  \NC 0.19 \NC 436    \NC \NR
+\NC \type {edge}, an S                  \NC 0.29 \NC 1\,251 \NC \NR
+\NC \type {decoration = "arcs"}         \NC 0.40 \NC 803    \NC \NR
+\NC \type {decoration = "bars"}         \NC 0.30 \NC 533    \NC \NR
+\NC \type {jitter = .3mm}               \NC 0.50 \NC 464    \NC \NR
+\NC \type {warp}, the twist above       \NC 3.42 \NC 3\,875 \NC \NR
+\HL
+\stoptabulate
+
+The tiles are filled as one path per color and their edges are drawn as one path,
+joined with \type {&&}, and so are the decorations and the borders of supertiles. Such a
+path is one object for \METAPOST\ and in the PDF instead of one per tile, and a
+transparent color is laid once, also where tiles meet. What that does to the time
+depends on the paths: filled and drawn a tile at a time, the Penrose rhombs take some
+70\% longer, the curved spectres about as long. The PDF holds each tile twice, in a fill
+and in the edges, far apart, so the two copies don't compress together: a tile at a
+time, the PDF of these Penrose rhombs is a quarter smaller and that of the curved
+spectres a third, but a transparent edge then comes out darker where two tiles meet.
+Without edges or without fills a figure is a quarter to a third faster. A warp is
+expensive: every edge becomes eight pieces that \METAPOST\ joins smoothly, and the macro
+of the warp runs for each of their points.
+
+\stopsection
+
+\startsection[title={Possible extensions}]
+
+These extensions would fit the module, roughly from small to large.
+
+The tile on the other side of an edge could be fetched, for instance with \type
+{tilingneighbour}: the borders between supertiles already find it. Paths could then run
+through a tiling, and tiles could be colored after their neighbours.
+
+A window needs a chain of supertiles that keeps the origin inside (\in{section}[works]).
+For a tiling of your own the module tries chains of up to six rules, fewer when there
+are many children, so rules that only come back after more steps would need a chain
+given with the definition.
+
+A definition that fails a check is still made, so that it can be drawn and looked at. A
+strict mode could keep the earlier definition of that name instead.
+
+A tile is numbered within its window, so the same tile gets another number in a larger
+window. Its way up through the supertiles to the chain around the origin does not
+change, and could name it, for instance to color one tile in every window that shows it.
+
+Each edge could be kept once, with the tiles on both sides knowing which way they run
+along it. Neighbours would then bend the very same curve under jitter and warps, and
+borders and neighbours would come from the same data. Today the check of shapes
+compares the two sides of each edge on a patch of the tiling; kept once, they would
+agree by construction, and an edge would go into the PDF once instead of twice. It
+would be a large change.
+
+The tilings of squares and triangles of \in{section}[quasicrystals] need tiles made of
+quarters, where the engine only joins halves, and Penrose's first set
+(\in{section}[penrose]) needs rules whose children stick out of their parents.
+
+In an isohedral tiling all tiles are congruent and each one sits among the others in
+the same way, like the jigsaw pieces of \in{section}[shapes]. Branko Grünbaum and
+G.~C.~Shephard showed that there are 81 types of them (\quotation {The eighty|-|one
+types of isohedral tilings in the plane}, 1977), for tiles without markings; with
+markings there are 93, numbered IH1 to IH93. Craig Kaplan's library Tactile
+(\hyphenatedurl {https://github.com/isohedral/tactile-js}, BSD 3|-|Clause) covers the
+81, with parameters for the shape of the tile and for how its edges may be bent. They
+are periodic, so they would fit the engine, but taking them over is a project of its
+own, to be credited like the hat.
+
+\stopsection
+
+\startsection[title={Parameters}]
+
+These are the keys of \type {lmt_tiling}, with their defaults:
+
+\starttabulate[|T|p|]
+\NC alternative         \NC the tiling: \type {archimedean}, \type {laves}, \type {pentagon}, \type {chair},
+                            \type {sphinx}, \type {penrose} (default), \type {robinson}, \type
+                            {kites}, \type {goldenbee}, \type {ammannbeenker}, \type
+                            {multigrid}, \type {tuebingen}, \type {danzer}, \type {pinwheel},
+                            \type {hat}, \type {spectre}, \type {hatturtle}, \type
+                            {turtlehat}, \type {spectrehex} or one of your own \NC \NR
+\NC unit                \NC the length of an edge (5mm), of a long edge for kites and darts, of
+                            a short one for hats, turtles, pinwheels and Tübingen triangles,
+                            of a leg for Danzer's triangles, of the bottom of a large tile for
+                            the golden bee and of an edge of the Archimedean tiling for its
+                            Laves dual; the mean length of a side for pentagons, and for a
+                            tiling of your own one unit of its coordinates \NC \NR
+\NC width               \NC of the window, which is centered at the origin (6cm) \NC \NR
+\NC height              \NC of the window (4cm) \NC \NR
+\NC path                \NC any closed path as window, instead of width and height \NC \NR
+\NC clip                \NC cut the tiles off at the window (\type {true}), or else draw the
+                            tiles whose center lies inside whole \NC \NR
+\NC level               \NC above 0, draw a single supertile of this level instead of a
+                            window (0) \NC \NR
+\NC supertile           \NC the type of that supertile, by default the first one in the
+                            table below, but Delta for spectres and their relatives \NC \NR
+\NC curved              \NC curved edges, only for the spectre (\type {true}) \NC \NR
+\NC coloring            \NC fill the tiles by \type {class} (default), by the class of their
+                            \type {supertile}, or not (\type {none}) \NC \NR
+\NC colorlevel          \NC the level of the supertiles that color the tiles (1) \NC \NR
+\NC fillcolors          \NC color names, by class; each tiling has its own defaults \NC \NR
+\NC drawcolor           \NC of the edges (\type {black}) \NC \NR
+\NC rulethickness       \NC of the edges (.2pt); edges of thickness 0 are not drawn \NC \NR
+\NC supertiles          \NC the borders of supertiles: a list of entries with the keys
+                            below \NC \NR
+\NC decoration          \NC \type {arcs} draws the arcs of the Penrose tilings, \type
+                            {bars} the Ammann bars of the rhombs \NC \NR
+\NC decorationcolors    \NC of the decoration, by class; each decoration has its own
+                            defaults \NC \NR
+\NC decorationthickness \NC of the decoration (1pt) \NC \NR
+\NC gap                 \NC between the tiles (0) \NC \NR
+\NC jitter              \NC the largest shift of the coordinates of a point by a smooth noise
+                            field (0) \NC \NR
+\NC warp                \NC the name of a macro that maps a point to a point \NC \NR
+\NC margin              \NC tiles are taken from this much around the window, for warps
+                            that pull tiles in (0) \NC \NR
+\NC shapes              \NC a path per prototype, through its corners in their order \NC \NR
+\NC edge                \NC a path from $(0,0)$ to $(1,0)$, put on every edge \NC \NR
+\NC vertex              \NC the polygons around a corner of an Archimedean tiling, as
+                            \type {3.4.6.4} (default), for \type {archimedean} and \type
+                            {laves} \NC \NR
+\NC type                \NC the kind of convex pentagon, 1 (default) to 15, for \type
+                            {pentagon} \NC \NR
+\NC grids               \NC the number of families of lines of a multigrid (5) \NC \NR
+\NC offsets             \NC the shifts of these families, one each; by default they add up
+                            to an integer \NC \NR
+\NC name                \NC under which the tiles are kept (\type {tiling}) \NC \NR
+\NC method              \NC \type {picture} (default), or \type {store}, which keeps the tiles
+                            and draws nothing \NC \NR
+\stoptabulate
+
+An entry of \type {supertiles} has these keys:
+
+\starttabulate[|T|p|]
+\NC level         \NC of the supertiles (1); a supertile of level 0 holds a single tile or
+                      a few, such as a metatile of the hat or a period of a lattice \NC \NR
+\NC rulethickness \NC of the borders (three times that of the edges); borders of
+                      thickness 0 are not drawn \NC \NR
+\NC drawcolor     \NC of the borders (that of the edges) \NC \NR
+\NC boundary      \NC \type {outline}, the outline of the supertile when it has one, or
+                      \type {tiles}, along the edges of the tiles, which is always used
+                      for a tiling given by a lattice, and for any tiling with jitter or a
+                      warp \NC \NR
+\stoptabulate
+
+These are the keys of \type {lmt_definetiling}:
+
+\starttabulate[|T|p|]
+\NC name       \NC of the new tiling \NC \NR
+\NC prototypes \NC closed paths, the tiles in tile units \NC \NR
+\NC inflation  \NC the factor by which a prototype is blown up (2) \NC \NR
+\NC rules      \NC per prototype the list of its children in it when blown up, each
+                   \hbox{\type {[ prototype = k, transform = t ]}} \NC \NR
+\NC lattice    \NC two vectors, instead of inflation and rules; the prototypes are one
+                   period \NC \NR
+\NC period     \NC the tiles of a period, each \hbox{\type {[ prototype = k, transform =
+                   t ]}}; by default every prototype once, as it is \NC \NR
+\NC classes    \NC names of the prototypes (1, 2, \unknown) \NC \NR
+\NC fillcolors \NC default colors of the prototypes \NC \NR
+\stoptabulate
+
+The accessors take the name of the tiling and numbers that count from one, except
+levels, which start at zero:
+
+\starttabulate[|T|T|p|]
+\NC tilingcount           \NC name             \NC the number of tiles \NC \NR
+\NC tilingkind            \NC name tile        \NC its prototype \NC \NR
+\NC tilingclass           \NC name tile        \NC its class \NC \NR
+\NC tilinglabel           \NC name tile        \NC the name of its class \NC \NR
+\NC tilingfillcount       \NC name color       \NC the number of tiles of a fill color \NC \NR
+\NC tilingfilltile        \NC name color index \NC one of them: a tile \NC \NR
+\NC tilingtransform       \NC name tile        \NC the transform that places its prototype \NC \NR
+\NC tilingshape           \NC name tile        \NC its polygon, placed \NC \NR
+\NC tilingcenter          \NC name tile        \NC the average of its corners \NC \NR
+\NC tilingprototypes      \NC name             \NC the number of prototypes \NC \NR
+\NC tilingprototype       \NC name kind        \NC a prototype in tile units, with its shape \NC \NR
+\NC tilingcorner          \NC name kind corner \NC the time of a corner on that path \NC \NR
+\NC tilingsupercount      \NC name level       \NC the number of supertiles \NC \NR
+\NC tilingsuper           \NC name level tile  \NC the supertile that a tile belongs to \NC \NR
+\NC tilingsupertype       \NC name level super \NC its type, a name \NC \NR
+\NC tilingsuperclass      \NC name level super \NC its class \NC \NR
+\NC tilingsuperoutline    \NC name level super \NC its outline, when it has one \NC \NR
+\NC tilingbordercount     \NC name level       \NC the number of borders \NC \NR
+\NC tilingborder          \NC name level border \NC a pair: the tile and its edge \NC \NR
+\NC tilingdecorations     \NC name kind        \NC the number of paths of the decoration on a
+                                                   prototype \NC \NR
+\NC tilingdecoration      \NC name kind path   \NC a path, in tile units \NC \NR
+\NC tilingdecorationclass \NC name kind path   \NC its class \NC \NR
+\stoptabulate
+
+A fill color is counted in the fill colors in use, given ones or the defaults of the
+tiling, and it holds the tiles in the order in which they are drawn. With \type
+{coloring = "none"} all tiles are in fill color 1, for their edges.
+
+The tilings of the module have these classes and types of supertiles:
+
+\starttabulate[|l|p|l|]
+\HL
+\NC \bf alternative \NC \bf classes, in the order of the colors \NC \bf supertiles \NC \NR
+\HL
+\NC \type {archimedean} \NC triangle square hexagon octagon dodecagon, as there are \NC period \NC \NR
+\NC \type {laves} \NC one, named by its number of corners \NC period \NC \NR
+\NC \type {pentagon} \NC left right: the two mirror images of the pentagon \NC period \NC \NR
+\NC \type {chair} \NC chair \NC chair \NC \NR
+\NC \type {sphinx}   \NC left right \NC left right \NC \NR
+\NC \type {penrose} \NC thin thick \NC thin thick \NC \NR
+\NC \type {robinson} \NC triangle gnomon \NC triangle gnomon \NC \NR
+\NC \type {kites}   \NC kite dart  \NC kite dart \NC \NR
+\NC \type {goldenbee} \NC large small \NC large small \NC \NR
+\NC \type {ammannbeenker} \NC square rhombus \NC square rhombus \NC \NR
+\NC \type {multigrid} \NC 1 2 \unknown\ up to half the number of grids \NC none \NC \NR
+\NC \type {tuebingen} \NC lefttriangle righttriangle\crlf leftgnomon rightgnomon \NC as the
+                          classes \NC \NR
+\NC \type {danzer} \NC narrow middle wide \NC narrow middle wide \NC \NR
+\NC \type {pinwheel} \NC left right \NC left right \NC \NR
+\NC \type {hat}     \NC H1 H T P F \NC H T P F \NC \NR
+\NC \type {spectre} \NC Gamma1 Gamma2 Delta Theta Lambda Xi Pi Sigma Phi Psi \NC Gamma Delta
+                        Theta Lambda Xi Pi Sigma Phi Psi \NC \NR
+\NC \type {hatturtle} \NC as \type {spectre} \NC as \type {spectre} \NC \NR
+\NC \type {turtlehat} \NC as \type {spectre} \NC as \type {spectre} \NC \NR
+\NC \type {spectrehex} \NC Gamma Delta Theta Lambda Xi Pi Sigma Phi Psi \NC as \type {spectre} \NC \NR
+\HL
+\stoptabulate
+
+The class H1 holds the reflected hats, and Gamma1 and Gamma2 are the two tiles of a
+Gamma: two spectres, or a hat and a turtle. In a multigrid, class $k$ has an angle of
+$k$ times $180/n$ degrees for $n$ grids.
+
+\stopsection
+
+\startsection[title={Credits}]
+
+The eleven Archimedean tilings are those of Johannes Kepler, in his Harmonices Mundi
+(1619); their duals are named after Fritz Laves (1931). The chair is one of the
+rep|-|tiles of Solomon Golomb, \quotation {Replicating figures in the plane} (1964). The
+sphinx tiling is from \quotation {The sphinx: a limit|-|periodic tiling of the plane} by
+Claude Godrèche (Journal of Physics A, 1989).
+
+The fifteen kinds of convex pentagon are from the dissertation of Karl Reinhardt,
+\quotation {Über die Zerlegung der Ebene in Polygone} (Frankfurt am Main, 1918),
+\quotation {On paving the plane} by Richard B.~Kershner (American Mathematical Monthly,
+1968), Richard E.~James III after Martin Gardner's column \quotation {Mathematical games}
+(Scientific American, July 1975), Marjorie Rice, whose four kinds Doris Schattschneider
+described in \quotation {Tiling the plane with congruent pentagons} (Mathematics Magazine,
+1978), Rolf Stein (1985), and \quotation {Convex pentagons that admit $i$|-|block
+transitive tilings} by Casey Mann, Jennifer McLoud|-|Mann and David Von Derau (Geometriae
+Dedicata, 2018). That there are no others is shown in \quotation {Exhaustive search of
+convex pentagons which tile the plane} by Michaël Rao (arXiv:1708.00274, 2017). The
+conditions of the kinds are those of the Wikipedia article \quotation {Pentagonal tiling}.
+The tilings follow the chart of the fourteen kinds known in 1985 by Ed Pegg Jr (public
+domain) and the drawing of the fifteenth by Tom Ruen (CC BY-SA 4.0), both on Wikimedia
+Commons; their pentagons and placements were computed again from the conditions and are
+stored with twelve decimals, by scripts that are kept with the sources of this module.
+
+The first aperiodic sets are from \quotation {Proving theorems by pattern recognition
+II} by Hao Wang (Bell System Technical Journal, 1961), \quotation {The undecidability of
+the domino problem} by Robert Berger (Memoirs of the American Mathematical Society,
+1966) and \quotation {Undecidability and nonperiodicity for tilings of the plane} by
+Raphael M.~Robinson (Inventiones Mathematicae, 1971).
+
+Penrose's first set is from \quotation {The role of aesthetics in pure and applied
+mathematical research} by Roger Penrose (Bulletin of the Institute of Mathematics and
+its Applications, 1974), the sets of two from his \quotation {Pentaplexity} (Eureka,
+reprinted in The Mathematical Intelligencer, 1979). Martin Gardner's column is
+\quotation {Extraordinary nonperiodic tiling that enriches the theory of tiles}
+(Scientific American, January 1977). The Penrose tilings are made with the triangles of
+Raphael Robinson, using the subdivision rules as written up by Jeff Preshing in
+\quotation {Penrose tiling explained} (2011).
+
+The Ammann bars on the rhombs are drawn as in \quotation {Penrose tiles talk across
+miles} by David Austin (AMS feature column, 2005), and as Uli Gaenshirt describes them
+in \quotation {Ammann grid and knot structure of a quasiperiodic Girih pattern}
+(Bridges, 2024). Where they cross the edges was computed so that the bars go straight
+on across every edge, and checked on large patches. Laid over kites and darts of the
+same size, they give the lines of the cartwheel in figure 10.6.4 of \quotation {Tilings
+and patterns}.
+
+The golden bee is Ammann's tiling A2 from the book \quotation {Tilings and patterns} by
+Branko Grünbaum and G.~C.~Shephard (1987), where his A5 and his bars also appeared. The
+name golden bee is used in \quotation {A note on aperiodic Ammann tiles} by Shigeki
+Akiyama (Discrete & Computational Geometry, 2012). The A5 was found again by F.~P.~M.
+Beenker, \quotation {Algebraic theory of non|-|periodic tilings of the plane by two
+simple building blocks: a square and a rhombus} (Eindhoven University of Technology,
+1982). As a substitution it uses the rules of the PostScript program \type {oct.ps} by
+Franz Gähler, from his page \quotation {Aperiodic colored tilings} (\hyphenatedurl
+{https://www.math.uni-bielefeld.de/~gaehler/tilings_ps.html}).
+
+The multigrid is from \quotation {Algebraic theory of Penrose's non|-|periodic tilings
+of the plane} by Nicolaas Govert de Bruijn (Indagationes Mathematicae, 1981).
+
+The quasicrystal is from \quotation {Metallic phase with long|-|range orientational
+order and no translational symmetry} by Dan Shechtman, Ilan Blech, Denis Gratias and
+John W.~Cahn (Physical Review Letters, 1984). The Tübingen triangles are from
+\quotation {Planar patterns with fivefold symmetry as sections of periodic structures
+in 4|-|space} by Michael Baake, Peter Kramer, Martin Schlottmann and Dieter Zeidler
+(International Journal of Modern Physics B, 1990), Danzer's triangles from \quotation
+{A construction of inflation rules based on $n$|-|fold symmetry} by Klaus|-|Peter
+Nischke and Ludwig Danzer (Discrete & Computational Geometry, 1996). The square|-|triangle substitutions are Martin Schlottmann's, as given in \quotation
+{A guide to the symmetry structure of quasiperiodic tiling classes} by J.~Hermisson,
+C.~Richard and M.~Baake (Journal de Physique I, 1997), and Dirk Frettlöh's, from
+\quotation {A fractal fundamental domain with 12-fold symmetry} (preprint,
+\hyphenatedurl {https://www.math.uni-bielefeld.de/~frettloe/papers/12fdwin-arx.pdf}).
+
+The pinwheel tiling is from \quotation {The pinwheel tilings of the plane} by Charles
+Radin (Annals of Mathematics, 1994), after a dissection by John Conway.
+
+The hat is from \quotation {An aperiodic monotile} by David Smith, Joseph Samuel Myers,
+Craig S.~Kaplan and Chaim Goodman|-|Strauss (2023), the spectre from \quotation {A chiral
+aperiodic monotile} by the same authors (2023). Their constructions are ports of
+hatviz (\hyphenatedurl {https://github.com/isohedral/hatviz}) and spectreviz
+(\hyphenatedurl {https://cs.uwaterloo.ca/~csk/spectre/}) by Craig S.~Kaplan. The hats
+with turtles, the turtles with hats and the hexagons, built on the supertiles of the
+spectre, are ports of spectreviz as well. Both programs come with this license:
+
+\startnarrower[left]
+\switchtobodyfont[small]
+
+BSD 3-Clause License
+
+Copyright (c) 2023, Craig S. Kaplan
+
+Redistribution and use in source and binary forms, with or without modification, are
+permitted provided that the following conditions are met:
+
+\startitemize[n,packed]
+\item Redistributions of source code must retain the above copyright notice, this list
+      of conditions and the following disclaimer.
+\item Redistributions in binary form must reproduce the above copyright notice, this
+      list of conditions and the following disclaimer in the documentation and/or other
+      materials provided with the distribution.
+\item Neither the name of the copyright holder nor the names of its contributors may be
+      used to endorse or promote products derived from this software without specific
+      prior written permission.
+\stopitemize
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS \quotation {AS IS} AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES
+OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL
+THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT
+OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+\stopnarrower
+
+The rules of the golden bee, the Tübingen triangles and Danzer's triangles were read
+from the pictures of the Tilings Encyclopedia of Dirk Frettlöh, Franz Gähler and Edmund
+Harriss (\hyphenatedurl {https://tilings.math.uni-bielefeld.de}), which also lists the
+papers above. The vertex stars of large supertiles of Danzer's triangles are those of
+the patch shown there.
+
+Hans Hagen showed that many paths drawn as one path, joined with \type {&&}, are faster
+and lay a transparent color once, and that a loop \type {within} a path is faster than
+one that asks for its points by number. The module does both.
+
+\stopsection
+
+\stoptext

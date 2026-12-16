@@ -283,7 +283,8 @@ Below we provide, section by section, examples and comments on the various types
 of content and tag we do have in mind for the so-called basic tagging. This
 serves the purpose of showing the reader on examples that we think work good
 enough. There is, however, no guarantee. If you start to nest these things or use
-some low-level hacking or so, you are on your own.
+some low-level hacking or so, you are on your own. What we know does not work, or
+works but is not ideal, is collected in \in {Section} [sec:limitations].
 
 The rules we discuss here are defined in various files, depending on the type of
 mechanism. They are then collected (or linked to) in the file \typ
@@ -293,7 +294,7 @@ parts of the setups we provide here.
 
 We will soon turn to the details, but let us mention that a few more details on
 reasoning and comments are available in \in {Section} [sec:moredetails].
-By the way, this version was validated by verapdf 1.29.90.
+By the way, this version was validated by verapdf 1.31.248.
 \stopsection
 
 \startsection
@@ -327,7 +328,9 @@ then at the next level sits \typ {<documentpart>}, which we map to \typ {Part}.
 These two has category \typ {Document} and \typ {Grouping}, respectively. Neither
 of them can contain content directly, so extra level(s) are needed. We only
 mention here that if those extra levels are not naturally present, we enforce
-(almost always) a \typ {P} tag, that indeed can have content.
+(almost always) a \typ {P} tag, that indeed can have content. There is one such
+\typ {P} per paragraph, also when the paragraph contains inline elements like
+formulas, code, quotations or links, and these go inside the \typ {P}.
 
 We can easily get an overview over this document by invoking
 
@@ -641,12 +644,25 @@ Div
 \stopsection
 
 \startsection
-  [title=Quotations]
+  [title=Quotations,
+   reference=sec:quotations]
 
 We can use \tex {quotation} which results in \quotation {quotation}, or \tex
-{quote} which results in \quote {quote}. We get here \typ {NonStruct}. That is
-perhaps not optimal, but the reason is that the \typ {Quote} tag that is probably
-meant for this is quite limited.
+{quote} which results in \quote {quote}. Both are mapped to \typ {Quote}, with
+the quotation marks and the quoted text as \typ {NonStruct} inside:
+
+\starttyping
+P (We can use ...)
+  Quote
+    NonStruct (“)
+    NonStruct (quotation)
+    NonStruct (”)
+\stoptyping
+
+A \typ {Quote} can only hold text and other inline elements, and it can not sit
+directly in a section, a block quotation or an aside. That is why the paragraph
+gets one \typ {P}, with the quotation inside it. Other delimited text, like \tex
+{aside}, which gives \aside {an aside}, is mapped to \typ {Span}.
 
 \startbuffer
 \startquotation
@@ -664,10 +680,71 @@ which typesets as
 
 \getbuffer
 
-Here we use \typ {BlockQuote}, that seems to work better than \typ {Quote}. The
-NVDA screen reader did not read the quotes, neither for the inline nor the
-displayed versions. It did not matter if we tagged them as \typ {Artifact} or
-\typ {Lbl}.
+Here we use \typ {BlockQuote}, which, unlike \typ {Quote}, can hold paragraphs.
+The two paragraphs do however end up in one \typ {P}, see \in {Section}
+[sec:limitations]. When we tested with the NVDA screen reader, it did not read
+the quotation marks, neither for the inline nor the displayed versions, and it
+did not matter if we tagged them as \typ {Artifact} or \typ {Lbl}. We have not
+yet tested the current mapping with a screen reader.
+
+\stopsection
+
+\startsection
+  [title=Highlights and units]
+
+\startbuffer[highlightdefinition]
+\definehighlight
+  [important]
+  [style=bold]
+\stopbuffer
+
+\getbuffer[highlightdefinition]
+
+Highlights are defined with \tex {definehighlight}, for example
+
+\typebuffer[highlightdefinition]
+
+\startbuffer
+This is \important {important}, and the speed
+was \unit {10 meter per second}.
+\stopbuffer
+
+and then
+
+\typebuffer
+
+gives
+
+\getbuffer
+
+with the structure
+
+\starttyping
+P (This is ...)
+  Span (important)
+  NonStruct
+    NonStruct (10)
+    Span      (m/s, E: meter per second)
+\stoptyping
+
+So a highlight is a \typ {Span}, and so is the unit part of a quantity, while
+the quantity and its number are \typ {NonStruct}. The unit \typ {Span} also
+gets an expansion (\typ {E}), which is the unit as you typed it, so that a
+screen reader can say meter per second instead of m/s. If you type the short
+form, like \type {\unit {10 km/h}}, the expansion is km/h. Like quotations,
+highlights and units are inline elements and go inside the \typ {P} of their
+paragraph. They can also be
+nested, as in \quotation {an \important {important} quotation}, where the \typ
+{Span} sits inside the \typ {Quote}. If you prefer
+\typ {Strong} or \typ {Em} for a specific highlight, you can remap it in your own
+preset file, for example
+
+\starttyping
+remapping = {
+    { element = "highlight", detail = "important",
+      pdf     = "Strong" },
+}
+\stoptyping
 
 \stopsection
 
@@ -739,13 +816,12 @@ In the \PDF\ file, this gets the structure
 \starttyping
 Div
   Formula
-  Artifact (()
+  Artifact (the parentheses)
     Lbl (1)
-  Artifact ())
 \stoptyping
 
-To Hans: Can we disable the Alt for formulas and just rely on the XML somehow? If so,
-it should be mentioned here.
+% To Hans: Can we disable the Alt for formulas and just rely on the XML somehow? If so,
+% it should be mentioned here.
 
 \stopsection
 
@@ -759,8 +835,10 @@ We can put simple stuff in the margin, as can be seen in the example.
 
   We add some math \m {\abs {a} = \sqrt {a ^ 2}} in a new paragraph.\par}
 
-In the \PDF\ file, this gets the \typ {Aside} structure, which can contain content,
-so it seems we are fine.
+In the \PDF\ file, this gets the \typ {Aside} structure. An \typ {Aside} can
+contain text, but not inline elements like a \typ {Span} or a \typ {Quote}, so,
+just as in a \typ {Div}, the text gets a \typ {P} per paragraph, and the math goes
+inside it.
 
 \stopsection
 
@@ -790,14 +868,106 @@ and this is indeed mapped to \typ {P}.
 
 We place the bibliography in this document with \tex {placelistofpublications}.
 There is some kind of tagging support for bibliography, but we consider it just
-as a list, as we do for the table of contents. The bibliography list items are
-put into the \typ {LI} tag, and hence mapped to \typ {Lbl}. The rest of the
-publication fields are put into the \typ {LBody} tag. They go under the \CONTEXT\
-types \typ {publication} and \typ {pubfld} tags, both mapped to \typ {NonStruct},
-so they inherit the \typ {LBody} properties. Enough talking. Here comes the
-bibliography itself:
+as a list, as we do for the table of contents. Each entry is an \typ {LI}, with
+its label, like [ISO20], in a \typ {Lbl}, and the rest of the publication fields
+in an \typ {LBody}. They go under the \CONTEXT\ types \typ {publication} and \typ
+{pubfld} tags, both mapped to \typ {NonStruct}, so they inherit the \typ {LBody}
+properties.
+
+A citation, like the one in the introduction, is a \typ {Span} for the brackets
+and separators, with a \typ {Reference} for each cited entry. The \typ
+{Reference} carries the full reference as alternative text (\typ {Alt}), which is
+what a screen reader gets instead of ISO20, and the BibTeX entry as an associated
+file. Enough talking. Here comes the bibliography itself:
 
 \placelistofpublications
+
+\stopsection
+
+\startsection
+  [title=Limitations,
+   reference=sec:limitations]
+
+The documents we have tested with the basic preset validate with verapdf. We
+have tried the inline elements (highlights, quotations, units, citations, inline
+math, code and links) nested in each other, in running text inside and outside
+sections, and in items, table cells, footnotes, margin notes, block quotations,
+theorems, captions, titles and the table of contents. Most of what does not work
+comes from the nesting rules of the standard \cite [iso32005]. A \typ {Quote} or
+a \typ {Span} can hold text and other inline elements, but no paragraphs or other
+blocks, and some blocks, like an \typ {Aside}, are not allowed in a table cell at
+all.
+
+One thing does not validate:
+
+\startitemize
+  \startitem
+    A margin note, or a block quotation, directly in a table cell. A \typ {TD}
+    can not contain an \typ {Aside} or a \typ {BlockQuote}. We could move them
+    out of the table, which would validate, but then the quotation would be read
+    after the table instead of in its cell, so we have not done that. Use \tex
+    {quotation} in a table cell instead, and leave margin notes out of tables.
+  \stopitem
+\stopitemize
+
+Some things validate, but are not ideal:
+
+\startitemize
+  \startitem
+    A block inside an inline element, like a display formula or a list inside
+    \tex {quotation}, or \tex {starthighlight} around a formula, can not stay
+    where it is. We move the block to the nearest place that can hold it, like
+    the section, the table cell or the footnote. The rest of the quotation or
+    highlight is then read before the block. Keeping the order would mean
+    splitting the quotation or highlight in two. The tags are made on the fly,
+    as the content arrives, so that is a larger change, and we have not done it.
+  \stopitem
+  \startitem
+    A margin note inside a quotation makes the quotation and the note come
+    before the rest of the line, since the margin material is attached at the
+    start of the line.
+  \stopitem
+  \startitem
+    A block quotation with several paragraphs, like the one in \in {Section}
+    [sec:quotations], becomes one \typ {P}, with an \typ {Artifact} for the
+    paragraph break. The quoted text is one element that spans the paragraphs,
+    and when that element is made, we do not yet know that more paragraphs will
+    follow.
+  \stopitem
+  \startitem
+    A box that is made outside a paragraph, like \tex {framed} between two
+    paragraphs, is not part of a paragraph. Each piece of text and each
+    quotation or highlight in it gets its own \typ {P}, so a framed quotation
+    followed by its author becomes two of them.
+  \stopitem
+  \startitem
+    Text that ends up directly in a structure that can not have content, like a
+    list outside its items, is still hidden as an \typ {Artifact}. That is a
+    safe fallback, and we have not seen it happen in our tests.
+  \stopitem
+\stopitemize
+
+And some choices could be made differently:
+
+\startitemize
+  \startitem
+    The quotation marks are content inside the \typ {Quote}. The standard
+    allows hiding them as artifacts, but we have not tried that.
+  \stopitem
+  \startitem
+    A citation is read by its alternative text, so a screen reader gets the full
+    reference instead of ISO20. The standard allows that, but it is a choice.
+  \stopitem
+\stopitemize
+
+We have only checked against PDF/UA-2 \cite [iso14289] with verapdf, and we
+have not yet tested the current mapping with screen readers.
+
+We still find the nesting rules of the standard hard to follow, and not always
+logical. But now that a paragraph gets one \typ {P}, and \typ {NonStruct}
+inherits from where it sits, the basic preset can use the intended tags for
+highlights, quotations, units and citations, which we earlier had to hide as
+artifacts.
 
 \stopsection
 

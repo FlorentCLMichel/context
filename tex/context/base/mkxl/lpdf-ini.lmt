@@ -506,44 +506,62 @@ do
 
 end
 
+-- local pdfescaped do
+--
+--     local replacer = S("\0\t\n\r\f ()[]{}/%%#\\") / {
+--         ["\00"]="#00",
+--         ["\09"]="#09",
+--         ["\10"]="#0a",
+--         ["\12"]="#0c",
+--         ["\13"]="#0d",
+--         [ " " ]="#20",
+--         [ "#" ]="#23",
+--         [ "%" ]="#25",
+--         [ "(" ]="#28",
+--         [ ")" ]="#29",
+--         [ "/" ]="#2f",
+--         [ "[" ]="#5b",
+--         [ "\\"]="#5c",
+--         [ "]" ]="#5d",
+--         [ "{" ]="#7b",
+--         [ "}" ]="#7d",
+--     } + P(1)
+--
+--     local p_escaped_1 = Cs(Cc("/") * replacer^0)
+--     local p_escaped_2 = Cs(          replacer^0)
+--
+--     local c_escaped_1 = setmetatableindex(function(t,k)
+--         local v = lpegmatch(p_escaped_1,k) or k
+--         t[k] = v
+--         return v
+--     end)
+--
+--     local c_escaped_2 = setmetatableindex(function(t,k)
+--         local v = lpegmatch(p_escaped_2,k) or k
+--         t[k] = v
+--         return v
+--     end)
+--
+--     pdfescaped = function(str,slash)
+--         return slash and c_escaped_1[str] or c_escaped_2[str]
+--     end
+--
+--     lpdf.escaped = pdfescaped
+--
+-- end
+
 local pdfescaped do
 
-    local replacer = S("\0\t\n\r\f ()[]{}/%%#\\") / {
-        ["\00"]="#00",
-        ["\09"]="#09",
-        ["\10"]="#0a",
-        ["\12"]="#0c",
-        ["\13"]="#0d",
-        [ " " ]="#20",
-        [ "#" ]="#23",
-        [ "%" ]="#25",
-        [ "(" ]="#28",
-        [ ")" ]="#29",
-        [ "/" ]="#2f",
-        [ "[" ]="#5b",
-        [ "\\"]="#5c",
-        [ "]" ]="#5d",
-        [ "{" ]="#7b",
-        [ "}" ]="#7d",
-    } + P(1)
+    local topdfname = string.topdfname
 
-    local p_escaped_1 = Cs(Cc("/") * replacer^0)
-    local p_escaped_2 = Cs(          replacer^0)
-
-    local c_escaped_1 = setmetatableindex(function(t,k)
-        local v = lpegmatch(p_escaped_1,k) or k
+    local escaped = setmetatableindex(function(t,k)
+        local v = topdfname(k)
         t[k] = v
         return v
     end)
 
-    local c_escaped_2 = setmetatableindex(function(t,k)
-        local v = lpegmatch(p_escaped_2,k) or k
-        t[k] = v
-        return v
-    end)
-
-    pdfescaped = function(str,slash)
-        return slash and c_escaped_1[str] or c_escaped_2[str]
+    pdfescaped = function(str)
+        return escaped[str]
     end
 
     lpdf.escaped = pdfescaped
@@ -577,7 +595,8 @@ do
                     local tv = type(v)
                     -- mostly tables
                     --
-                    local k = pdfescaped(k,true)
+                 -- local k = pdfescaped(k,true)
+                    local k = pdfescaped(k)
                     --
                     if tv == "table" then
                      -- local mv = getmetatable(v)
@@ -610,7 +629,8 @@ do
             if contentonly then
                 return r
             elseif key then
-                return formatted(f_key_dictionary,pdfescaped(key,true),r)
+             -- return formatted(f_key_dictionary,pdfescaped(key,true),r)
+                return formatted(f_key_dictionary,pdfescaped(key),r)
             else
                 return formatted(f_dictionary,r)
             end
@@ -664,7 +684,8 @@ do
             if contentonly then
                 return r
             elseif key then
-                return formatted(f_key_array,pdfescaped(key,true),r)
+             -- return formatted(f_key_array,pdfescaped(key,true),r)
+                return formatted(f_key_array,pdfescaped(key),r)
             else
                 return formatted(f_array,r)
             end

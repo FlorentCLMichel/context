@@ -274,3 +274,9 @@ newscriptindex mfid_AdaptiveColor     ; mfid_AdaptiveColor     := scriptindex "A
 
 immutable % permanent
     AdaptiveWidth, AdaptiveHeight, AdaptiveDepth, AdaptiveThickness, AdaptiveColor ;
+
+newscriptindex mfid_FontName         ; mfid_FontName         := scriptindex "FontName"         ; vardef FontName                 = runscript mfid_FontName           enddef ;
+newscriptindex mfid_FontNameContains ; mfid_FontNameContains := scriptindex "FontNameContains" ; vardef FontNameContains(expr s) = runscript mfid_FontNameContains s enddef ;
+
+immutable % permanent
+    FontName, FontNameContains ;

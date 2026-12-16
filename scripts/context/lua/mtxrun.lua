@@ -4683,7 +4683,7 @@ do -- create closure to overcome 200 locals limit
 
 package.loaded["l-md5"] = package.loaded["l-md5"] or true
 
--- original size: 3394, stripped down to: 2286
+-- original size: 3397, stripped down to: 2247
 
 if not modules then modules={} end modules ['l-md5']={
  version=1.001,
@@ -4737,7 +4737,6 @@ function file.needsupdating(oldname,newname,threshold)
   return false 
  end
 end
-file.needs_updating=file.needsupdating
 function file.syncmtimes(oldname,newname)
  local oldtime=modification(oldname)
  if oldtime and isfile(newname) then
@@ -9371,7 +9370,7 @@ do -- create closure to overcome 200 locals limit
 
 package.loaded["util-prs"] = package.loaded["util-prs"] or true
 
--- original size: 26449, stripped down to: 17244
+-- original size: 26452, stripped down to: 17247
 
 if not modules then modules={} end modules ['util-prs']={
  version=1.001,
@@ -9471,7 +9470,7 @@ function parsers.settings_to_hash(str,existing)
    for k,v in next,str do
     existing[k]=v
    end
-   return exiting
+   return existing
   else
    return str
   end
@@ -9500,7 +9499,7 @@ function parsers.settings_to_hash_tolerant(str,existing)
    for k,v in next,str do
     existing[k]=v
    end
-   return exiting
+   return existing
   else
    return str
   end
@@ -9518,7 +9517,7 @@ function parsers.settings_to_hash_strict(str,existing)
    for k,v in next,str do
     existing[k]=v
    end
-   return exiting
+   return existing
   else
    return str
   end
@@ -16763,7 +16762,7 @@ do -- create closure to overcome 200 locals limit
 
 package.loaded["lxml-tab"] = package.loaded["lxml-tab"] or true
 
--- original size: 62856, stripped down to: 36566
+-- original size: 63031, stripped down to: 36596
 
 if not modules then modules={} end modules ['lxml-tab']={
  version=1.001,
@@ -17632,12 +17631,12 @@ local function install(spacenewline,spacing,anything)
   preamble=utfbom^0*instruction^0*(doctype+comment+instruction)^0,
  }
  local grammar_parsed_text_two=P { "followup",
-  followup=V("parent")*trailer,
+  followup=(V("parent")+emptyelement)*trailer,
   parent=beginelement*V("children")^0*endelement,
   children=parsedtext+V("parent")+emptyelement+comment+cdata+instruction+parsedcrap,
  }
  local grammar_unparsed_text=P { "preamble",
-  preamble=utfbom^0*instruction^0*(doctype+comment+instruction)^0*V("parent")*trailer,
+  preamble=utfbom^0*instruction^0*(doctype+comment+instruction)^0*(V("parent")+emptyelement)*trailer,
   parent=beginelement*V("children")^0*endelement,
   children=unparsedtext+V("parent")+emptyelement+comment+cdata+instruction+unparsedcrap,
  }
@@ -22661,7 +22660,7 @@ do -- create closure to overcome 200 locals limit
 
 package.loaded["data-res"] = package.loaded["data-res"] or true
 
--- original size: 71513, stripped down to: 45546
+-- original size: 71844, stripped down to: 45810
 
 if not modules then modules={} end modules ['data-res']={
  version=1.001,
@@ -22725,6 +22724,7 @@ local criticalvars={
  "TEXMFCNF",
  "TEXMF",
  "TEXOS",
+ "TEXMFHOME",
 }
 do
  local texroot=environment.texroot
@@ -23072,7 +23072,16 @@ local function load_file_databases()
   for k=1,#hashes do
    local hash=hashes[k]
    resolvers.hashers.byscheme(hash.type,hash.name)
-   if instance.loaderror then break end
+   if instance.loaderror then
+    if hash.cache==false then
+     if trace_locating then
+      report_resolving("ignore load error for type %a and name %a",hash.type,hash.name)
+     end
+     instance.loaderror=false
+    else
+     break
+    end
+   end
   end
  end
 end
@@ -23743,14 +23752,14 @@ local function makepathlist(list,filetype)
  if pathlist and #pathlist>0 then
   for k=1,#pathlist do
    local path=pathlist[k]
-   local prescanned=find(path,'^!!')
-   local resursive=find(path,'//$')
+   local prescanned=find(path,'^!!') and true or false
+   local resursive=find(path,'//$') and true or false
    local pathname=lpegmatch(inhibitstripper,path)
    local expression=makepathexpression(pathname)
    local barename=gsub(pathname,"/+$","")
-   barename=resolveprefix(barename)
+      barename=resolveprefix(barename)
    local scheme=urlhasscheme(barename)
-   local schemename=gsub(barename,"%.%*$",'')
+   local schemename=gsub(barename,"%.%*$",'') 
    entry[k]={
     path=path,
     pathname=pathname,
@@ -24940,7 +24949,7 @@ do -- create closure to overcome 200 locals limit
 
 package.loaded["data-zip"] = package.loaded["data-zip"] or true
 
--- original size: 10789, stripped down to: 7951
+-- original size: 10036, stripped down to: 7407
 
 if not modules then modules={} end modules ['data-zip']={
  version=1.001,
@@ -24961,69 +24970,37 @@ local starttiming=resolvers.starttiming
 local extendtexmf=resolvers.extendtexmfvariable
 local stoptiming=resolvers.stoptiming
 local urlquery=url.query
+local ipairs=ipairs 
+local zipfiles=utilities.zipfiles
+local openzip=zipfiles.open
+local closezip=zipfiles.close
+local validfile=zipfiles.found
+local wholefile=zipfiles.unzip
+local listzip=zipfiles.list
+local traversezip=function(zfile) return ipairs(listzip(zfile)) end
 zip=zip or {}
 local zip=zip
 local archives=zip.archives or {}
 zip.archives=archives
 local registeredfiles=zip.registeredfiles or {}
 zip.registeredfiles=registeredfiles
-local zipfiles=utilities.zipfiles
-local openzip,closezip,validfile,wholefile,filehandle,traversezip
-if zipfiles then
- local ipairs=ipairs
- openzip=zipfiles.open
- closezip=zipfiles.close
- validfile=zipfiles.found
- wholefile=zipfiles.unzip
- local listzip=zipfiles.list
- traversezip=function(zfile)
-  return ipairs(listzip(zfile))
+local streams=utilities.streams
+local openstream=streams.openstring
+local readstring=streams.readstring
+local streamsize=streams.size
+local setmetatableindex=table.setmetatableindex
+local metatable={ 
+ close=streams.close,
+ read=function(stream,n)
+  readstring(stream,n=="*a" and streamsize(stream) or n) 
  end
- local streams=utilities.streams
- local openstream=streams.open
- local readstring=streams.readstring
- local streamsize=streams.size
- local metatable={ 
-  close=streams.close,
-  read=function(stream,n)
-   readstring(stream,n=="*a" and streamsize(stream) or n) 
-  end
- }
- filehandle=function(zfile,queryname)
-  local data=wholefile(zfile,queryname)
-  if data then
-   local stream=openstream(data)
-   if stream then
-    return setmetatableindex(stream,metatable)
-   end
-  end
- end
-else
- openzip=zip.open
- closezip=zip.close
- validfile=function(zfile,queryname)
-  local dfile=zfile:open(queryname)
-  if dfile then
-   dfile:close()
-   return true
-  end
-  return false
- end
- traversezip=function(zfile)
-  return z:files()
- end
- wholefile=function(zfile,queryname)
-  local dfile=zfile:open(queryname)
-  if dfile then
-   local s=dfile:read("*all")
-   dfile:close()
-   return s
-  end
- end
- filehandle=function(zfile,queryname)
-  local dfile=zfile:open(queryname)
-  if dfile then
-   return dfile
+}
+local filehandle=function(zfile,queryname)
+ local data=wholefile(zfile,queryname)
+ if data then
+  local stream=openstream(data)
+  if stream then
+   return setmetatableindex(stream,metatable)
   end
  end
 end
@@ -26871,8 +26848,8 @@ end -- of closure
 
 -- used libraries    : l-bit32.lua l-lua.lua l-macro.lua l-sandbox.lua l-package.lua l-lpeg.lua l-function.lua l-string.lua l-table.lua l-io.lua l-number.lua l-set.lua l-os.lua l-file.lua l-md5.lua l-sha.lua l-url.lua l-dir.lua l-boolean.lua l-unicode.lua l-math.lua util-str.lua util-tab.lua util-fil.lua util-sac.lua util-sto.lua util-prs.lua util-fmt.lua util-soc-imp-reset.lua util-soc-imp-socket.lua util-soc-imp-copas.lua util-soc-imp-ltn12.lua util-soc-imp-mime.lua util-soc-imp-url.lua util-soc-imp-headers.lua util-soc-imp-tp.lua util-soc-imp-http.lua util-soc-imp-ftp.lua util-soc-imp-smtp.lua trac-set.lua trac-log.lua util-tmr.lua trac-tmr.lua trac-inf.lua trac-pro.lua util-lua.lua util-deb.lua util-tpl.lua util-sbx.lua util-mrg.lua util-env.lua luat-env.lua util-zip.lua util-sig.lua lxml-tab.lua lxml-lpt.lua lxml-mis.lua lxml-aux.lua lxml-xml.lua trac-xml.lua data-ini.lua data-exp.lua data-env.lua data-tmp.lua data-met.lua data-res.lua data-pre.lua data-inp.lua data-out.lua data-fil.lua data-con.lua data-use.lua data-zip.lua data-tre.lua data-sch.lua data-lua.lua data-tmf.lua data-lst.lua libs-ini.lua luat-sta.lua luat-fmt.lua util-jsn.lua
 -- skipped libraries : -
--- original bytes    : 1077200
--- stripped bytes    : 429787
+-- original bytes    : 1076959
+-- stripped bytes    : 429832
 
 -- end library merge
 
@@ -27176,7 +27153,7 @@ local helpinfo = [[
  <flags>
   <category name="basic">
    <subcategory>
-    <flag name="script"><short>run an mtx script (lua prefered method) (<ref name="noquotes"/>), no script gives list</short></flag>
+    <flag name="script"><short>run an mtx script (lua preferred method) (<ref name="noquotes"/>), no script gives list</short></flag>
     <flag name="evaluate"><short>run code passed on the commandline (between quotes) (=loop) (exit|quit aborts)</short></flag>
     <flag name="execute"><short>run a script or program (texmfstart method) (<ref name="noquotes"/>)</short></flag>
     <flag name="direct"><short>run a program </short></flag>
@@ -27251,9 +27228,9 @@ local helpinfo = [[
     <flag name="format" value="string"><short>filter by file format (when applicable)</short></flag>
    </subcategory>
    <subcategory>
-    <flag name="selfclean" value="string"><short>remove libraries (maintainance)</short></flag>
-    <flag name="selfmerge" value="string"><short>embed libraries (maintainance)</short></flag>
-    <flag name="selfupdate" value="string"><short>move to bin path (maintainance)</short></flag>
+    <flag name="selfclean" value="string"><short>remove libraries (maintenance)</short></flag>
+    <flag name="selfmerge" value="string"><short>embed libraries (maintenance)</short></flag>
+    <flag name="selfupdate" value="string"><short>move to bin path (maintenance)</short></flag>
    <subcategory>
    </subcategory>
     <flag name="help" value="string"><short>show help info</short></flag>
@@ -27346,7 +27323,7 @@ function runners.prepare()
     if type(touchname) == "string" and touchname ~= "" then
         local oldname, newname = string.splitup(touchname, ",")
         if oldname and newname and oldname ~= "" and newname ~= "" then
-            if not file.needs_updating(oldname,newname) then
+            if not file.needsupdating(oldname,newname) then
                 if e_verbose then
                     report("file '%s' and '%s' have same age",oldname,newname)
                 end
@@ -28084,8 +28061,9 @@ if e_argument("script") or e_argument("scripts") then
     -- run a script by loading it (using libs), pass args
 
     if filename == "" then
-        report("no filename given")
-        ok = false
+     -- report("no filename given")
+     -- ok = false
+        ok = runners.execute_ctx_script("help")
     else
         if e_argument("nofiledatabase") then
             -- handy for mtx-update

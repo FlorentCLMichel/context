@@ -37,59 +37,70 @@ local variables         = interfaces.variables
 local v_all             <const> = variables.all
 local v_reset           <const> = variables.reset
 
-local stack             = { }
-
 local a_marked          <const> = attributes.numbers['marked']
-local lastmarked        = 0
-local marked            = {
-    [v_all]   = 1,
-    [""]      = 1,
-    [v_reset] = attributes.unsetvalue,
-}
 
-local function pickup()
-    local list = texgetnest()
-    if list then
-        local tail = list.tail
-        if tail and tail.id == glyph_code and ispunctuation[tail.char] then
-            local prev = tail.prev
-            list.tail = prev
-            if prev then
-                prev.next = nil
+local pickuppunctuation, pickupnode  do
+
+    local stack = { }
+
+    local function pickup(force)
+        local list = texgetnest()
+        if list then
+            local tail = list.tail
+            if tail and (force or (tail.id == glyph_code and ispunctuation[tail.char])) then
+                local prev = tail.prev
+                list.tail = prev
+                if prev then
+                    prev.next = nil
+                end
+                list.tail = prev
+                tail.prev = nil
+                return tail
             end
-            list.tail = prev
-            tail.prev = nil
-            return tail
         end
     end
-end
 
-local actions = {
-    remove = function(specification)
-        local n = pickup()
-        if n then
-            flushnode(n)
+    local actions = {
+        remove = function(force)
+            local n = pickup(force)
+            if n then
+                flushnode(n)
+            end
+        end,
+        push = function(force)
+            local n = pickup(force)
+            if n then
+                insert(stack,n or false)
+            end
+        end,
+        pop = function(force)
+            local n = remove(stack)
+            if n then
+                context(n)
+            end
+        end,
+        drop = function(force)
+            local n = remove(stack)
+            if n then
+                flushnode(n)
+            end
         end
-    end,
-    push = function(specification)
-        local n = pickup()
-        if n then
-            insert(stack,n or false)
-        end
-    end,
-    pop = function(specification)
-        local n = remove(stack)
-        if n then
-            context(n)
-        end
-    end,
-}
+    }
 
-local function pickuppunctuation(specification)
-    local action = actions[specification.action or "remove"]
-    if action then
-        action(specification)
+    pickuppunctuation = function(specification)
+        local action = actions[specification.action or "remove"]
+        if action then
+            action()
+        end
     end
+
+    pickupnode = function(specification)
+        local action = actions[specification.action or "remove"]
+        if action then
+            action(true)
+        end
+    end
+
 end
 
 -- I played with nested marked content but it makes no sense and gives
@@ -97,95 +108,109 @@ end
 
 -- nodelib_direct_findattributerange: also backtrack
 
-local function pickup(head,tail,mark,backtrack)
-    if tail.id == par_code then -- and startofpar(tail)
-        -- mandate
-    else
-        local last = tail
-        if backtrack then
-            local current = last
-            while current do
-                if current[a_marked] == mark then
-                    last    = current
-                    break
-                else
-                    current = current.prev
-                end
-            end
-        end
-        if last and last[a_marked] == mark then
-            local first = last
-            while true do
-                local prev = first.prev
-                if prev and prev[a_marked] == mark then
-                    if prev.id == par_code then -- and startofpar(prev)
+local markcontent, pickupmarkedcontent  do
+
+    local lastmarked = 0
+
+    local marked = {
+        [v_all]   = 1,
+        [""]      = 1,
+        [v_reset] = attributes.unsetvalue,
+    }
+
+    local function pickup(head,tail,mark,backtrack)
+        if tail.id == par_code then -- and startofpar(tail)
+            -- mandate
+        else
+            local last = tail
+            if backtrack then
+                local current = last
+                while current do
+                    if current[a_marked] == mark then
+                        last    = current
                         break
                     else
-                        first = prev
+                        current = current.prev
                     end
-                else
-                    break
                 end
             end
-            return first, last
-        end
-    end
-end
-
-local function found(str)
-    local list = texgetnest()
-    if list then
-        local tail = list.tail
-        if tail then
-            local mark = marked[str]
-            return mark and mark == tail[a_marked]
-        end
-    end
-end
-
-local actions = {
-    remove = function(specification)
-        local mark = marked[specification.mark]
-        if mark then
-            local list = texgetnest()
-            if list then
-                local head = list.head
-                local tail = list.tail
-                local first, last = pickup(head,tail,mark,specification.backtrack)
-                if first then
-                    if first == head then
-                        list.head = nil
-                        list.tail = nil
+            if last and last[a_marked] == mark then
+                local first = last
+                while true do
+                    local prev = first.prev
+                    if prev and prev[a_marked] == mark then
+                        if prev.id == par_code then -- and startofpar(prev)
+                            break
+                        else
+                            first = prev
+                        end
                     else
-                        local prev = first.prev
-                        list.tail  = prev
-                        prev.next  = nil
+                        break
                     end
-                    flushlist(first)
                 end
+                return first, last
             end
         end
-    end,
-}
-
-local function pickupmarkedcontent(specification)
-    local action = actions[specification.action or "remove"]
-    if action then
-        action(specification)
     end
+
+    local function found(str)
+        local list = texgetnest()
+        if list then
+            local tail = list.tail
+            if tail then
+                local mark = marked[str]
+                return mark and mark == tail[a_marked]
+            end
+        end
+    end
+
+    local actions = {
+        remove = function(specification)
+            local mark = marked[specification.mark]
+            if mark then
+                local list = texgetnest()
+                if list then
+                    local head = list.head
+                    local tail = list.tail
+                    local first, last = pickup(head,tail,mark,specification.backtrack)
+                    if first then
+                        if first == head then
+                            list.head = nil
+                            list.tail = nil
+                        else
+                            local prev = first.prev
+                            list.tail  = prev
+                            prev.next  = nil
+                        end
+                        flushlist(first)
+                    end
+                end
+            end
+        end,
+    }
+
+    pickupmarkedcontent = function(specification)
+        local action = actions[specification.action or "remove"]
+        if action then
+            action(specification)
+        end
+    end
+
+    markcontent = function(str)
+        local currentmarked = marked[str or v_all]
+        if not currentmarked then
+            lastmarked    = lastmarked + 1
+            currentmarked = lastmarked
+            marked[str]   = currentmarked
+        end
+        settexattribute(a_marked,currentmarked)
+    end
+
 end
 
-local function markcontent(str)
-    local currentmarked = marked[str or v_all]
-    if not currentmarked then
-        lastmarked    = lastmarked + 1
-        currentmarked = lastmarked
-        marked[str]   = currentmarked
-    end
-    settexattribute(a_marked,currentmarked)
-end
+local implement = interfaces.implement
 
-interfaces.implement {
+implement {
     name      = "pickuppunctuation",
     actions   = pickuppunctuation,
     arguments = {
@@ -195,7 +220,17 @@ interfaces.implement {
     }
 }
 
-interfaces.implement {
+implement {
+    name      = "pickupnode",
+    actions   = pickupnode,
+    arguments = {
+        {
+            { "action" }
+        }
+    }
+}
+
+implement {
     name      = "pickupmarkedcontent",
     actions   = pickupmarkedcontent,
     arguments = {
@@ -207,13 +242,13 @@ interfaces.implement {
     }
 }
 
-interfaces.implement {
+implement {
     name      = "markcontent",
     actions   = markcontent,
     arguments = "string",
 }
 
-interfaces.implement {
+implement {
     name      = "doifelsemarkedcontent",
     actions   = function(str) ctx_doifelse(found(str)) end,
     arguments = "string",
@@ -221,7 +256,7 @@ interfaces.implement {
 
 -- We just put these here.
 
-interfaces.implement {
+implement {
     name    = "lastnodeidstring",
     public  = true,
     actions = function()
@@ -239,7 +274,7 @@ interfaces.implement {
 
 -- local t_lastnodeid = token.create("c_syst_last_node_id")
 --
--- interfaces.implement {
+-- implement {
 --     name    = "lastnodeid",
 --     public  = true,
 --     actions = function()
@@ -253,7 +288,7 @@ interfaces.implement {
 
 local c_syst_last_node_id <const> = tex.iscount("c_syst_last_node_id")
 
-interfaces.implement {
+implement {
     name    = "lastnodeid",
     actions = function()
         local list = texgetnest() -- "top"
@@ -268,7 +303,7 @@ interfaces.implement {
     end,
 }
 
-interfaces.implement {
+implement {
     name    = "lastnodesubtypestring",
     public  = true,
     actions = function()
@@ -301,13 +336,13 @@ local function lastnodeequals(id,subtype)
     ctx_doifelse(okay)
 end
 
-interfaces.implement {
+implement {
     name      = "lastnodeequals",
     arguments = "2 strings",
     actions   = lastnodeequals,
 }
 
-interfaces.implement {
+implement {
     name    = "atwordboundary",
     actions = function()
         lastnodeequals(boundary_code,wordboundary_code)

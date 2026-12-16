@@ -539,8 +539,7 @@
                                         \fi
                                         \c_phys_units_state\zerocount
                                         \c_phys_units_dospace\conditionalfalse
-                                        \c_phys_units_number\conditionalfalse
-                                        \c_phys_units_quantity\conditionalfalse}
+                                        \c_phys_units_number\conditionalfalse}
 \permanent\protected\def\unitsRPM      {\unitsR\plusone  {±}} % todo: symbols
 \permanent\protected\def\unitsRTO      {\unitsR\plusone  {–}} % todo: symbols
 \permanent\protected\def\unitsRabout   {\unitsR\zerocount{±}} % todo: symbols
@@ -587,15 +586,22 @@
 \aliased\let\checkedtextcelsius   \phys_units_text_celsius
 \aliased\let\checkedtextfahrenheit\phys_units_text_fahrenheit
 
-\setelementnature[unit]    [mixed]
-\setelementnature[quantity][mixed]
+% The nature of unit and quantity is inline (strc-tag.lmt), which pdf tagging needs.
 
-\let\phys_units_finish\relax
+\ifdefined\dotagunit \else \aliased\let\dotagunit\relax \fi
+
+\def\phys_units_finish % only a number, so no unit closes the quantity
+  {\ifconditional\c_phys_units_quantity
+     \c_phys_units_quantity\conditionalfalse
+     \dostoptagged
+   \fi}
 
 \permanent\protected\def\unitsNstartindeed
   {\ifmmode \else
-     \c_phys_units_quantity\conditionaltrue
-     \dostarttaggednodetail\t!quantity
+     \ifconditional\c_phys_units_quantity \else % a range has two numbers
+       \c_phys_units_quantity\conditionaltrue
+       \dostarttaggednodetail\t!quantity
+     \fi
      \c_phys_units_number\conditionaltrue
      \dostarttaggednodetail\t!number
    \fi}
@@ -632,6 +638,7 @@
      \bgroup
    \else
      \dostarttaggednodetail\t!unit
+     \dotagunit
    \fi
    \let\phys_units_finish\phys_units_stop
    \let\phys_units_start\relax}

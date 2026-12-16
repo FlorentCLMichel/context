@@ -48,7 +48,7 @@ local addtopageattributes = lpdf.addtopageattributes
 local addtopageresources  = lpdf.addtopageresources
 local addtocatalog        = lpdf.addtocatalog
 
-local escaped             = lpdf.escaped
+local pdfescaped          = lpdf.escaped
 
 local nodes               = nodes
 local nuts                = nodes.nuts
@@ -96,12 +96,11 @@ local textlayers, hidelayers, videlayers = pdfarray(), pdfarray(), pdfarray()
 local pagelayers, pagelayersreference, cache = nil, nil, { }
 local alphabetic = { }
 
-local escapednames   = table.setmetatableindex(function(t,k)
---     local v = escaped(k)
-    local v = escaped(k,true)
-    t[k] = v
-    return v
-end)
+-- local escapednames   = table.setmetatableindex(function(t,k)
+--     local v = pdfescaped(k,true)
+--     t[k] = v
+--     return v
+-- end)
 
 local specifications = { }
 local initialized    = { }
@@ -147,6 +146,7 @@ local function useviewerlayer(name) -- move up so that we can use it as local
                 hidelayers[#hidelayers+1] = nr
             end
          -- pagelayers[escapednames[tag]] = dr -- check
+         -- pagelayers[pdfescaped(tag)] = dr -- check
             pagelayers[tag] = dr -- check
         else
             -- todo: message
@@ -210,13 +210,13 @@ local function flushtextlayers()
                     ON        = videlayers,
                     OFF       = hidelayers,
                     BaseState = pdf_on,
-                    AS = pdfarray {
+                    AS        = lpdf.getformatoption("autostate") and pdfarray {
                         pdfdictionary {
                             Category = pdfarray { pdfconstant("Print") },
                             Event    = pdfconstant("Print"),
                             OCGs     = (viewerlayers.hasorder and sortedlayers) or nil,
                         }
-                    },
+                    } or nil,
                 },
             }
             addtocatalog("OCProperties",d)
@@ -265,7 +265,8 @@ function codeinjections.startlayer(name) -- used in mp
         name = "unknown"
     end
     useviewerlayer(name)
-    return formatted(f_bdc,escapednames[name])
+ -- return formatted(f_bdc,escapednames[name])
+    return formatted(f_bdc,pdfescaped(name))
 end
 
 function codeinjections.stoplayer(name) -- used in mp
@@ -279,7 +280,8 @@ function nodeinjections.startlayer(name)
     local c = cache[name]
     if not c then
         useviewerlayer(name)
-        c = register(setstate(formatted(f_bdc,escapednames[name])))
+     -- c = register(setstate(formatted(f_bdc,escapednames[name])))
+        c = register(setstate(formatted(f_bdc,pdfescaped(name))))
         cache[name] = c
     end
     return copy_node(c)

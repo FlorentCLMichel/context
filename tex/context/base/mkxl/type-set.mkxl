@@ -204,4 +204,11 @@
 %definefilesynonym [type-imp-pennstander-black.mkxl]      [type-imp-pennstander.mkxl]
 %definefilesynonym [type-imp-pennstander-variable.mkxl]   [type-imp-pennstander.mkxl]
 
+% The only reason we have this is because we tested it as part of some more tests. We have no clue if 
+% this is useful at all (an ai generated font).
+
+\definefilesynonym [type-imp-newsreader-nt.mkxl]          [type-imp-newsreader.mkxl]
+\definefilesynonym [type-imp-newsreader-caption.mkxl]     [type-imp-newsreader.mkxl]
+\definefilesynonym [type-imp-newsreader-display.mkxl]     [type-imp-newsreader.mkxl]
+
 \protect \endinput

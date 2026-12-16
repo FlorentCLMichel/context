@@ -38,7 +38,7 @@
 \def\typo_kerning_set
   {\usecharacterkerningstyleandcolor\c!style\c!color % goodie, maybe also strut
    \useaddfontfeatureparameter\characterkerningparameter
-   \clf_setcharacterkerning{\characterkerningparameter\c!factor}}
+   \clf_setcharacterkerning{\characterkerningparameter\c!factor}{\characterkerningparameter\c!method}}
 
 \permanent\protected\def\resetcharacterkerning % fast one
   {\c_attr_kern\attributeunsetvalue}

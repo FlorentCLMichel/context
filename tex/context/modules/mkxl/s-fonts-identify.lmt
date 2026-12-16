@@ -1,0 +1,999 @@
+if not modules then modules = { } end modules ['s-fonts-identify'] = {
+    version   = 1.001,
+    comment   = "companion to s-fonts-identify.mkxl",
+    author    = "Hans Hagen, PRAGMA-ADE, Hasselt NL",
+    copyright = "PRAGMA ADE / ConTeXt Development Team",
+    license   = "see context related readme files"
+}
+
+moduledata.fonts          = moduledata.fonts          or { }
+moduledata.fonts.identify = moduledata.fonts.identify or { }
+
+local identify = moduledata.fonts.identify or { }
+
+-- Helpers for identify-expansion.tex and identify-paragraphs.tex: the shared glyph list,
+-- the vectors of the identifiers in font-pek.lmt and of the classic vector, group
+-- means, and paragraph statistics. The measuring itself is done by ConTeXt.
+
+local next = next
+local abs, min, round = math.abs, math.min, math.round
+
+local fontcharacters = fonts.hashes.characters
+local characterdata  = characters.data
+
+local utfvalues      = string.utfvalues
+local formatted      = string.formatted
+
+local context        = context
+
+local groups = {
+    { "round",       "CGOQceo" },
+    { "straight",    "EFHLNUhmnu" },
+    { "diagonal",    "AKVWXYZkvwxyz" },
+    { "narrow",      "IJfijlrt" },
+    { "other",       "BDMPRSTabdgpqs" },
+    { "digits",      "0123456789" },
+    { "punctuation", ".,:;!?¡¿()[]‘’“”‚„" },
+    { "guillemets",  "«»‹›" },
+    { "dashes",      "-‐–—" },
+    { "accented",    "ÀÁÂÃÄÅàáâãäåÆÇæçÈÉÊËèéêëÌÍÎÏÞìíîïþÐðÑñÒÓÔÕÖòóôõöØøÙÚÛÜùúûüÝýÿßŢţ" },
+    { "vietnamese",  "ĂăĐđƠơƯưẤấẦầẨẩẪẫẬậẮắẰằẲẳẴẵẶặẾếỀềỂểỄễỆệỐốỒồỔổỖỗỘộỚớỜờỞởỠỡỢợỨứỪừỬửỮữỰự" },
+}
+
+identify.groups = groups
+
+-- the vector of an identifier in font-pek.lmt (moderate, balanced, extreme) as the
+-- quality callback gets it: from the cache, or measured and cached
+
+function identify.vector(id, name)
+    return fonts.expansions.loadvector(id, name) or { }
+end
+
+-- an entry is { expansion, compression }, or one number when both are the same
+
+local function pair(v)
+    if type(v) == "table" then
+        return v[1], v[2]
+    else
+        return v or 0, v or 0
+    end
+end
+
+identify.pair = pair
+
+-- the classic vector as the engine ends up with it: shape codes as in the callback, and a
+-- missing or zero value leaves the engine default, full stretch, with compression
+-- following expansion
+
+function identify.classic(id)
+    local chars  = fontcharacters[id]
+    local vector = fonts.expansions.vectors.quality
+    local result = { }
+    for u in next, chars do
+        local v = vector[u]
+        if not v then
+            local d = characterdata[u]
+            local s = d and d.shcode
+            if type(s) == "table" then
+                v = ((vector[s[1]] or 0) + (vector[s[#s]] or 0)) / 2
+            elseif s then
+                v = vector[s] or 0
+            end
+        end
+        local e, c
+        if type(v) == "table" then
+            e, c = v[1], v[2]
+        else
+            e, c = v, v
+        end
+        if not e or e == 0 then
+            e = 1
+        end
+        if not c or c == 0 then
+            c = e
+        end
+        result[u] = { e, c }
+    end
+    return result
+end
+
+-- a cell per glyph of the groups that the font has, with the values of three vectors drawn
+-- over the glyph (ExpansionCell in the mkxl file)
+
+function identify.cells(id, a, b, c)
+    local chars = fontcharacters[id]
+    for i=1,#groups do
+        for u in utfvalues(groups[i][2]) do
+            if chars[u] then
+                local ea, ca = pair(a[u])
+                local eb, cb = pair(b[u])
+                local ec, cc = pair(c[u])
+                context.ExpansionCell(id, u,
+                    1000 + round(ea*100), 1000 - round(ca*100),
+                    1000 + round(eb*100), 1000 - round(cb*100),
+                    1000 + round(ec*100), 1000 - round(cc*100)
+                )
+            end
+        end
+    end
+end
+
+-- mean expansion and compression per group, over the glyphs the font has
+
+function identify.summary(id, vector)
+    local chars  = fontcharacters[id]
+    local groups = identify.groups
+    local result = { }
+    for i=1,#groups do
+        local group = groups[i]
+        local se, sc, n = 0, 0, 0
+        for u in utfvalues(group[2]) do
+            local v = chars[u] and vector[u]
+            if v then
+                local e, c = pair(v)
+                se = se + e
+                sc = sc + c
+                n  = n + 1
+            end
+        end
+        result[i] = {
+            group[1],
+            n > 0 and se / n or 0,
+            n > 0 and sc / n or 0,
+            n
+        }
+    end
+    return result
+end
+
+-- paragraph statistics, per key (face, method): lines, hyphens, badness, overfull lines (by more than 1 pt),
+-- and the mean |expansion| of glyphs in the round and in the narrow group
+
+local nuts          = nodes.nuts
+----- tonut         = nuts.tonut
+local getlist       = nuts.getlist
+local getnext       = nuts.getnext
+local getid         = nuts.getid
+----- getsubtype    = nuts.getsubtype
+local getglue       = nuts.getglue
+local getwidth      = nuts.getwidth
+local getchar       = nuts.getchar
+local getexpansion  = nuts.getexpansion
+local getkern       = nuts.getkern
+
+local traversehlist = nuts.traversers.hlist
+local traversenode  = nuts.traversers.node
+
+local hlist_code       <const> = nodes.nodecodes.hlist
+local glyph_code       <const> = nodes.nodecodes.glyph
+local disc_code        <const> = nodes.nodecodes.disc
+local glue_code        <const> = nodes.nodecodes.glue
+local kern_code        <const> = nodes.nodecodes.kern
+local line_code        <const> = nodes.listcodes.line
+local correction_code  <const> = nodes.gluecodes.correctionskip
+local leftmargin_code  <const> = nodes.kerncodes.leftmarginkern
+local rightmargin_code <const> = nodes.kerncodes.rightmarginkern
+
+local ingroup = { }
+
+for i=1,#groups do
+    local group = groups[i]
+    local name  = group[1]
+    if name == "round" or name == "narrow" then
+        for u in utfvalues(group[2]) do
+            ingroup[u] = name
+        end
+    end
+end
+
+identify.statistics = identify.statistics or { }
+
+function identify.analyze(n, key)
+    local statistics = identify.statistics[key]
+    if not statistics then
+        statistics = {
+            badness    = 0,
+            expansion  = 0,
+            glyphs     = 0,
+            hyphens    = 0,
+            lines      = 0,
+            loose      = 0,
+            narrow     = 0,
+            nnarrow    = 0,
+            nround     = 0,
+            overfull   = 0,
+            paragraphs = 0,
+            round      = 0,
+        }
+
+        identify.statistics[key] = statistics
+    end
+
+    statistics.paragraphs = statistics.paragraphs + 1
+
+    local box        = nuts.getbox(n)
+    local head       = box and getlist(box)
+
+    local badness    = statistics.badness
+    local expansion  = statistics.expansion
+    local hyphens    = statistics.hyphens
+    local lines      = statistics.lines
+    local loose      = statistics.loose
+    local nnarrow    = statistics.nnarrow
+    local nofglyphs  = statistics.glyphs
+    local nofnarrow  = statistics.narrow
+    local nofround   = statistics.round
+    local nround     = statistics.nround
+    local overfull   = statistics.overfull
+
+    for line, subtype in traversehlist, head do
+        if subtype == line_code then
+            local set, order, sign = getglue(line)
+            local head = getlist(line)
+            lines = lines + 1
+            if order == 0 and sign ~= 0 then
+                local b = min(10000, round(100 * set^3)) -- we have a helper
+                badness = badness + b
+                if b > 100 then
+                    loose = loose + 1
+                end
+            end
+            local last
+            for current, id, subtype in traversenode, head do
+                if id == glyph_code then
+                    local e = abs(getexpansion(current) or 0)
+                    local g = ingroup[getchar(current)]
+                    nofglyphs = nofglyphs + 1
+                    expansion = expansion + e
+                    if g == "round" then
+                        nofround = nofround + e
+                        nround   = nround   + 1
+                    elseif g == "narrow" then
+                        nofnarrow = nofnarrow  + e
+                        nnarrow   = nnarrow    + 1
+                    end
+                    last = current
+                elseif id == disc_code then
+                    last = current
+                elseif id == glue_code and subtype == correction_code and getwidth(current) < -65536 then
+                    -- an overfull line keeps its width through a negative correction skip
+                    overfull = overfull + 1
+                end
+            end
+            if last and (getid(last) == disc_code or getchar(last) == 0x2D or getchar(last) == 0xAD) then
+                hyphens = hyphens + 1
+            end
+        end
+    end
+
+    statistics.badness   = badness
+    statistics.expansion = expansion
+    statistics.glyphs    = nofglyphs
+    statistics.hyphens   = hyphens
+    statistics.lines     = lines
+    statistics.loose     = loose
+    statistics.narrow    = nofnarrow
+    statistics.nnarrow   = nnarrow
+    statistics.nround    = nround
+    statistics.overfull  = overfull
+    statistics.round     = nofround
+
+--     inspect(statistics)
+end
+
+-- the options of an identifier (expansions or protrusions: moderate, balanced, extreme)
+-- with their meaning in measures that one can read: em, pixels and percentages; the
+-- presets render all glyphs in one frame of 1.3 em (1 em up and 0.3 em down).
+
+local function pixels(v, o)
+    local em = 1.3 / (o.target_height or 24)
+    return formatted("%.3f em (%.1f px)", v, v / em)
+end
+
+-- we can use %R instead of round
+
+local explanations = {
+    version        = function(v)   return                           "bump it to renew cached vectors" end,
+    reference      = function(v)   return                 formatted("%s, the glyph that the others are compared with", utf.char(v)) end,
+    band           = function(v)   return                 formatted("%s, whose height is the top of the band", utf.char(v)) end,
+    target_height  = function(v)   return                 formatted("pixels for 1.3 em, so a pixel is %.3f em", 1.3 / v) end,
+    grid           = function(v)   return                 formatted("%i subrows per pixel for the coverage", v) end,
+    steps          = function(v)   return                 formatted("%i straight pieces per curve", v) end,
+    padding        = function(v)   return                 formatted("%i pixels around the glyph", v) end,
+    invert         = function(v)   return                           "ink is high in the bitmap" end,
+    ink_threshold  = function(v)   return                 formatted("a pixel is ink from %i \\%% coverage", round(100 * v)) end,
+    expansion      = function(v)   return                 formatted("the reference gets %i \\%% of the stretch", round(100 * v)) end,
+    compression    = function(v)   return                 formatted("the reference gets %i \\%% of the shrink", round(100 * v)) end,
+    min_exp        = function(v)   return                 formatted("at least %i \\%% of the stretch", round(100 * v)) end,
+    max_exp        = function(v)   return                 formatted("at most %i \\%% of the stretch", round(100 * v)) end,
+    min_comp       = function(v)   return                 formatted("at least %i \\%% of the shrink", round(100 * v)) end,
+    max_comp       = function(v)   return                 formatted("at most %i \\%% of the shrink", round(100 * v)) end,
+    sliver         = function(v,o) return                 formatted("white runs up to %s are no gap", pixels(v * 1.3 / o.target_height, o)) end,
+    reach          = function(v,o) return                 formatted("white up to %s beyond that of the reference counts", pixels(v, o)) end,
+    blank          = function(v,o) return                 formatted("a row without ink counts at most %s beyond the white of the reference", pixels(v, o)) end,
+    top            = function(v)   return                           "above the x-height rows count as long as they have ink" end,
+    bottom         = function(v)   return                           "below the baseline rows count as long as they have ink" end,
+    italic         = function(v)   return                           "on top of these for a font with an italic angle" end,
+    factor         = function(v)   return                 formatted("%i \\%% of the white beyond that of the reference", round(100 * v)) end,
+    limit          = function(v,o) return                 formatted("at most %s either way", pixels(v, o)) end,
+}
+
+function identify.options(what, name)
+    local options = fonts[what].identifiers[name]
+    if options then
+        context.starttabulate { "|l|r|p|" }
+        for key, value in table.sortedhash(options) do
+            local explain = explanations[key]
+            context.NC() context.type(key)
+            context.NC() context((key == "reference" or key == "band") and formatted("0x%04X", value) or type(value) == "table" and table.sequenced(value) or tostring(value))
+            context.NC() context(explain and explain(value, options) or "")
+            context.NC() context.NR()
+        end
+        context.stoptabulate()
+    end
+end
+
+-- the left and right margin kern of each line of box n, as a fraction of the width of the
+-- glyph at that edge, for the protrusion tests
+
+function identify.marginkerns(n)
+    local box    = nuts.getbox(n)
+    local result = { }
+    for line, subtype in traversehlist, box and getlist(box) do
+        if subtype == line_code then
+            local left, right, first, last = 0, 0, nil, nil
+            for current, id, subtype in traversenode, getlist(line) do
+                if id == kern_code then
+                    if subtype == leftmargin_code then
+                        left = -getkern(current)
+                    elseif subtype == rightmargin_code then
+                        right = -getkern(current)
+                    end
+                elseif id == glyph_code then
+                    first = first or current
+                    last  = current
+                end
+            end
+            result[#result+1] = left  / getwidth(first)
+            result[#result+1] = right / getwidth(last)
+        end
+    end
+    return result
+end
+
+-- Pictures of kerning from the shapes (fonts.rendering.kerning in font-ren.lmt): a pair at a
+-- kern with what render.scorepair sees (the coupling around the left glyph and the sampled
+-- edge of the right one), the search of render.scankern over a range, the glyphs of a word in
+-- their frame with a part enlarged, and the heatmap of a word. They take the entries and the
+-- frame of the steps; the colors are the kerning ones of the mkxl file.
+
+do
+
+    local char, byte, rep, sub, gsub = string.char, string.byte, string.rep, string.sub, string.gsub
+    local concat               = table.concat
+    local floor, ceil, max     = math.floor, math.ceil, math.max
+    local huge                 = math.huge
+
+    local newbytemap    = bytemap.new
+    local getvalue      = bytemap.getvalue
+    local dimensions    = bytemap.dimensions
+    local renderchamfer = render.chamfer
+
+    local shapes = fonts.rendering.kerning
+
+    local kerning = identify.kerning or { }
+    identify.kerning = kerning
+
+    local function signed(v) -- an integer, with a real minus
+        v = floor(v + 0.5)
+        return v < 0 and ("\\textminus " .. -v) or tostring(v)
+    end
+
+    kerning.signed = signed
+
+    local function rgb(s)
+        return { tonumber(sub(s,1,2),16), tonumber(sub(s,3,4),16), tonumber(sub(s,5,6),16) }
+    end
+
+    local ink     = rgb("191919")
+    local right   = rgb("9c9c9c")
+    local overlap = rgb("dc3c3d")
+    local close   = rgb("fbb315")
+    local ramp    = { rgb("cce3fd"), rgb("9dc8f7"), rgb("6aabf1"), rgb("338ced"), rgb("2370cd"), rgb("1757ac"), rgb("0e3d7e") }
+
+    local function blue(t) -- 0 .. 1 over the ramp
+        t = max(0,min(1,t)) * (#ramp - 1)
+        local i = floor(t)
+        local f = t - i
+        local a = ramp[i+1]
+        local b = ramp[min(i+2,#ramp)]
+        return a[1] + f * (b[1] - a[1]), a[2] + f * (b[2] - a[2]), a[3] + f * (b[3] - a[3])
+    end
+
+    local function coupled(c) -- a coupling of 0.05 .. 0.50 over the ramp
+        return blue((c - 0.05) / 0.45)
+    end
+
+    kerning.coupled = coupled
+
+    local function mix(r,g,b,c,a) -- toward color c by a (0 .. 1)
+        return r + a * (c[1] - r), g + a * (c[2] - g), b + a * (c[3] - b)
+    end
+
+    local function pixel(r,g,b)
+        return char(floor(r + 0.5),floor(g + 0.5),floor(b + 0.5))
+    end
+
+    local slot = 0
+
+    local function pushed(bm)
+        slot = slot + 1
+        mp.pushbytemap(slot,bm)
+        return slot
+    end
+
+    -- a pair at a kern: what render.scorepair sees, with the samples
+
+    function kerning.pair(e1,e2,kern,frame,options)
+        local score, info = shapes.pair(e1,e2,kern,frame,table.merged(options,{ samples = true }))
+        return {
+            e1      = e1,
+            e2      = e2,
+            kern    = kern,
+            score   = score,
+            info    = info,
+            frame   = frame,
+            options = options,
+        }
+    end
+
+    -- the pair as one rgb bytemap: the coupling around the left glyph in grey (from its
+    -- distance field), the left glyph in black, the right one in grey, and the sampled edge of
+    -- the right one in blue by coupling where it counts (rows where the left glyph has ink),
+    -- red where it lies on the ink of the left glyph and yellow where it is closer than the gap
+
+    local function composite(p)
+        local o     = p.options
+        local info  = p.info
+        local bm1   = p.e1.bytemap
+        local bm2   = p.e2.bytemap
+        local w1, h = dimensions(bm1)
+        local w2    = dimensions(bm2)
+        local xp    = info.x_px
+        local c0    = min(0,xp)
+        local W     = max(w1,xp + w2) - c0
+        local s1    = getvalue(bm1)
+        local s2    = getvalue(bm2)
+        local rows  = { }
+        local lpad  = rep("\0",-c0)
+        local rpad  = rep("\0",W - w1 + c0)
+        for y=0,h-1 do
+            rows[y+1] = lpad .. sub(s1,y*w1 + 1,(y+1)*w1) .. rpad
+        end
+        local wide  = newbytemap(W,h,1,concat(rows))
+        local field = getvalue(renderchamfer(wide,{ heat = false, max_dist = 255, ink_threshold = o.ink_threshold }))
+        local left  = getvalue(wide)
+        local marks = { }
+        for _, s in next, info.samples do
+            marks[s.y * W + s.x - c0] = s
+        end
+        local r   = 1 / o.coupling_radius_px
+        local gap = (o.min_gap or 0) * p.frame.scale
+        local out = { }
+        for y=0,h-1 do
+            for x=0,W-1 do
+                local i = y * W + x
+                local s = marks[i]
+                local d = s and s.distance
+                local R, G, B
+                if not d or (not s.shared and d >= gap) then
+                    local g = 255 - 110 / (1 + (255 - byte(field,i + 1)) * r)
+                    R, G, B = g, g, g
+                    local x2 = x + c0 - xp
+                    if x2 >= 0 and x2 < w2 then
+                        R, G, B = mix(R,G,B,right,byte(s2,y * w2 + x2 + 1) / 255)
+                    end
+                    R, G, B = mix(R,G,B,ink,byte(left,i + 1) / 255)
+                elseif d <= 0.5 then
+                    R, G, B = overlap[1], overlap[2], overlap[3]
+                elseif d < gap then
+                    R, G, B = close[1], close[2], close[3]
+                else
+                    R, G, B = coupled(1 / (1 + d * r))
+                end
+                out[i+1] = pixel(R,G,B)
+            end
+        end
+        return newbytemap(W,h,3,concat(out)), W, h, c0
+    end
+
+    -- the picture of a pair, as high as asked: the composite, the end of the advance of the
+    -- left glyph (dashed), the origin of the right glyph (orange) and the baseline
+
+    function kerning.pairpicture(p,height)
+        local bm, W, h, c0 = composite(p)
+        local n  = pushed(bm)
+        local f  = p.frame
+        local s  = f.scale
+        local xa = (p.e1.width - p.e1.x0) * s - c0
+        local xo = (p.e1.width + p.kern - p.e1.x0) * s - c0
+        local yb = - f.min_y * s + f.padding
+        context.startMPcode()
+        context(formatted([[
+            lua.mp.popbytemap(%i) ;
+            draw image (
+                draw bytemap %i ;
+                draw ((%.2f,0) -- (%.2f,%i)) withpen pencircle scaled 1.5 dashed evenly scaled 2 withcolor "kerning:text" ;
+                draw ((%.2f,0) -- (%.2f,%i)) withpen pencircle scaled 1.5 withcolor "kerning:mark" ;
+                draw ((0,%.2f) -- (%i,%.2f)) withpen pencircle scaled 1 withcolor "kerning:text" ;
+            ) scaled (%s / %i) ;
+        ]], n, n, xa, xa, h, xo, xo, h, yb, W, yb, height, h))
+        context.stopMPcode()
+    end
+
+    -- the numbers of a pair: the samples, how many count, the coupling, the score, and the
+    -- smallest distance between the inks (em) with whether the kern counts (the gap)
+
+    function kerning.pairnumbers(p,units)
+        local info    = p.info
+        local counted = 0
+        for _, s in next, info.samples do
+            if s.shared then
+                counted = counted + 1
+            end
+        end
+        return {
+            kern     = p.kern,
+            samples  = #info.samples,
+            counted  = counted,
+            coupling = info.avg_coupling,
+            score    = p.score,
+            nearest  = info.distance / p.frame.scale / units,
+            counts   = info.distance > 0 and info.distance >= (p.options.min_gap or 0) * p.frame.scale,
+        }
+    end
+
+    function kerning.pairtable(list,units)
+        context.starttabulate { "|r|r|r|r|r|r|c|" }
+        context.NC() context.bold("kern")
+        context.NC() context.bold("pixels")
+        context.NC() context.bold("counted")
+        context.NC() context.bold("coupling")
+        context.NC() context.bold("score")
+        context.NC() context.bold("nearest")
+        context.NC() context.bold("the kern counts")
+        context.NC() context.NR()
+        for i=1,#list do
+            local v = kerning.pairnumbers(list[i],units)
+            context.NC() context(signed(v.kern))
+            context.NC() context("%i",v.samples)
+            context.NC() context("%i",v.counted)
+            context.NC() context("%.3f",v.coupling)
+            context.NC() context("%.4f",v.score)
+            context.NC() context("%.3f\\,em",v.nearest)
+            context.NC() context(v.counts and "yes" or "no")
+            context.NC() context.NR()
+        end
+        context.stoptabulate()
+    end
+
+    function kerning.legend(gap) -- in em
+        local function swatch(color)
+            context.blackrule { width = "3mm", height = "2mm", depth = "0mm", color = color }
+        end
+        context.dontleavehmode()
+        context.tfx()
+        for i, c in next, { 0.10, 0.20, 0.30, 0.40, 0.50 } do
+            local r, g, b = coupled(c)
+            context.definecolor({ "kerning:swatch" .. i }, { r = r / 255, g = g / 255, b = b / 255 })
+            swatch("kerning:swatch" .. i)
+            context("\\thinspace %.1f\\quad ",c)
+        end
+        context("coupling of a pixel that counts\\qquad ")
+        swatch("kerning:overlap")
+        context("\\thinspace on the ink\\quad ")
+        swatch("kerning:close")
+        context("\\thinspace closer than %.2f\\,em",gap)
+    end
+
+    -- the search of a pair: the score at every kern step, and the coarse and fine pass as
+    -- render.scankern makes them (only kerns that keep the gap count, the first best wins, and
+    -- without any the pair keeps kern_max)
+
+    function kerning.scan(e1,e2,frame,options)
+        local coarse = options.coarse_step or 20
+        local gap    = (options.min_gap or 0) * frame.scale
+        local list   = { }
+        for k=options.kern_min,options.kern_max,options.kern_step do
+            local score, info = shapes.pair(e1,e2,k,frame,options)
+            list[#list+1] = { kern = k, score = score, coupling = info.avg_coupling, counts = info.distance > 0 and info.distance >= gap }
+        end
+        local function best(from,to,step)
+            local bk, bs = nil, huge
+            for i=1,#list do
+                local e = list[i]
+                local k = e.kern
+                if k >= from and k <= to and (k - from) % step == 0 and e.counts and e.score < bs then
+                    bk, bs = k, e.score
+                end
+            end
+            return bk
+        end
+        local kmin = options.kern_min
+        local kmax = options.kern_max
+        local seed = best(kmin,kmax,coarse)
+        if not seed then
+            return list, kmax, kmax, kmax, kmax
+        end
+        local from = max(kmin,seed - coarse)
+        local to   = min(kmax,seed + coarse)
+        return list, seed, from, to, best(from,to,options.kern_step) or kmax
+    end
+
+    -- coupling (top) and score (bottom) over the range, sharing the kern axis
+
+    function kerning.scanplot(list,seed,from,to,kern,options)
+        local W, H, G = 330, 80, 30 -- width, height of a panel, gap
+        local kmin    = options.kern_min
+        local kmax    = options.kern_max
+        local coarse  = options.coarse_step or 20
+        local target  = options.target_coupling
+        local clo, chi, shi = target, target, 0
+        for i=1,#list do
+            local e = list[i]
+            clo = min(clo,e.coupling)
+            chi = max(chi,e.coupling)
+            shi = max(shi,e.score)
+        end
+        clo = floor(clo * 50) / 50
+        chi = ceil (chi * 50) / 50
+        shi = ceil (shi * 100) / 100
+        local function X(k) return (k - kmin) / (kmax - kmin) * W end
+        local function C(c) return H + G + (c - clo) / (chi - clo) * H end
+        local function S(s) return min(s,shi) / shi * H end
+        local m = { }
+        local function add(fmt,...) m[#m+1] = formatted(fmt,...) end
+        -- the fine window
+        add([[fill ((%.2f,0) -- (%.2f,0) -- (%.2f,%.2f) -- (%.2f,%.2f) -- cycle) withcolor "kerning:band" ;]],
+            X(from), X(to), X(to), 2*H+G, X(from), 2*H+G)
+        -- the axes with ticks
+        for _, y0 in next, { 0, H + G } do
+            add([[draw ((0,%.2f) -- (%i,%.2f)) withpen pencircle scaled .4 withcolor "kerning:text" ;]], y0, W, y0)
+        end
+        for k=kmin,kmax,50 do
+            add([[draw ((%.2f,0) -- (%.2f,-3)) withpen pencircle scaled .4 withcolor "kerning:text" ;]], X(k), X(k))
+            add([[label.bot(textext("\tfx %s"), (%.2f,-3)) withcolor "kerning:text" ;]], signed(k), X(k))
+        end
+        for c=clo,chi + 1e-9,0.02 do
+            add([[draw ((0,%.2f) -- (-3,%.2f)) withpen pencircle scaled .4 withcolor "kerning:text" ;]], C(c), C(c))
+            add([[label.lft(textext("\tfx %.2f"), (-3,%.2f)) withcolor "kerning:text" ;]], c, C(c))
+        end
+        for s=0,shi + 1e-9,shi / 2 do
+            add([[draw ((0,%.2f) -- (-3,%.2f)) withpen pencircle scaled .4 withcolor "kerning:text" ;]], S(s), S(s))
+            add([[label.lft(textext("\tfx %.3f"), (-3,%.2f)) withcolor "kerning:text" ;]], s, S(s))
+        end
+        add([[label.top(textext("\tfx mean coupling"), (0,%.2f)) shifted (0,4) withcolor "kerning:text" ;]], 2*H+G)
+        add([[label.top(textext("\tfx score"), (0,%.2f)) shifted (0,4) withcolor "kerning:text" ;]], H)
+        add([[label.bot(textext("\tfx kern (font units)"), (%.2f,-14)) withcolor "kerning:text" ;]], W/2)
+        -- the target
+        add([[draw ((0,%.2f) -- (%i,%.2f)) withpen pencircle scaled .6 dashed evenly withcolor "kerning:text" ;]], C(target), W, C(target))
+        add([[label.rt(textext("\tfx target %.3f"), (%i,%.2f)) withcolor "kerning:text" ;]], target, W, C(target))
+        -- coupling and score at every kern step
+        local pc, ps = { }, { }
+        for i=1,#list do
+            local e = list[i]
+            pc[#pc+1] = formatted("(%.2f,%.2f)", X(e.kern), C(e.coupling))
+            ps[#ps+1] = formatted("(%.2f,%.2f)", X(e.kern), S(e.score))
+        end
+        add([[draw %s withpen pencircle scaled 1 withcolor "kerning:line" ;]], concat(pc," -- "))
+        add([[draw %s withpen pencircle scaled 1 withcolor "kerning:line" ;]], concat(ps," -- "))
+        for i=1,#list do
+            local e    = list[i]
+            local slow = (e.kern - kmin) % coarse == 0
+            local fine = e.kern >= from and e.kern <= to
+            for _, z in next, { formatted("(%.2f,%.2f)", X(e.kern), C(e.coupling)), formatted("(%.2f,%.2f)", X(e.kern), S(e.score)) } do
+                if slow then
+                    add([[draw %s withpen pencircle scaled 4 withcolor "kerning:line" ;]], z)
+                    add([[draw %s withpen pencircle scaled 2.4 withcolor white ;]], z)
+                end
+                if fine then
+                    add([[draw %s withpen pencircle scaled 2.4 withcolor "kerning:line" ;]], z)
+                end
+            end
+        end
+        -- the kern found
+        add([[draw ((%.2f,0) -- (%.2f,%.2f)) withpen pencircle scaled .8 withcolor "kerning:mark" ;]], X(kern), X(kern), 2*H+G)
+        add([[label.top(textext("\tfx %s"), (%.2f,%.2f)) withcolor "kerning:mark" ;]], signed(kern), X(kern), 2*H+G)
+        context.startMPcode()
+        context(concat(m,"\n"))
+        context.stopMPcode()
+    end
+
+    -- a word with its kerns as one rgb bytemap: either the glyphs (black on white) or the
+    -- heatmap of render.heatmap (blue, the ink black); every step-th pixel
+
+    local function wordbytemap(entries,kerns,frame,options,heat,step)
+        local placements = { }
+        local x = 0
+        for i=1,#entries do
+            local e = entries[i]
+            placements[i] = { bytemap = e.bytemap, x_px = floor((x + e.x0) * frame.scale + 0.5) }
+            x = x + e.width + (kerns[i] or 0)
+        end
+        local W, h, data
+        if heat then
+            local hm = shapes.heatmap(entries,kerns,frame,options)
+            W, h = dimensions(hm)
+            data = getvalue(hm)
+        else
+            W = 0
+            for i=1,#placements do
+                local p = placements[i]
+                local w, hh = dimensions(p.bytemap)
+                W = max(W,p.x_px + w)
+                h = hh
+            end
+            local cover = { }
+            for i=1,#placements do
+                local p = placements[i]
+                local w = dimensions(p.bytemap)
+                local s = getvalue(p.bytemap)
+                for y=0,h-1 do
+                    for x=0,w-1 do
+                        local v = byte(s,y * w + x + 1)
+                        if v > 0 then
+                            local i = y * W + p.x_px + x + 1
+                            cover[i] = min(255,(cover[i] or 0) + v)
+                        end
+                    end
+                end
+            end
+            data = cover
+        end
+        local out = { }
+        local nx  = 0
+        local ny  = 0
+        for y=0,h-1,step do
+            ny = ny + 1
+            nx = 0
+            for x=0,W-1,step do
+                nx = nx + 1
+                if heat then
+                    local v = byte(data,y * W + x + 1)
+                    if v == 255 then
+                        out[#out+1] = pixel(ink[1],ink[2],ink[3])
+                    else
+                        local r, g, b = blue(v / 255)
+                        out[#out+1] = pixel(mix(255,255,255,{ r, g, b },0.85 * v / 255))
+                    end
+                else
+                    out[#out+1] = pixel(mix(255,255,255,ink,(data[y * W + x + 1] or 0) / 255))
+                end
+            end
+        end
+        return newbytemap(nx,ny,3,concat(out)), nx, ny, placements, not heat and data
+    end
+
+    -- the glyphs of a word in their frame, each bytemap framed, the baseline, and a part
+    -- enlarged (zoom = { x, y from the top, size, width }) with the pixels that count as ink
+
+    function kerning.word(entries,frame,options,width,zoom)
+        local bm, W, h, placements, coverage = wordbytemap(entries,{ },frame,options,false,1)
+        local n  = pushed(bm)
+        local yb = - frame.min_y * frame.scale + frame.padding
+        local m  = { }
+        local function add(fmt,...) m[#m+1] = formatted(fmt,...) end
+        add([[lua.mp.popbytemap(%i) ;]], n)
+        add([[picture word ; word := image (]])
+        add([[draw bytemap %i ;]], n)
+        for i=1,#placements do
+            local p = placements[i]
+            local w = dimensions(p.bytemap)
+            add([[draw unitsquare xyscaled (%i,%i) shifted (%i,0) withpen pencircle scaled 1.5 withcolor "kerning:mark" ;]], w, h, p.x_px)
+        end
+        add([[draw ((0,%.2f) -- (%i,%.2f)) withpen pencircle scaled 1.5 withcolor "kerning:text" ;]], yb, W, yb)
+        local zx, zy, zs = zoom[1], zoom[2], zoom[3]
+        add([[draw unitsquare scaled %i shifted (%i,%i) withpen pencircle scaled 3 withcolor "kerning:line" ;]], zs, zx, h - zy - zs)
+        add([[) ;]])
+        add([[draw word scaled (%s / %i) ;]], width, W)
+        add([[picture part ; part := image (]])
+        add([[draw bytemap %i shifted (%i,%i) ;]], n, -zx, -(h - zy - zs))
+        add([[clip currentpicture to unitsquare scaled %i ;]], zs)
+        local t = round(options.ink_threshold * 255) -- as in the C code
+        for y=zy,zy+zs-1 do
+            for x=zx,zx+zs-1 do
+                if (coverage[y * W + x + 1] or 0) >= t then
+                    add([[draw (%.1f,%.1f) withpen pencircle scaled .3 withcolor "kerning:line" ;]], x - zx + 0.5, zs - (y - zy) - 0.5)
+                end
+            end
+        end
+        for i=0,zs do
+            add([[draw ((%i,0) -- (%i,%i)) withpen pencircle scaled .04 withcolor "kerning:text" ;]], i, i, zs)
+            add([[draw ((0,%i) -- (%i,%i)) withpen pencircle scaled .04 withcolor "kerning:text" ;]], i, zs, i)
+        end
+        add([[draw unitsquare scaled %i withpen pencircle scaled .2 withcolor "kerning:line" ;]], zs)
+        add([[) ;]])
+        add([[draw part scaled (%s / %i) shifted (xpart lrcorner currentpicture + 8mm, ypart llcorner currentpicture) ;]], zoom[4], zs)
+        context.startMPcode()
+        context(concat(m,"\n"))
+        context.stopMPcode()
+    end
+
+    function kerning.heatmap(entries,kerns,frame,options,width)
+        local bm, W = wordbytemap(entries,kerns,frame,options,true,2)
+        local n = pushed(bm)
+        context.startMPcode()
+        context(formatted([[
+            lua.mp.popbytemap(%i) ;
+            draw bytemap %i scaled (%s / %i) ;
+        ]], n, n, width, W))
+        context.stopMPcode()
+    end
+
+    -- The vertical profile of the glyphs of a text in the current font (render.profile): per
+    -- slice the height of the highest and the depth of the lowest ink in a coarse rendering, as
+    -- bars over the glyph, with the box of its height and depth (dashed) that the profile of a
+    -- line takes now. The options are the text, the height of that rendering in pixels and its
+    -- grid, the step (the width of a slice in font units, by default a pixel) and the size of
+    -- a picture.
+
+    local paper = { } -- a rendered glyph (ink high) as ink on paper
+
+    for v=0,255 do
+        paper[char(v)] = char(floor(255 - v * (255 - ink[1]) / 255 + 0.5))
+    end
+
+    function identify.profiles(specification)
+        specification = interfaces.checkedspecification(specification)
+        local id      = font.current()
+        local p       = fonts.hashes.parameters[id]
+        local chars   = fontcharacters[id]
+        local units   = p.units
+        local step    = tonumber(specification.step)
+        local size    = specification.size or "3cm"
+        local coarse  = {
+            target_height = tonumber(specification.height) or 26,
+            grid          = tonumber(specification.grid) or 16,
+            padding       = 0,
+            steps         = 12,
+            max_height    = units,
+            max_depth     = 0.3 * units,
+        }
+        local fine    = table.merged(coarse, { target_height = 260, grid = 4 })
+        local cframe  = shapes.frame(coarse)
+        local fframe  = shapes.frame(fine)
+        local s       = fframe.scale
+        context.dontleavehmode()
+        for c in utfvalues(specification.text or "AVTgjQ,_") do
+            local g = fonts.rendering.getglyph(id,c)
+            if g then
+                local ce      = shapes.glyph(g,cframe,coarse)
+                local profile = render.profile(ce.bytemap,{ step = step })
+                local e       = shapes.glyph(g,fframe,fine)
+                local w, h    = dimensions(e.bytemap)
+                local n       = pushed(newbytemap(w,h,1,(gsub(getvalue(e.bytemap),".",paper))))
+                local x0      = - e.x0 * s
+                local y0      = - fframe.min_y * s
+                local ht      = (chars[c].height or 0) / p.vfactor
+                local dp      = (chars[c].depth  or 0) / p.vfactor
+                local m       = { }
+                local function add(fmt,...)
+                    m[#m+1] = formatted(fmt,...)
+                end
+                add([[lua.mp.popbytemap(%i) ;]], n)
+                add([[draw image (]])
+                add([[draw bytemap %i ;]], n)
+                for i=1,#profile.heights do
+                    local h = profile.heights[i]
+                    local d = profile.depths[i]
+                    if h ~= 0 or d ~= 0 then
+                        add([[fill unitsquare xyscaled (%.2f,%.2f) shifted (%.2f,%.2f) withcolor "kerning:line" withtransparency (1,.5) ;]],
+                            profile.step * s, (h + d) * s, x0 + (ce.x0 + (i - 1) * profile.step) * s, y0 - d * s)
+                    end
+                end
+                add([[draw unitsquare xyscaled (%.2f,%.2f) shifted (%.2f,%.2f) withpen pencircle scaled 1.5 dashed evenly withcolor "kerning:mark" ;]],
+                    g.width * s, (ht + dp) * s, x0, y0 - dp * s)
+                add([[draw ((0,%.2f) -- (%.2f,%.2f)) withpen pencircle scaled 1 withcolor "kerning:text" ;]], y0, (g.width - e.x0) * s, y0)
+                add([[) scaled (%s / %i) ;]], size, fframe.height)
+                context.startMPcode()
+                context(concat(m,"\n"))
+                context.stopMPcode()
+                context.quad()
+            end
+        end
+        context.removeunwantedspaces()
+    end
+
+end
+
+do
+
+    -- The corners of glyphs of the math font, as mathematics.cornerdetails (math-act.lmt) gives
+    -- them: the ink per row in grey, the box, per corner the band as a bar beside the box, the
+    -- least white in the band as a line in the color of the corner, the normal white dashed,
+    -- and the kerns below in em, those of the font or, with preset, those of that preset.
+
+    local concat    = table.concat
+    local sub, gsub = string.sub, string.gsub
+
+    local fields = { "tl", "tr", "bl", "br" }
+    local left   = { tl = true, bl = true }
+    local column = { tl = 1, tr = 1, bl = 2, br = 2 } -- next to the box or one further out
+
+    local function em(v) -- with a real minus
+        local s = formatted("%.3f",v)
+        return (v < 0 and s ~= "-0.000") and ("\\textminus " .. sub(s,2)) or (gsub(s,"^%-",""))
+    end
+
+    identify.em = em
+
+    function identify.corners(specification)
+        specification = interfaces.checkedspecification(specification)
+        local id     = tex.getfontoffamily(0)
+        local size   = specification.size or "3cm"
+        local preset = specification.preset
+        preset = preset and preset ~= "" and preset or nil
+        context.dontleavehmode()
+        for c in utfvalues(specification.text or "𝑉𝐴𝑓𝑥") do -- math italic
+            local d = mathematics.cornerdetails(id,c,preset)
+            if d then
+                local u      = d.units
+                local w      = d.box.width
+                local rows   = d.rows
+                local whites = d.whites
+                local n      = d.reference
+                local pixel  = 1.35 * u / 270 -- the height of a row, as measured
+                local bar    = 0.025 * u
+                local gap    = 0.015 * u
+                local lo, hi = 0, 0
+                for i=1,#rows do
+                    local y = rows[i][1]
+                    if i == 1 or y < lo then lo = y end
+                    if i == 1 or y > hi then hi = y end
+                end
+                local m = { }
+                local function add(fmt,...)
+                    m[#m+1] = formatted(fmt,...)
+                end
+                add([[draw image (]])
+                add([[interim linecap := butt ;]])
+                for i=1,#rows do
+                    local r = rows[i]
+                    add([[fill unitsquare xyscaled (%.1f,%.1f) shifted (%.1f,%.1f) withcolor "kerning:right" ;]],r[3]-r[2],pixel,r[2],r[1]-pixel/2)
+                end
+                add([[draw unitsquare xyscaled (%.1f,%.1f) shifted (0,%.1f) withpen pencircle scaled %.1f withcolor "kerning:text" ;]],w,d.height+d.depth,-d.depth,u/400)
+                add([[draw ((%.1f,0) -- (%.1f,0)) withpen pencircle scaled %.1f withcolor "kerning:text" ;]],-3*(bar+gap),w+3*(bar+gap),u/400)
+                for i=1,#fields do
+                    local f    = fields[i]
+                    local band = d.bands[f]
+                    local b0   = math.max(band[1],lo)
+                    local b1   = math.min(band[2],hi)
+                    local col  = "corners:" .. f
+                    if b1 > b0 then
+                        local x = left[f] and - column[f] * (bar + gap) or w + gap + (column[f] - 1) * (bar + gap)
+                        add([[fill unitsquare xyscaled (%.1f,%.1f) shifted (%.1f,%.1f) withcolor %q ;]],bar,b1-b0,x,b0,col)
+                        local white = whites[f]
+                        if white then
+                            local side   = left[f] and "left" or "right"
+                            local normal = math.max(n[f] or 0,whites[side] or 0)
+                            local xw     = left[f] and white  or w - white
+                            local xn     = left[f] and normal or w - normal
+                            add([[draw ((%.1f,%.1f) -- (%.1f,%.1f)) withpen pencircle scaled %.1f withcolor %q ;]],xw,b0,xw,b1,u/120,col)
+                            add([[draw ((%.1f,%.1f) -- (%.1f,%.1f)) withpen pencircle scaled %.1f dashed evenly scaled %.1f withcolor %q ;]],xn,b0,xn,b1,u/300,u/100,col)
+                        end
+                    end
+                end
+                add([[) scaled (%s / %.1f) ;]],size,1.35*u)
+                local k = d.kerns
+                add([[draw textext.bot("\strut\color[corners:tl]{%s}\quad\color[corners:tr]{%s}") shifted center bottomboundary currentpicture ;]],em(k.tl/u),em(k.tr/u))
+                add([[draw textext.bot("\strut\color[corners:bl]{%s}\quad\color[corners:br]{%s}") shifted center bottomboundary currentpicture ;]],em(k.bl/u),em(k.br/u))
+                context.startMPcode()
+                context(concat(m,"\n"))
+                context.stopMPcode()
+                context.quad()
+            end
+        end
+        context.removeunwantedspaces()
+    end
+
+end

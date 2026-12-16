@@ -23,7 +23,9 @@ return {
         jbig2        = true,
         jpeg2000     = true,
         compression  = true,
-        attachments  = true,
+        attachments  = "pdfa", -- only pdf/a attachments, so no mathml blobs
+        layers       = true,
+        autostate    = false, -- no AS in the layer configuration
         metadata     = {
             {
                 "replacexmpinfo",

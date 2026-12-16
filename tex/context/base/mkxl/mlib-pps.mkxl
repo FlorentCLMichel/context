@@ -226,16 +226,18 @@
   {\egroup
    % a bit weird one basepoint correction here (we need to check this, maybe the 1 bp margin)
    \setbox\scratchbox\hpack{\box\scratchbox}%
-   \wd\scratchbox {#5\onebasepoint-#3\onebasepoint+2\onebasepoint}%
+   % this box starts at the origin, the kern below makes the form urx-llx+2bp wide
+   \wd\scratchbox {#5\onebasepoint+\onebasepoint}%
    \ht\scratchbox #6\onebasepoint
    \dp\scratchbox-#4\onebasepoint
    \setbox\scratchbox\hpack\bgroup
      \kern{-#3\onebasepoint+\onebasepoint}%
      \box\scratchbox
    \egroup
+   \taggingpause % as with objects: a form has no structure of its own
+   \finalizeobjectbox\scratchbox
    \saveboxresource
      attr      {/Group << /S /Transparency /I \ifnum#1=1 true \else false \fi /K \ifnum#2=1 true \else false \fi >>}%
-     resources {\pdfbackendcurrentresources}%
      \scratchbox
    \setbox\scratchbox\hpack\bgroup
      \kern{#3\onebasepoint-\onebasepoint}%

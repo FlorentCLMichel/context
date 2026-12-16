@@ -1,0 +1,97 @@
+%D \module
+%D   [       file=mtx-context-linebreak,
+%D        version=2026.11.17,
+%D          title=\CONTEXT\ Extra Trickry,
+%D       subtitle=Linebreak Reports,
+%D         author={Hans Hagen \& Mikael Sundqvist \& Claude 2026},
+%D           date=\currentdate,
+%D      copyright={PRAGMA ADE \& \CONTEXT\ Development Team}]
+%C
+%C This module is part of the \CONTEXT\ macro||package and is
+%C therefore copyrighted by \PRAGMA. See mreadme.pdf for
+%C details.
+
+% This module is a product of some sessions by Mikael, Keith, Hans and a few
+% Claudes in the perspective of trying to improve rendering using so called par
+% passes. This new mechanism already performed rather well but we thought we could
+% do better, especialy after being challenged by the Claudes on Mikael's and
+% Keith's machines. This module, as well as \type {m-linebreak}, is a co-product
+% of all mentioned.
+
+% begin help
+%
+% usage: context --extra=linebreak [options] jobname [jobname ...]
+%
+% --by=label|passes|subpass|file|job : grouping (default label, two files: job)
+% --match=pattern                    : only paragraphs with a matching label
+% --map=space|expansion|none         : the map of the paragraphs (default space)
+% --worst=n                          : the number of worst paragraphs (default 10)
+% --gray=yes|no                      : the grayness of the lines per group (default yes)
+% --lines=n                          : lines per page in the grayness view (default 40)
+% --parts=list                       : only these parts, for instance --parts=gray
+% --sort=space|expansion|shrink|badness|hyphens
+%
+% context --extra=linebreak mybook                        groups by label
+% context --extra=linebreak old-run new-run               two files: grouped by job, compared
+% context --extra=linebreak --match="text book" a b c     only matching labels
+% context --extra=linebreak --by=subpass mybook           per pass set and subpass
+% context --extra=linebreak --map=expansion|none ...      the map coloured by expansion, or no map
+% context --extra=linebreak --worst=20 --sort=expansion   the table of worst paragraphs
+% context --extra=linebreak --result=name ...             (default output: context-extra.pdf)
+%
+% The data comes from \enabletrackers[paragraphs.passes.collect=label],
+% that writes <jobname>-parpasses.lua.
+%
+% end help
+
+\usemodule[linebreak]
+
+\usemodule[article-basic]
+
+\setupbodyfont
+  [10pt]
+
+\setupheadertexts
+  [linebreak report \emdash\ \pagenumber]
+
+\setupinteraction
+  [state=start]
+
+\dontcomplain
+
+\starttext
+
+\startluacode
+    local files = document.files
+    if #files == 0 then
+        logs.report("system","no files given for linebreak")
+        context("No files given, use: \\type{context --extra=linebreak jobname}.")
+    else
+        -- The gray map links to the pages of the document, which only makes sense for
+        -- one file; with more files (compare runs) we report on all of them.
+        local links = #files == 1
+        if links then
+            context.useexternaldocument (
+                { "main" }, -- otherwise a loop and main:%i
+                { file.replacesuffix(file.basename(files[1]),"pdf") }
+            )
+        end
+        --
+        logs.report("system","linebreak report of: % t",files)
+        local arguments = document.arguments
+        moduledata.linebreak.report {
+            files = files,
+            by    = arguments.by,
+            match = arguments.match,
+            map   = arguments.map,
+            worst = arguments.worst,
+            sort  = arguments.sort,
+            gray  = arguments.gray,
+            lines = arguments.lines,
+            parts = arguments.parts,
+            links = links,
+        }
+    end
+\stopluacode
+
+\stoptext

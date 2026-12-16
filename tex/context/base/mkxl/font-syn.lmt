@@ -82,7 +82,7 @@ fonts.treatments           = treatments
 
 names.data                 = names.data or allocate { }
 
-names.version              = 1.131
+names.version              = 1.132 -- 1.132: OS/2 version 5 optical sizes as min/maxsize (font-otr)
 names.basename             = "names"
 names.saved                = false
 names.loaded               = false
@@ -313,6 +313,7 @@ end
 -- It would make sense to implement the filters in the related modules, but to keep
 -- the overview, we define them here.
 
+-- filters.afm = fonts.handlers.afm and fonts.handlers.afm.readers.getinfo
 filters.afm = fonts.handlers.afm.readers.getinfo
 filters.otf = fonts.handlers.otf.readers.getinfo
 filters.ttf = filters.otf
@@ -436,19 +437,20 @@ end
 -- print(string.tolower(f)) knäckebrödregular
 -- print(string.tolower(x)) knackebrodregular
 
-local function cleanupname(name)
-    local clean = lower(filterweird(name))
-    if not onlyascii(name) then
-        report_names("non ascii name %s : %s",name,clean)
-    end
-    return clean
-end
+-- local function cleanupname(name)
+--     local clean = lower(filterweird(name))
+--     if not onlyascii(name) then
+--         report_names("non ascii name %s : %s",name,clean)
+--     end
+--     return clean
+-- end
 
 -- local function cleanupname(name)
 --     return shape(filterweird(name))
 -- end
 
-local cleanname = cleanupname
+local cleanupname = string.toclean
+local cleanname   = cleanupname
 
 local function cleanfilename(fullname,defaultsuffix)
     if fullname then
@@ -530,13 +532,14 @@ local function check_name(data,result,filename,modification,suffix,subfont)
     fullname   = fullname   or fontname
     familyname = familyname or fontname
     -- we do these sparse -- todo: check table type or change names in ff loader
-    local units      = result.units       or 1000 -- can be zero too
-    local designsize = result.designsize  or 0
-    local minsize    = result.minsize     or 0
-    local maxsize    = result.maxsize     or 0
-    local angle      = result.italicangle or 0
-    local pfmwidth   = result.pfmwidth    or 0
-    local pfmweight  = result.pfmweight   or 0
+    local units       = result.units       or 1000 -- can be zero too
+    local designsize  = result.designsize  or 0
+    local minsize     = result.minsize     or 0
+    local maxsize     = result.maxsize     or 0
+    local fontstyleid = result.fontstyleid or 0
+    local angle       = result.italicangle or 0
+    local pfmwidth    = result.pfmwidth    or 0
+    local pfmweight   = result.pfmweight   or 0
     --
     local instancenames = result.instancenames
     --
@@ -562,6 +565,7 @@ local function check_name(data,result,filename,modification,suffix,subfont)
         angle          = angle        ~=    0 and angle        or nil,
         minsize        = minsize      ~=    0 and minsize      or nil,
         maxsize        = maxsize      ~=    0 and maxsize      or nil,
+        fontstyleid    = fontstyleid  ~=    0 and fontstyleid  or nil,
         designsize     = designsize   ~=    0 and designsize   or nil,
         modification   = modification ~=    0 and modification or nil,
         instancenames  = instancenames or nil,
@@ -999,7 +1003,8 @@ local function analyzefiles(olddata)
                     local oldspecification = oldspecifications[oldindex]
                     if oldspecification and oldspecification.filename == storedname then -- double check for out of sync
                         local oldmodification = oldspecification.modification
-                        if oldmodification == modification then
+                        -- the indices only know the last member of a ttc, so we read a ttc again
+                        if oldmodification == modification and not oldspecification.subfont then
                             result = oldspecification
                             specifications[#specifications + 1] = result
                         else

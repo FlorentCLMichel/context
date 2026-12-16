@@ -13,8 +13,16 @@ local targets    = security.gettargets()
 local actions    = security.getactions()
 local setchecker = security.setchecker
 
-local trace  = trackers.enable("sandbox.trace",function(v) trace = v end)
-local report = logs.reporter("security")
+local targets    = table.swapped(targets,targets)
+
+-- inspect(targets)
+
+local lpegmatch  = lpeg.match
+local topattern  = lpeg.utfchartabletopattern
+local toarray    = utilities.parsers.settingstoarray
+
+local trace      = trackers.enable("sandbox.trace",function(v) trace = v end)
+local report     = logs.reporter("security")
 
 local execution_mode  directives.register("system.executionmode", function(v) execution_mode = v end)
 local execution_list  directives.register("system.executionlist", function(v) execution_list = v end)
@@ -22,9 +30,14 @@ local root_list       directives.register("system.rootlist",      function(v) ro
 local library_mode    directives.register("system.librarymode",   function(v) library_mode   = v end)
 local library_list    directives.register("system.librarylist",   function(v) library_list   = v end)
 
-local lpegmatch       = lpeg.match
-local topattern       = lpeg.utfchartabletopattern
-local settingstoarray = utilities.parsers.settingstoarray
+local readable    <const> = targets.readable
+local writable    <const> = targets.writable
+local executable  <const> = targets.executable
+local library     <const> = targets.library
+local loadable    <const> = targets.loadable
+local launchable  <const> = targets.launchable
+local client      <const> = targets.client
+local environment <const> = targets.environment
 
 sandbox = sandbox or { }
 
@@ -36,8 +49,8 @@ do
     local expandname      = dir.expandname
     local pathpart        = file.pathpart
 
-    local readable = { }
-    local writable = { }
+    local readables = { }
+    local writables = { }
 
     function initializers.files()
 
@@ -49,18 +62,18 @@ do
         end
 
         local selfdir = expandname(".")
-        readable[1] = selfdir
-        writable[1] = selfdir
+        readables[1] = selfdir
+        writables[1] = selfdir
 
-        register("TEXINPUTS", readable)
-        register("MPINPUTS",  readable)
-        register("TEXMF",     readable)
-     -- register("TEXMFCACHE",writable)
+        register("TEXINPUTS", readables)
+        register("MPINPUTS",  readables)
+        register("TEXMF",     readables)
+     -- register("TEXMFCACHE",writables)
 
-        local rp = topattern(readable)
-        local wp = topattern(writable)
+        local rp = topattern(readables)
+        local wp = topattern(writables)
 
-        setchecker(1,function(s,action) -- readable
+        setchecker(readable,function(s,action)
             local path = pathpart(s)
             local okay = path == "" or lpegmatch(rp,path)
             if trace then
@@ -71,7 +84,7 @@ do
             return okay
         end)
 
-        setchecker(2,function(s,action) -- writable
+        setchecker(writable,function(s,action)
             local path = pathpart(s)
             local okay = path == "" or lpegmatch(wp,path)
             if trace then
@@ -82,9 +95,22 @@ do
             return okay
         end)
 
-        setchecker(5,function(s,action) -- loadable
+        setchecker(loadable,function(s,action)
             local path = pathpart(s)
             local okay = path == "" or lpegmatch(rp,path)
+            if trace then
+                report("%s %s : %s",okay and "+" or "-",actions[action],s)
+            elseif not okay then
+                report("%s : rejecting %a",actions[action],s)
+            end
+            return okay
+        end)
+
+     -- local getenv = os.getenv
+
+        setchecker(environment,function(s,action)
+         -- local okay = not getenv(s)
+            local okay = false
             if trace then
                 report("%s %s : %s",okay and "+" or "-",actions[action],s)
             elseif not okay then
@@ -108,15 +134,15 @@ do
 
     function initializers.binaries()
         if execution_mode == "none" then
-            setchecker(3,block)
+            setchecker(executable,block)
             disablerunners()
         elseif execution_mode == "list" then
             if type(execution_list) == "string" then
-                execution_list = settingstoarray(execution_list)
+                execution_list = toarray(execution_list)
             end
             if type(execution_list) == "table" then
                 local ep = topattern(execution_list)
-                setchecker(3,function(s,action) -- binary
+                setchecker(executable,function(s,action)
                     local okay = lpegmatch(ep,s)
                     if trace then
                         report("%s %s : %s",okay and "+" or "-",actions[action],s)
@@ -131,15 +157,15 @@ do
 
     function initializers.libraries()
         if library_mode == "none" then
-            setchecker(4,block)
+            setchecker(library,block)
             disablelibraries()
         elseif library_mode == "list" then
             if type(library_list) == "string" then
-                library_list = settingstoarray(library_list)
+                library_list = toarray(library_list)
             end
             if type(library_list) == "table" then
                 local ep = topattern(library_list)
-                setchecker(4,function(s,action) -- library
+                setchecker(library,function(s,action)
                     local okay = lpegmatch(ep,s)
                     if trace then
                         report("%s %s : %s",okay and "+" or "-",actions[action],s)
@@ -179,19 +205,19 @@ do
         return okay
     end
 
-    setchecker(6,check,true)
+    setchecker(launchable,check,true)
 
     function initializers.launchers()
         if execution_mode == "none" then
-            setchecker(6,block)
+            setchecker(launchable,block)
          -- disablerunners()
      -- elseif execution_mode == "list" then
         else
-            setchecker(6,check)
+            setchecker(launchable,check)
         end
     end
 
-    local function check(s,action) -- client
+    local function check(s,action)
         -- is already intercepted in the client too:
         local okay = find(s,"^https?://")
         if trace then
@@ -202,15 +228,15 @@ do
         return okay
     end
 
-    setchecker(7,check,true)
+    setchecker(client,check,true)
 
     function initializers.client()
         if execution_mode == "none" then
-            setchecker(7,block)
+            setchecker(client,block)
          -- disablerunners()
      -- elseif execution_mode == "list" then
         else
-            setchecker(7,check)
+            setchecker(client,check)
         end
     end
 

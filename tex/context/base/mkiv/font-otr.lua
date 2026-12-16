@@ -887,13 +887,31 @@ function readers.name(f,fontdata,specification)
             end
         end
         --
+-- local t = { }
+-- for platform, namelist in next, namelists do
+--     for i=1,#namelist do
+--         local name    = namelist[i]
+--         local nametag = name.name
+--         if nametag == "fullname" then
+--             local encoding = name.encoding
+--             local language = name.language
+--             setposition(f,name.offset)
+--             local content = decoded(platform,encoding,readstring(f,name.length))
+--             t[content] = true
+--         end
+--     end
+-- end
+-- if table.count(t) > 1 then
+--     inspect(t)
+-- end
+
         local function filter(platform,e,l)
             local namelist = namelists[platform]
             for i=1,#namelist do
                 local name    = namelist[i]
                 local nametag = name.name
-                local index = name.index
-                if not done[nametag or i] then
+                local index   = name.index or i -- hm
+                if not done[nametag or index] then
                     local encoding = name.encoding
                     local language = name.language
                     if (not e or encoding == e) and (not l or language == l) then
@@ -908,7 +926,7 @@ function readers.name(f,fontdata,specification)
                             }
                         end
                         extras[index] = content
-                        done[nametag or i] = true
+                        done[nametag or index] = true
                     end
                 end
             end
@@ -1012,9 +1030,12 @@ readers["os/2"] = function(f,fontdata)
             windowsmetrics.capheight             = readshort(f)
             windowsmetrics.defaultchar           = readushort(f)
             windowsmetrics.breakchar             = readushort(f)
-         -- windowsmetrics.maxcontexts           = readushort(f)
-         -- windowsmetrics.loweropticalpointsize = readushort(f)
-         -- windowsmetrics.upperopticalpointsize = readushort(f)
+            windowsmetrics.maxcontexts           = readushort(f)
+        end
+        if version >= 5 and fontdata.tables["os/2"].length >= 100 then
+            -- in twips, the range is [lower,upper) and 0xFFFF means no upper limit
+            windowsmetrics.loweropticalpointsize = readushort(f)
+            windowsmetrics.upperopticalpointsize = readushort(f)
         end
         --
         -- todo: unicoderanges
@@ -1943,6 +1964,7 @@ local function getinfo(maindata,sub,platformnames,rawfamilynames,metricstoo,inst
                 if instances then
                     instancenames = { }
                     for i=1,#instances do
+                        -- also normalize here tonfc
                         instancenames[i] = lower(stripstring(instances[i].subfamily))
                     end
                 else
@@ -1951,6 +1973,17 @@ local function getinfo(maindata,sub,platformnames,rawfamilynames,metricstoo,inst
             else
                 instancenames = nil
             end
+        end
+        -- Without a size feature we take the OS/2 version 5 optical sizes, twips converted to
+        -- the decipoints of the size feature. Only a size exactly at a boundary differs: OS/2
+        -- has [lower,upper) and the size feature (minsize,maxsize].
+        local minsize    = fontdata.minsize
+        local maxsize    = fontdata.maxsize
+        local opticalmin = metrics.loweropticalpointsize
+        local opticalmax = metrics.upperopticalpointsize
+        if not maxsize and opticalmin and opticalmax and opticalmax > opticalmin and not (opticalmin == 0 and opticalmax == 0xFFFF) then
+            minsize = opticalmin // 2
+            maxsize = opticalmax // 2
         end
         info = { -- we inherit some inconsistencies/choices from ff
             subfontindex   = fontdata.subfontindex or sub or 0,
@@ -1975,8 +2008,9 @@ local function getinfo(maindata,sub,platformnames,rawfamilynames,metricstoo,inst
             italicangle    = postscript.italicangle or 0,
             units          = fontheader.units or 0,
             designsize     = fontdata.designsize,
-            minsize        = fontdata.minsize,
-            maxsize        = fontdata.maxsize,
+            minsize        = minsize,
+            maxsize        = maxsize,
+            fontstyleid    = fontdata.fontstyleid,
             boundingbox    = fontheader and { fontheader.xmin or 0, fontheader.ymin or 0, fontheader.xmax or 0, fontheader.ymax or 0 } or nil,
             monospaced     = (tonumber(postscript.monospaced or 0) > 0) or metrics.panosewidth == "monospaced",
             averagewidth   = metrics.averagewidth,
@@ -2103,6 +2137,14 @@ local function readtable(tag,f,fontdata,specification,...)
     end
 end
 
+local toclean = string.toclean -- also normalizes
+
+if not toclean then
+    toclean = function(str)
+        return lower(gsub(str,"[^a-zA-Z0-9]",""))
+    end
+end
+
 local function readdata(f,offset,specification)
 
     local fontdata, tables = loadtables(f,specification,offset)
@@ -2117,11 +2159,11 @@ local function readdata(f,offset,specification)
 
     local askedname = specification.askedname
     if askedname then
-        local fullname  = getname(fontdata,"fullname") or ""
-        local cleanname = gsub(askedname,"[^a-zA-Z0-9]","")
-        local foundname = gsub(fullname,"[^a-zA-Z0-9]","")
-        if lower(cleanname) ~= lower(foundname) then
-            return -- keep searching
+        local fullname = getname(fontdata,"fullname")
+        if fullname then
+            if toclean(askedname) ~= toclean(fullname) then
+                return -- keep searching
+            end
         end
     end
 

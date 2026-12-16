@@ -33,7 +33,7 @@
 \registerctxluafile{util-lua}{autosuffix}
 \registerctxluafile{util-deb}{autosuffix}
 
-\registerctxluafile{util-tpl}{} % needs tracker
+\registerctxluafile{util-tpl}{autosuffix} % needs tracker
 \registerctxluafile{util-seq}{autosuffix}
 
 \registerctxluafile{util-sta}{}

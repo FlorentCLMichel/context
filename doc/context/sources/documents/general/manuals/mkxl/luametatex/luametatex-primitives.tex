@@ -1,5 +1,12 @@
 % language=us runpath=texruns:manuals/luametatex
 
+% author    : Hans Hagen (and others when mentioned below)
+% copyright : PRAGMA ADE & ConTeXt Development Team
+% license   : Creative Commons Attribution ShareAlike 4.0 International
+% origin    : the ConTeXt distribution
+% comment   : see mreadme.pdf for details
+% comment   : this also applies to embedded (typeset) files
+
 % run locally!
 % \enablemode[checktodo]
 
@@ -95,20 +102,21 @@
 
 \startsection[title={Introduction}]
 
-Here I will discuss some of the new primitives in \LUATEX\ and \LUAMETATEX, the
-later being a successor that permits the \CONTEXT\ folks to experiment with new
-features. The order is arbitrary. When you compare \LUATEX\ with \PDFTEX, there
-are actually quite some differences. Some primitives that \PDFTEX\ introduced
-have been dropped in \LUATEX\ because they can be done better in \LUA. Others
-have been promoted to core primitives that no longer have a \type {pdf} prefix.
-Then there are lots of new primitives, some introduce new concepts, some are a
-side effect of for instance new math font technologies, and then there are those
-that are handy extensions to the macro language. The \LUAMETATEX\ engine drops
-quite some primitives, like those related to \PDFTEX\ specific f(r)ont or backend
-features. It also adds some new primitives, mostly concerning the macro language.
+Here I will discuss the new primitives in \LUATEX\ and \LUAMETATEX, the later
+being a successor that permits the \CONTEXT\ folks go forward and experiment with
+new features. The order is arbitrary. When you compare \LUATEX\ with \PDFTEX,
+there are actually quite some differences. Some primitives that \PDFTEX\
+introduced have been dropped in \LUATEX\ because they can be done better in \LUA.
+Others have been promoted to core primitives that no longer have a \type {pdf}
+prefix. Then there are lots of new primitives, some introduce new concepts, some
+are a side effect of for instance new math font technologies, and then there are
+those that are handy extensions to the macro language. The \LUAMETATEX\ engine
+drops quite some primitives, like those related to \PDFTEX\ specific f(r)ont or
+backend features. It also adds some new primitives, mostly concerning the macro
+language.
 
 We also discuss the primitives that fit into the macro programming scope that are
-present in traditional \TEX\ and \ETEX\ but there are for sure better of
+present in traditional \TEX\ and \ETEX\ but there are for sure better
 explanations out there already. Primitives that relate to typesetting, like those
 controlling math, fonts, boxes, attributes, directions, catcodes, \LUA\
 (functions) etc are not discussed or discussed in less detail here.
@@ -134,7 +142,9 @@ between this macro language and other languages you might be familiar with.
 
 In this document the section titles that discuss the \color [nonecolor] {original
 \TEX\ and \ETEX\ primitives} have a different color those explaining the \color
-[primcolor] {\LUATEX\ and \LUAMETATEX\ primitives}.
+[primcolor] {\LUATEX\ and \LUAMETATEX\ primitives} and those that we consider
+to be \color[legacycolor] {obsolete}m die instance because they are bound to
+eight bit legacy fonts.
 
 Primitives that extend typesetting related functionality, provide control over
 subsystems (like math), allocate additional data types and resources, deal with
@@ -160,20 +170,21 @@ Topic from Victor Eijkhout. I see no need to try to improve on those.
 
 Some words about the why and how it came. One of the early adopters of \CONTEXT\
 was Taco Hoekwater and we spent numerous trips to \TEX\ meetings all over the
-globe. He was also the only one I knew who had read the \TEX\ sources. Because
-\CONTEXT\ has always been on the edge of what is possible and at that time we
-both used it for rather advanced rendering, we also ran into the limitations. I'm
-not talking of \TEX\ features here. Naturally old school \TEX\ is not really
-geared for dealing with images of all kind, colors in all kind of color spaces,
-highly interactive documents, input methods like \XML, etc. The nice thing is
-that it offers some escapes, like specials and writes and later execution of
-programs that opened up lots of possibilities, so in practice there were no real
-limitations to what one could do. But coming up with a consistent and extensible
-(multi lingual) user interface was non trivial, because it had an impact in
-memory usage and performance. A lot could be done given some programming, as
-\CONTEXT\ \MKII\ proves, but it was not always pretty under the hood. The move to
-\LUATEX\ and \MKIV\ transferred some action to \LUA, and because \LUATEX\
-effectively was a \CONTEXT\ related project, we could easily keep them in sync.
+globe. He was at that time also the only one I knew who had read the \TEX\
+sources. Because \CONTEXT\ has always been on the edge of what is possible and at
+that time we both used it for rather advanced rendering, we also ran into the
+limitations. I'm not talking of \TEX\ features here. Naturally old school \TEX\
+is not really geared for dealing with images of all kind, colors in all kind of
+color spaces, highly interactive documents, input methods like \XML, etc. The
+nice thing is that it offers some escapes, like specials and writes and later
+execution of programs that opened up lots of possibilities, so in practice there
+were no real limitations to what one could do. But coming up with a consistent
+and extensible (multi lingual) user interface was non trivial, because it had an
+impact in memory usage and performance. A lot could be done given some
+programming, as \CONTEXT\ \MKII\ proves, but it was not always pretty under the
+hood. The move to \LUATEX\ and \MKIV\ transferred some action to \LUA, and
+because \LUATEX\ effectively was a \CONTEXT\ related project, we could easily
+keep them in sync.
 
 Our traveling together, meeting several times per year, and eventually email and
 intense \LUATEX\ developments (lots of Skype sessions) for a couple of years,
@@ -256,16 +267,18 @@ those more closely related to \CONTEXT\ development look at it from the other
 end. Because it's there where the low level action really is, demands might still
 evolve.
 
-Basically there are wo areas where the engine can evolve: the programming part
+Basically there are two areas where the engine can evolve: the programming part
 and the rendering. In this manual we focus on the programming and writing the
 manual sort of influences how details get filled in. Rendering in more complex
 because there heuristics and usage plays a more dominant role. Good examples are
 the math, par and page builder. They were extended and features were added over
 time but improved rendering came later. Not all extensions are critical, some are
 there (and got added) in order to write more readable code but there is only so
-much one can do in that area. Occasionally a feature pops up that is a side
-effect of a challenge. No matter what gets added it might not affect complexity
-too much and definitely not impact performance significantly!
+much one can do in that area. The outcomes of these developments are discussed in
+various manuals and articles and only sparsely in this manual. Occasionally a
+feature pops up that is a side effect of a challenge. No matter what gets added
+it might not affect complexity too much and definitely not impact performance
+significantly!
 
 \stopsection
 
@@ -3520,7 +3533,7 @@ The values are engine dependent:
 
 \startluacode
 local t = tex.getiftypes()
-context.startfiverows()
+context.startfourrows()
 context.starttabulate { "|r|l|" }
 for i=0,#tex.groupcodes do
     context.NC() context(i)
@@ -3528,7 +3541,7 @@ for i=0,#tex.groupcodes do
     context.NC() context.NR()
 end
 context.stoptabulate()
-context.stopfiverows()
+context.stopfourrows()
 \stopluacode
 
 \stopoldprimitive
@@ -6650,6 +6663,13 @@ set in the given font.
 
 \stopoldprimitive
 
+\startnewprimitive[title={\prm {hyphendemerits}}]
+
+This sets an array of to be applied demerits and is basically a replacement for
+\type {\doublehyphendemerits}. It is also one of the par pass options.
+
+\stopnewprimitive
+
 \startoldprimitive[title={\prm {hyphenpenalty}}]
 
 Discretionary nodes have a related default penalty. The \prm {hyphenpenalty} is
@@ -9471,6 +9491,19 @@ context (like an \prm {edef}).
 
 \stopnewprimitive
 
+\startnewprimitive[title={\prm {lualinechar}}]
+
+This determines what \LUA\ sees as line ending in strings (like \ASCII\ 10 or
+13).
+
+\stopnewprimitive
+
+\startnewprimitive[title={\prm {luametatexbanner}}]
+
+This gives: {\tttf \luametatexbanner}.
+
+\stopnewprimitive
+
 \startnewprimitive[title={\prm {luametatexmajorversion}}]
 
 This is the numeric major version number, so it's an integer: \the
@@ -9501,12 +9534,6 @@ updates
 
 This is a numeric release number, so it's an integer: \the\luametatexrelease. It
 changes when we are developing functionality.
-
-\stopnewprimitive
-
-\startnewprimitive[title={\prm {luatexbanner}}]
-
-This gives: {\tttf \luatexbanner}.
 
 \stopnewprimitive
 
@@ -12174,6 +12201,13 @@ This signal makes the protrusion checker skip over a node.
 
 \stopnewprimitive
 
+\startnewprimitive[title={\prm {protrusionfactor}}]
+
+This parameter is a multiplier (in the usual \TEX\ 1000 way) for the applied
+protrusion.
+
+\stopnewprimitive
+
 \startnewprimitive[title={\prm {pxdimen}}]
 
 The current numeric value of this dimension is \tointeger \pxdimen, \todimension
@@ -13298,6 +13332,9 @@ Values larger than one will also report attributes. What gets shown depends on
 related callbacks being set.
 
 \stopoldprimitive
+
+% \startnewprimitive[title={\prm {showprivateidea}}]
+% \stopnewprimitive
 
 \startoldprimitive[title={\prm {showstack}}]
 

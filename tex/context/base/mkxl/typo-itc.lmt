@@ -396,10 +396,19 @@ local function domath(head,current)
             else
                 local glyph = getprev(current)
                 if hasglyphoption(glyph,math_check_italic_code) then -- check node and id too
-                    local ll, lr = getcornerkerns(glyph)
+                    local ll, lr, ul, ur = getcornerkerns(glyph)
+                    -- unscaled
+                    local height = chardata[id][char].height or 0
+                    -- punctuation that reaches above the band of the bottom right corner, like
+                    -- the upper dot of a colon, gets the larger of the two kerns on the right, as
+                    -- a script does in the engine
+                    local _, mathfont = isglyph(glyph)
+                    local mp  = mathfont and fontdata[mathfont].mathparameters
+                    local top = mp and (mp.BottomRightKernTop or mp.SubscriptTopMax)
+                    if top and height > top and ur > lr then
+                        lr = ur
+                    end
                     if lr ~= 0 then
-                        -- unscaled
-                        local height   = chardata[id][char].height or 0
                         local exheight = yscaled(current, exheights[id])
                         if height < exfactormath*exheight then
                             insertnodeafter(head,current,correction_kern(lr,glyph))

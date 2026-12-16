@@ -405,6 +405,179 @@ static lua_Number mplib_aux_get_move_tolerance(lua_State *L, int slot)
     return tolerance;
 }
 
+/* pdf helpers */
+
+// todo add_char + up front reserve enough space in buffer 
+
+static void mp_buf_num(luaL_Buffer *b, double v, int prec)
+{
+    char buf[350];
+    int len = double_to_string_f(v, buf, prec);
+    if (len > 0) {
+        luaL_addlstring(b, buf, (size_t) len);
+    }
+}
+
+static void mp_buf_xy(luaL_Buffer *b, double x, double y, int prec, const char *tail, size_t tail_len)
+{
+    mp_buf_num(b, x, prec);
+    luaL_addstring(b, " ");
+    mp_buf_num(b, y, prec);
+    luaL_addlstring(b, tail, tail_len); /* e.g. " m\n" or " l\n" */
+}
+
+static void mp_buf_cubic(
+    luaL_Buffer *b,
+    double       x1, double y1,
+    double       x2, double y2,
+    double       x3, double y3,
+    int          precision
+)
+{
+    mp_buf_num(b, x1, precision); luaL_addstring(b, " ");
+    mp_buf_num(b, y1, precision); luaL_addstring(b, " ");
+    mp_buf_num(b, x2, precision); luaL_addstring(b, " ");
+    mp_buf_num(b, y2, precision); luaL_addstring(b, " ");
+    mp_buf_num(b, x3, precision); luaL_addstring(b, " ");
+    mp_buf_num(b, y3, precision); luaL_addstring(b, " c\n");
+}
+
+static int mp_prec_step_eps(int precision, double *out_eps)
+{
+    double step;
+    if (precision <= 3) {
+        step = 0.001;
+        precision = 3;
+    } else if (precision == 4) {
+        step = 0.0001;
+    } else if (precision == 5) {
+        step = 0.00001;
+    } else {
+        step = 0.000001;
+        precision = 6;
+    }
+    *out_eps = step * 0.5;
+    return precision;
+}
+
+static int mp_choose_pdf_precision(mp_knot_object_node h)
+{
+    double minx        = 0.0;
+    double maxx        = 0.0;
+    double miny        = 0.0;
+    double maxy        = 0.0;
+    double min_step_sq = 1e300;
+    double prevx       = 0.0;
+    double prevy       = 0.0;
+    int has_any        = 0;
+    int has_prev       = 0;
+
+    mp_knot_object_node p = h;
+
+    if (! p) {
+        return 6;
+    }
+
+    do {
+        double x = p->x_coord;
+        double y = p->y_coord;
+        if (! has_any) {
+            minx    = maxx = x;
+            miny    = maxy = y;
+            has_any = 1;
+        } else {
+            if (x < minx) { minx = x; } else if (x > maxx) { maxx = x ; }
+            if (y < miny) { miny = y; } else if (y > maxy) { maxy = y ; } 
+        }
+        /*tex A step to the start of the next subpath of a |&&| path is a move, not a segment. */
+        if (has_prev && p->state != mp_begin_knot && p->state != mp_single_knot) {
+            double dx = x - prevx;
+            double dy = y - prevy;
+            double d2 = dx * dx + dy * dy;
+            if (d2 > 0.0 && d2 < min_step_sq) {
+                min_step_sq = d2;
+            }
+        }
+        prevx    = x;
+        prevy    = y;
+        has_prev = 1;
+        if (p->right_type == mp_endpoint_knot) {
+            break;
+        }
+        p = p->next;
+    } while (p && p != h);
+
+    if (! has_any) {
+        return 6;
+    }
+
+    double span_x   = maxx - minx;
+    double span_y   = maxy - miny;
+    double span     = (span_x > span_y) ? span_x : span_y;
+    double min_step = (min_step_sq < 1e299) ? sqrt(min_step_sq) : span;
+
+    if (span >= 20.0 && min_step >= 0.05) {
+        return 3;
+    } else if (span >= 5.0 && min_step >= 0.01) {
+        return 4;
+    }
+    return 6;
+}
+
+static int mp_dir_1d(double a, double b, double tol)
+{
+    double d = b - a;
+    if (d > tol) {
+        return 1;
+    } else if (d < -tol) {
+        return -1;
+    } else {
+        return 0;
+    }
+}
+
+static double mp_pt_to_seg_dist_sq(
+    double px, double py,
+    double x0, double y0,
+    double x3, double y3
+)
+{
+    double dx = x3 - x0;
+    double dy = y3 - y0;
+    double len_sq = dx * dx + dy * dy;
+    if (len_sq == 0.0) {
+        double ex = px - x0;
+        double ey = py - y0;
+        return ex * ex + ey * ey;
+    }
+    double t = ((px - x0) * dx + (py - y0) * dy) / len_sq;
+    if (t < 0.0) {
+        t = 0.0;
+    } else if (t > 1.0) {
+        t = 1.0;
+    }
+    double ex = px - x0 - t * dx;
+    double ey = py - y0 - t * dy;
+    return ex * ex + ey * ey;
+}
+
+static int mp_is_flat_cubic(
+    double x0, double y0,
+    double x1, double y1,
+    double x2, double y2,
+    double x3, double y3,
+    double tol_sq
+)
+{
+    if (tol_sq <= 0.0) {
+        return 0;
+    }
+    return mp_pt_to_seg_dist_sq(x1, y1, x0, y0, x3, y3) <= tol_sq
+        && mp_pt_to_seg_dist_sq(x2, y2, x0, y0, x3, y3) <= tol_sq;
+}
+
+/* end of pdf helpers */
+
 static MP mplib_aux_get_main_instance(lua_State *L, int slot)
 {
     MP mp;
@@ -1182,11 +1355,6 @@ static void *mplib_aux_open_file(MP mp, const char *fname, const char *fmode, in
     return NULL;
 }
 
-# define mplib_pop_function(idx,tag) \
-    lua_rawgeti(L, LUA_REGISTRYINDEX, idx); \
-    lua_push_key(tag); \
-    lua_rawget(L, -2);
-
 static void mplib_aux_close_file(MP mp, void *index)
 {
     if (index) {
@@ -1194,15 +1362,17 @@ static void mplib_aux_close_file(MP mp, void *index)
         lua_State *L = (lua_State *) mp_userdata(mp);
         int stacktop = lua_gettop(L);
         if (mp->open_file_id && idx > 0) {
-            mplib_pop_function(idx, close)
-            if (lua_isfunction(L, -1)) {
-                ++mplib_state.file_callbacks;
-                if (lua_pcall(L, 0, 0, 0)) {
-                    /* no message */
+            lua_rawgeti(L, LUA_REGISTRYINDEX, idx);
+            if (lua_istable(L, -1)) {
+                lua_push_key(close); \
+                lua_rawget(L, -2); \
+                if (lua_isfunction(L, -1)) {
+                    ++mplib_state.file_callbacks;
+                    if (lua_pcall(L, 0, 0, 0)) {
+                        /* no message */
+                    }
                 }
             }
-        }
-        if (idx > 0) {
             luaL_unref(L, LUA_REGISTRYINDEX, idx);
         }
         lua_settop(L, stacktop);
@@ -1217,13 +1387,19 @@ static char *mplib_aux_read_file(MP mp, void *index, size_t *size)
         int stacktop = lua_gettop(L);
         int idx = *((int*) index);
         char *s = NULL;
-        mplib_pop_function(idx, reader)
-        if (lua_isfunction(L, -1)) {
-            ++mplib_state.file_callbacks;
-            if lmt_unlikely(lua_pcall(L, 0, 1, 0)) {
-                *size = 0;
-            } else if (lua_type(L, -1) == LUA_TSTRING) {
-                s = lmt_lstring_from_index(L, -1, size);
+        if (idx > 0) {
+            lua_rawgeti(L, LUA_REGISTRYINDEX, idx);
+            if (lua_istable(L, -1)) {
+                lua_push_key(reader);
+                lua_rawget(L, -2);
+                if (lua_isfunction(L, -1)) {
+                    ++mplib_state.file_callbacks;
+                    if lmt_unlikely(lua_pcall(L, 0, 1, 0)) {
+                        *size = 0;
+                    } else if (lua_type(L, -1) == LUA_TSTRING) {
+                        s = lmt_lstring_from_index(L, -1, size);
+                    }
+                }
             }
         }
         lua_settop(L, stacktop);
@@ -1238,14 +1414,20 @@ static void mplib_aux_write_file(MP mp, void *index, const char *s)
         lua_State *L = (lua_State *) mp_userdata(mp);
         int stacktop = lua_gettop(L);
         int idx = *((int*) index);
-        mplib_pop_function(idx, writer)
-        if (lua_isfunction(L, -1)) {
-            lua_pushstring(L, s);
-            ++mplib_state.file_callbacks;
-            if (lua_pcall(L, 1, 0, 0)) {
-                /* no message */
-            } else {
-                /* nothing to be done here */
+        if (idx > 0) {
+            lua_rawgeti(L, LUA_REGISTRYINDEX, idx);
+            if (lua_istable(L, -1)) {
+                lua_push_key(writer);
+                lua_rawget(L, -2);
+                if (lua_isfunction(L, -1)) {
+                    lua_pushstring(L, s);
+                    ++mplib_state.file_callbacks;
+                    if (lua_pcall(L, 1, 0, 0)) {
+                        /* no message */
+                    } else {
+                        /* nothing to be done here */
+                    }
+                }
             }
         }
         lua_settop(L, stacktop);
@@ -1448,6 +1630,16 @@ static int aux_is_rectange_gr(mp_knot_object_node p1)
         p3->y_coord == p4->y_coord ;
 }
 
+/*tex
+    We only drop a knot that is on top of the next one when both are in the same subpath of a
+    |&&| path, otherwise the end of a subpath goes, and with it its last segment.
+*/
+
+static int aux_same_subpath_gr(mp_knot_object_node pth, mp_knot_object_node nxt)
+{
+    return pth->state == mp_regular_knot && (nxt->state == mp_regular_knot || nxt->state == mp_end_knot);
+}
+
 static int aux_is_duplicate_gr(mp_knot_object_node pth, mp_knot_object_node nxt, lua_Number tolerance)
 {
     return (fabs(pth->x_coord - nxt->x_coord) <= tolerance && fabs(pth->y_coord - nxt->y_coord) <= tolerance);
@@ -1458,7 +1650,9 @@ static int aux_is_duplicate_gr(mp_knot_object_node pth, mp_knot_object_node nxt,
 // -68.031485 2.83464 l
 // -68.031485 2.83464 -68.031485 -2.83464 -68.031485 -2.83464 c
 
-static void mplib_aux_push_path(lua_State *L, mp_knot_object_node h, int ispen, lua_Number bendtolerance, lua_Number movetolerance, int curvature, int mesh)
+/* here we can also handle an optional optimize */
+
+static void mplib_aux_push_path(lua_State *L, mp_knot_object_node h, int ispen, lua_Number bendtolerance, lua_Number movetolerance, int curvature, int mesh, int decimals)
 {
     if (h) {
         if (curvature == mp_repeat_curvature_code) {
@@ -1469,6 +1663,9 @@ static void mplib_aux_push_path(lua_State *L, mp_knot_object_node h, int ispen, 
             mp_knot_object_node p = h;
             int iscycle = 1;
             lua_createtable(L, 8, 0); /* we could count */
+
+            /* todo : use prev */
+
             do {
                 int rt = p->right_type;
                 lua_push_number_at_index(L, ++i, p->x_coord);
@@ -1512,7 +1709,7 @@ static void mplib_aux_push_path(lua_State *L, mp_knot_object_node h, int ispen, 
              // if (ispen) {
              //    lua_createtable(L, 0, 6);
              // } else 
-                if (i > 0 && p != h && n != h && aux_is_duplicate_gr(p, n, movetolerance) && (curvature || aux_is_curved_gr(p, n, bendtolerance)) ) {
+                if (i > 0 && p != h && n != h && aux_same_subpath_gr(p, n) && aux_is_duplicate_gr(p, n, movetolerance) && (curvature || aux_is_curved_gr(p, n, bendtolerance)) ) {
                     n->left_x = p->left_x;
                     n->left_y = p->left_y;
                     goto NEXTONE;
@@ -1521,7 +1718,7 @@ static void mplib_aux_push_path(lua_State *L, mp_knot_object_node h, int ispen, 
                     int rn = rt != mp_explicit_knot;
                     int st = p->state;
                     int ic = curvature || (i > 0 && aux_is_curved_gr(q, p, bendtolerance));
-                    lua_createtable(L, 0, 6 + (ic ? 1 : 0) + (ln ? 1 : 0) + (rn ? 1 : 0) + (st ? 1: 0));
+                    lua_createtable(L, 0, 6 + (ic ? 1 : 0) + (ln ? 1 : 0) + (rn ? 1 : 0) + (st ? 1: 0) + (p->closed ? 1 : 0));
                     if (ln && valid_knot_type(lt)) {
                         lua_push_svalue_at_key(L, left_type, mplib_values_knot[lt]);
                     }
@@ -1534,6 +1731,9 @@ static void mplib_aux_push_path(lua_State *L, mp_knot_object_node h, int ispen, 
                     }
                     if (st) {
                         lua_push_integer_at_key(L, state, st);
+                    }
+                    if (p->closed) {
+                        lua_push_boolean_at_key(L, closed, 1);
                     }
                     lua_push_number_at_key(L, x_coord, p->x_coord);
                     lua_push_number_at_key(L, y_coord, p->y_coord);
@@ -1569,6 +1769,8 @@ static void mplib_aux_push_path(lua_State *L, mp_knot_object_node h, int ispen, 
         if (ispen) { 
             mplib_aux_push_pentype(L, h);
         }
+        /*tex A |withaccuracy| wins over the heuristic. */
+        lua_push_integer_at_key(L, accuracy, decimals > 0 ? decimals : mp_choose_pdf_precision(h));
     } else {
         lua_pushnil(L);
     }
@@ -1909,7 +2111,7 @@ static int mplib_inject_integer(lua_State *L)
 {
     MP mp = mplib_aux_is_mp(L, 1);
     if (mp) {
-        int i = lmt_tointeger(L, 2);
+        int i = lmt_torounded(L, 2);
         mp_push_integer_value(mp, i);
     }
     return 0;
@@ -2100,7 +2302,7 @@ static int mplib_new(lua_State *L)
                 if (lua_type(L, -2) == LUA_TSTRING) {
                     const char *s = lua_tostring(L, -2);
                     if (lua_key_eq(s, random_seed)) {
-                        options->random_seed = lmt_tointeger(L, -1);
+                        options->random_seed = lmt_torounded(L, -1);
                     } else if (lua_key_eq(s, interaction)) {
                         options->interaction = luaL_checkoption(L, -1, "silent", mplib_interaction_options);
                     } else if (lua_key_eq(s, job_name)) {
@@ -2526,7 +2728,8 @@ static int mplib_getscaledbits(lua_State *L)
     return 1;
 }
 
-static int mplib_aux_set_direction(lua_State *L, MP mp, mp_knot p) {
+static int mplib_aux_set_direction(lua_State *L, MP mp, mp_knot p)
+{
     double direction_x = (double) lua_tonumber(L, -1);
     double direction_y = 0;
     lua_pop(L, 1);
@@ -2540,19 +2743,22 @@ static int mplib_aux_set_direction(lua_State *L, MP mp, mp_knot p) {
     }
 }
 
-static int mplib_aux_set_left_curl(lua_State *L, MP mp, mp_knot p) {
+static int mplib_aux_set_left_curl(lua_State *L, MP mp, mp_knot p)
+{
     double curl = (double) lua_tonumber(L, -1);
     lua_pop(L, 1);
     return mp_set_knot_left_curl(mp, p, curl) ? 1 : 0;
 }
 
-static int mplib_aux_set_left_tension(lua_State *L, MP mp, mp_knot p) {
+static int mplib_aux_set_left_tension(lua_State *L, MP mp, mp_knot p)
+{
     double tension = (double) lua_tonumber(L, -1);
     lua_pop(L, 1);
     return mp_set_knot_left_tension(mp, p, tension) ? 1 : 0;
 }
 
-static int mplib_aux_set_left_control(lua_State *L, MP mp, mp_knot p) {
+static int mplib_aux_set_left_control(lua_State *L, MP mp, mp_knot p)
+{
     double x = (double) lua_tonumber(L, -1);
     lua_pop(L, 1);
     lua_push_key(left_y);
@@ -2565,19 +2771,22 @@ static int mplib_aux_set_left_control(lua_State *L, MP mp, mp_knot p) {
     }
 }
 
-static int mplib_aux_set_right_curl(lua_State *L, MP mp, mp_knot p) {
+static int mplib_aux_set_right_curl(lua_State *L, MP mp, mp_knot p)
+{
     double curl = (double) lua_tonumber(L, -1);
     lua_pop(L, 1);
     return mp_set_knot_right_curl(mp, p, curl) ? 1 : 0;
 }
 
-static int mplib_aux_set_right_tension(lua_State *L, MP mp, mp_knot p) {
+static int mplib_aux_set_right_tension(lua_State *L, MP mp, mp_knot p)
+{
     double tension = (double) lua_tonumber(L, -1);
     lua_pop(L, 1);
     return mp_set_knot_right_tension(mp, p, tension) ? 1 : 0;
 }
 
-static int mplib_aux_set_right_control(lua_State *L, MP mp, mp_knot p) {
+static int mplib_aux_set_right_control(lua_State *L, MP mp, mp_knot p)
+{
     double x = (double) lua_tonumber(L, -1);
     lua_pop(L, 1);
     lua_push_key(right_y);
@@ -2751,7 +2960,7 @@ static const char * mplib_aux_with_path_indexed(lua_State *L, MP mp, int index, 
                 }
         }
         /*tex Up the next item */
-        DONE:
+      DONE:
         lua_pop(L, 1);
     }
     if (*curled) {
@@ -2930,7 +3139,7 @@ static void mplib_aux_with_path(lua_State *L, MP mp, int index, int inject)
             }
             lua_pop(L, 1);
             lua_push_key(trace);
-            if (lua_rawget(L, index - 1) == LUA_TBOOLEAN) {
+            if (lua_rawget(L, index) == LUA_TBOOLEAN) {
                 trace = lua_toboolean(L, -1);
             }
             lua_pop(L, 1);
@@ -3810,14 +4019,407 @@ static void mplib_aux_push_bytemap(lua_State *L, struct mp_shape_object *h)
     }
 }
 
+static void mplib_aux_push_maskmap(lua_State *L, struct mp_shape_object *h)
+{
+    if (h && h->maskmap) {
+        lua_newtable(L);
+        lua_push_integer_at_key(L, width, h->maskmapnx);
+        lua_push_integer_at_key(L, height, h->maskmapny);
+        lua_push_integer_at_key(L, depth, h->maskmapnz);
+        lua_push_lstring_at_key(L, data, h->maskmap, h->maskmapnx * h->maskmapny * h->maskmapnz);
+    } else {
+        lua_pushnil(L);
+    }
+}
+
+/* v and y operators ... any real gain ? */
+
+/*tex
+
+    The next serializer gives the same \PDF\ path operators as |flushnormalpath| and
+    |flushnormallist| in |mlib-pdf.lmt| do with the table that |mplib_aux_push_path| makes, so the
+    two routes can be compared byte for byte. It also drops a zero length curved segment the way
+    |mplib_aux_push_path| does.
+
+    When |optimize| is set we skip a line that prints as the current point (but not right after a
+    moveto, because then it can be a dot), extend a line that continues a horizontal or vertical
+    run in the same direction (staying within the bend tolerance of where the run started, so a
+    run can't drift), turn a curve into a line when both control points lie within the bend
+    tolerance of the segment between its end points (the curve then stays within that distance
+    of the line), and close a cycle with one subpath by |h|, which then also draws a straight
+    closing segment.
+
+    A knot that ends a cycle that |&&| opened (MetaPost marks it as |closed|) gets an |h| after
+    its segment, so the subpath gets a join where it starts instead of two caps. We only do that
+    when the knot is the last of its subpath and lies on its start. When optimizing, a straight
+    (or flat) segment into that knot is left to the |h|.
+
+*/
+
+typedef struct mp_pdf_state {
+    luaL_Buffer *b;
+    int          precision;
+    int          optimize;
+    int          moves;
+    double       tolerance;
+    double       skip;      /*tex the squared distance below which two points print the same */
+    double       x;         /*tex the current point */
+    double       y;
+    double       bx;        /*tex where the subpath starts */
+    double       by;
+    char         op;        /*tex the last operator: |m|, |l| or |c| */
+    size_t       start;     /*tex where the last |l| starts in the buffer */
+    double       ax;        /*tex where the run that this |l| belongs to starts */
+    double       ay;
+    int          dx;        /*tex the direction of that run */
+    int          dy;
+    int          concat;    /*tex points go through the inverse of the pen transform */
+    double       sx;
+    double       rx;
+    double       ry;
+    double       sy;
+    double       divider;
+} mp_pdf_state;
+
+/*tex This is |mpconcat| in |mlib-pdf.lmt|: the coordinates for a |cm| with the pen transform. */
+
+static void mp_pdf_concat(mp_pdf_state *s, double *x, double *y)
+{
+    if (s->concat) {
+        double px = *x;
+        double py = *y;
+        *x = (s->sy * px - s->ry * py) / s->divider;
+        *y = (s->sx * py - s->rx * px) / s->divider;
+    }
+}
+
+static void mp_pdf_xy(mp_pdf_state *s, double x, double y, const char *tail, size_t length)
+{
+    mp_pdf_concat(s, &x, &y);
+    mp_buf_xy(s->b, x, y, s->precision, tail, length);
+}
+
+static void mp_pdf_moveto(mp_pdf_state *s, double x, double y)
+{
+    mp_pdf_xy(s, x, y, " m\n", 3);
+    s->x = x;
+    s->y = y;
+    s->bx = x;
+    s->by = y;
+    s->op = 'm';
+    s->moves++;
+}
+
+static void mp_pdf_lineto(mp_pdf_state *s, double x, double y)
+{
+    if (s->optimize) {
+        double ex = x - s->x;
+        double ey = y - s->y;
+        if (s->op != 'm' && ex * ex + ey * ey <= s->skip) {
+            return;
+        } else {
+            int dx = mp_dir_1d(s->x, x, s->tolerance);
+            int dy = mp_dir_1d(s->y, y, s->tolerance);
+            if (s->op == 'l' && (
+                (s->dy == 0 && s->dx != 0 && dx == s->dx && mp_dir_1d(s->ay, y, s->tolerance) == 0) ||
+                (s->dx == 0 && s->dy != 0 && dy == s->dy && mp_dir_1d(s->ax, x, s->tolerance) == 0)
+            )) {
+                luaL_buffsub(s->b, luaL_bufflen(s->b) - s->start);
+            } else {
+                s->ax = s->x;
+                s->ay = s->y;
+                s->dx = dx;
+                s->dy = dy;
+            }
+            s->start = luaL_bufflen(s->b);
+        }
+    }
+    mp_pdf_xy(s, x, y, " l\n", 3);
+    s->x = x;
+    s->y = y;
+    s->op = 'l';
+}
+
+static void mp_pdf_dot(mp_pdf_state *s, double x, double y)
+{
+    mp_pdf_xy(s, x, y, " l\n", 3);
+    s->op = 'l';
+    s->dx = 0;
+    s->dy = 0;
+}
+
+static void mp_pdf_curveto(mp_pdf_state *s, double x1, double y1, double x2, double y2, double x, double y)
+{
+    if (s->optimize && mp_is_flat_cubic(s->x, s->y, x1, y1, x2, y2, x, y, s->tolerance * s->tolerance)) {
+        mp_pdf_lineto(s, x, y);
+    } else {
+        s->x = x;
+        s->y = y;
+        s->op = 'c';
+        mp_pdf_concat(s, &x1, &y1);
+        mp_pdf_concat(s, &x2, &y2);
+        mp_pdf_concat(s, &x, &y);
+        mp_buf_cubic(s->b, x1, y1, x2, y2, x, y, s->precision);
+    }
+}
+
+/*tex Four knots in a cycle and straight segments, the |rectangle| of |mplib_aux_push_path|. */
+
+static int mp_pdf_is_rectangle(mp_knot_object_node h, lua_Number bendtolerance)
+{
+    mp_knot_object_node p = h;
+    for (int i = 0; i < 4; i++) {
+        mp_knot_object_node n = p->next;
+        if (p->right_type == mp_endpoint_knot || (n == h) != (i == 3) || aux_is_curved_gr(p, n, bendtolerance)) {
+            return 0;
+        }
+        p = n;
+    }
+    return aux_is_rectange_gr(h);
+}
+
+/*tex
+    We return the string, whether the path is open, and |rectangle| (the string then has |re|),
+    |list| (curvature never) or |repeat| (curvature repeat, an empty string) or nothing for a
+    normal path. That is all that the backend needs to know, so it can do without a path table.
+
+    With a |transform| (|sx|, |rx|, |ry|, |sy|, |tx|, |ty| of the pen) we start with a |cm|
+    (unless |nocm| is set, for the next paths of a collected run) and write the points as
+    |flushconcatpath| does, without optimizing and with lines for a rectangle (we still report it
+    as one, the backend then picks the same operators).
+*/
+
+static int mplib_aux_push_pdfpath(
+    lua_State           *L,
+    mp_knot_object_node  h,
+    int                  ispen,
+    lua_Number           bendtolerance,
+    lua_Number           movetolerance,
+    int                  curvature,
+    int                  mesh,
+    int                  decimals,
+    int                  optimize,
+    const double        *transform,
+    int                  nocm
+)
+{
+    (void) ispen;
+    (void) mesh;
+    if (! h) {
+        lua_pushnil(L);
+        return 1;
+    } else if (curvature == mp_repeat_curvature_code) {
+        lua_pushliteral(L, "");
+        lua_pushboolean(L, 0);
+        lua_push_key(repeat);
+        return 3;
+    } else {
+        int          open = 0;
+        int          kind = 0; /*tex 1: rectangle, 2: list */
+        luaL_Buffer  b;
+        mp_pdf_state s = { 0 };
+        double       half;
+        s.b         = &b;
+        s.precision = mp_prec_step_eps(decimals > 0 ? decimals : mp_choose_pdf_precision(h), &half);
+        s.optimize  = optimize;
+        s.tolerance = bendtolerance > 0.0 ? (double) bendtolerance : 0.0;
+        s.skip      = half * half;
+        luaL_buffinit(L, &b);
+        if (transform && curvature != mp_never_curvature_code) {
+            s.concat   = 1;
+            s.optimize = 0;
+            s.sx       = transform[0];
+            s.rx       = transform[1];
+            s.ry       = transform[2];
+            s.sy       = transform[3];
+            s.divider  = s.sx * s.sy - s.rx * s.ry;
+            if (! nocm) {
+                for (int i = 0; i < 6; i++) {
+                    mp_buf_num(&b, transform[i], s.precision);
+                    luaL_addchar(&b, ' ');
+                }
+                luaL_addstring(&b, "cm\n");
+            }
+        }
+        if (curvature == mp_never_curvature_code) {
+            /*tex A list of points, like |flushnormallist|, where one point is a dot. */
+            mp_knot_object_node p = h;
+            mp_pdf_moveto(&s, p->x_coord, p->y_coord);
+            if (p->right_type == mp_endpoint_knot || p->next == h) {
+                mp_pdf_dot(&s, p->x_coord, p->y_coord);
+            } else {
+                do {
+                    p = p->next;
+                    mp_pdf_lineto(&s, p->x_coord, p->y_coord);
+                } while (p->right_type != mp_endpoint_knot && p->next != h);
+            }
+            open = p->right_type == mp_endpoint_knot;
+            kind = 2;
+        } else if (curvature != mp_always_curvature_code && mp_pdf_is_rectangle(h, bendtolerance) && ! s.concat) {
+            /*tex As |flushrectangularpath| does it. */
+            double w = h->next->next->x_coord - h->x_coord;
+            double v = h->next->next->y_coord - h->y_coord;
+            if (fabs(w) <= half) {
+                w = 0.0;
+            }
+            if (fabs(v) <= half) {
+                v = 0.0;
+            }
+            mp_buf_xy(&b, h->x_coord, h->y_coord, s.precision, " ", 1);
+            mp_buf_xy(&b, w, v, s.precision, " re\n", 4);
+            kind = 1;
+        } else {
+            int always = curvature == mp_always_curvature_code;
+            int cycle  = 1;
+            int kept   = 0;
+            mp_knot_object_node p = h;
+            mp_knot_object_node q = h;    /*tex the knot visited before |p| */
+            mp_knot_object_node k = NULL; /*tex the knot kept before |p| */
+            do {
+                mp_knot_object_node n = p->next;
+                if (kept > 0 && p != h && n != h && aux_same_subpath_gr(p, n) && aux_is_duplicate_gr(p, n, movetolerance) && (always || aux_is_curved_gr(p, n, bendtolerance))) {
+                    /*tex This is what |mplib_aux_push_path| does too. */
+                    n->left_x = p->left_x;
+                    n->left_y = p->left_y;
+                } else {
+                    int state = p->state;
+                    if (! k || state == mp_begin_knot || state == mp_single_knot) {
+                        mp_pdf_moveto(&s, p->x_coord, p->y_coord);
+                        if (state == mp_single_knot) {
+                            mp_pdf_dot(&s, p->x_coord, p->y_coord);
+                        }
+                    } else {
+                        int curved  = always || aux_is_curved_gr(q, p, bendtolerance);
+                        int closing = p->closed
+                            && (state == mp_end_knot || p->right_type == mp_endpoint_knot || n == h)
+                            && p->x_coord == s.bx && p->y_coord == s.by;
+                        if (closing && s.optimize && (! curved || mp_is_flat_cubic(s.x, s.y, k->right_x, k->right_y, p->left_x, p->left_y, p->x_coord, p->y_coord, s.tolerance * s.tolerance))) {
+                            /*tex The |h| draws this segment. */
+                        } else if (curved) {
+                            mp_pdf_curveto(&s, k->right_x, k->right_y, p->left_x, p->left_y, p->x_coord, p->y_coord);
+                        } else {
+                            mp_pdf_lineto(&s, p->x_coord, p->y_coord);
+                        }
+                        if (closing) {
+                            luaL_addstring(&b, "h\n");
+                            s.x = s.bx;
+                            s.y = s.by;
+                            s.op = 'h';
+                        }
+                    }
+                    k = p;
+                    kept++;
+                    if (p->right_type == mp_endpoint_knot) {
+                        cycle = 0;
+                        break;
+                    }
+                }
+                q = p;
+                p = n;
+            } while (p != h);
+            open = ! cycle;
+            if (s.concat && curvature != mp_always_curvature_code && mp_pdf_is_rectangle(h, bendtolerance)) {
+                kind = 1;
+            }
+            if (! cycle) {
+                if (kept == 1) {
+                    mp_pdf_dot(&s, h->x_coord, h->y_coord);
+                }
+            } else if (k->state == mp_end_knot) {
+                /*tex Nothing to close (potrace-001.tex). */
+            } else if (h->state == mp_begin_knot) {
+                if (! s.optimize) {
+                    /*tex A moveto that draws nothing (but |h S| can make it a dot). */
+                    mp_pdf_moveto(&s, h->x_coord, h->y_coord);
+                }
+            } else if (h->state == mp_single_knot) {
+                mp_pdf_moveto(&s, h->x_coord, h->y_coord);
+                mp_pdf_dot(&s, h->x_coord, h->y_coord);
+            } else {
+                /*tex
+                    With one subpath |h| goes back to |h|, otherwise to the last moveto. A single
+                    knot keeps its line, because not all renderers paint |m h| as a dot.
+                */
+                int closes = s.optimize && s.moves == 1 && kept > 1;
+                if (always || (kept > 1 && aux_is_curved_gr(q, h, bendtolerance))) {
+                    if (! (closes && mp_is_flat_cubic(s.x, s.y, k->right_x, k->right_y, h->left_x, h->left_y, h->x_coord, h->y_coord, s.tolerance * s.tolerance))) {
+                        mp_pdf_curveto(&s, k->right_x, k->right_y, h->left_x, h->left_y, h->x_coord, h->y_coord);
+                    }
+                } else if (! closes) {
+                    mp_pdf_lineto(&s, h->x_coord, h->y_coord);
+                }
+                if (closes) {
+                    luaL_addstring(&b, "h\n");
+                }
+            }
+        }
+        /*tex The caller joins with newlines, so we drop the last one. */
+        luaL_buffsub(&b, 1);
+        luaL_pushresult(&b);
+        lua_pushboolean(L, open);
+        switch (kind) {
+            case 1:  lua_push_key(rectangle); break;
+            case 2:  lua_push_key(list);      break;
+            default: lua_pushnil(L);          break;
+        }
+        return 3;
+    }
+}
+
+static int mplib_object_getpath(lua_State *L)
+{
+    struct mp_graphic_object **hh = mplib_aux_is_graphic_object(L, 1);
+    if (hh && *hh) {
+        struct mp_graphic_object *h = *hh;
+
+        int        want_htap     = lua_toboolean(L, 2);
+        int        want_pdf      = lua_toboolean(L, 3);
+        lua_Number bendtolerance = mplib_aux_get_bend_tolerance(L, 1);
+        lua_Number movetolerance = mplib_aux_get_move_tolerance(L, 1);
+        int        optimize      = lua_toboolean(L, 4);
+        double     transform[6];
+        int        concat        = lua_type(L, 5) == LUA_TTABLE;
+        int        nocm          = lua_toboolean(L, 6);
+        if (concat) {
+            for (int i = 0; i < 6; i++) {
+                lua_rawgeti(L, 5, i + 1);
+                transform[i] = (double) lua_tonumber(L, -1);
+                lua_pop(L, 1);
+            }
+        }
+
+        if (h->type == mp_fill_code || h->type == mp_stroked_code) {
+            mp_shape_object    *sh = (mp_shape_object *) h;
+            mp_knot_object_node p  = want_htap ? sh->htap : sh->path;
+            if (want_pdf) {
+                return mplib_aux_push_pdfpath(L, p, MPLIB_PATH, bendtolerance, movetolerance, sh->curvature, sh->mesh, sh->accuracy, optimize, concat ? transform : NULL, nocm);
+            } else {
+                mplib_aux_push_path(L, p, MPLIB_PATH, bendtolerance, movetolerance, sh->curvature, sh->mesh, sh->accuracy);
+            }
+            return 1;
+        } else if (h->type == mp_start_clip_code || h->type == mp_start_group_code || h->type == mp_start_bounds_code) {
+            mp_start_object    *st = (mp_start_object *) h;
+            mp_knot_object_node p  = want_htap ? NULL : st->path;
+            if (want_pdf) {
+                return mplib_aux_push_pdfpath(L, p, MPLIB_PATH, bendtolerance, movetolerance, -1, -1, 0, optimize, NULL, 0);
+            } else {
+                mplib_aux_push_path(L, p, MPLIB_PATH, bendtolerance, movetolerance, -1, -1, 0);
+            }
+            return 1;
+        }
+    }
+    lua_pushnil(L);
+    return 1;
+}
+
 static void mplib_aux_shape(lua_State *L, const char *s, struct mp_shape_object *h, lua_Number bendtolerance, lua_Number movetolerance)
 {
     if (lua_key_eq(s, path)) {
-        mplib_aux_push_path(L, h->path, MPLIB_PATH, bendtolerance, movetolerance, h->curvature, h->mesh);
+        mplib_aux_push_path(L, h->path, MPLIB_PATH, bendtolerance, movetolerance, h->curvature, h->mesh, h->accuracy);
     } else if (lua_key_eq(s, htap)) {
-        mplib_aux_push_path(L, h->htap, MPLIB_PATH, bendtolerance, movetolerance, h->curvature, h->mesh);
+        mplib_aux_push_path(L, h->htap, MPLIB_PATH, bendtolerance, movetolerance, h->curvature, h->mesh, h->accuracy);
     } else if (lua_key_eq(s, pen)) {
-        mplib_aux_push_path(L, h->pen, MPLIB_PEN, bendtolerance, movetolerance, h->curvature, h->mesh);
+        mplib_aux_push_path(L, h->pen, MPLIB_PEN, bendtolerance, movetolerance, h->curvature, h->mesh, h->accuracy);
         /* pushed in the table at the top */
      // mplib_aux_push_pentype(L, h->pen);
     } else if (lua_key_eq(s, color)) {
@@ -3842,6 +4444,8 @@ static void mplib_aux_shape(lua_State *L, const char *s, struct mp_shape_object 
         mplib_aux_push_dash(L, h);
     } else if (lua_key_eq(s, bytemap)) {
         mplib_aux_push_bytemap(L, h);
+    } else if (lua_key_eq(s, maskmap)) {
+        mplib_aux_push_maskmap(L, h);
     } else {
         lua_pushnil(L);
     }
@@ -3850,7 +4454,7 @@ static void mplib_aux_shape(lua_State *L, const char *s, struct mp_shape_object 
 static void mplib_aux_start(lua_State *L, const char *s, struct mp_start_object *h, lua_Number bendtolerance, lua_Number movetolerance)
 {
     if (lua_key_eq(s, path)) {
-        mplib_aux_push_path(L, h->path, MPLIB_PATH, bendtolerance, movetolerance, -1, -1);
+        mplib_aux_push_path(L, h->path, MPLIB_PATH, bendtolerance, movetolerance, -1, -1, 0);
     } else if (lua_key_eq(s, prescript)) {
         lua_pushlstring(L, h->pre_script, h->pre_length);
     } else if (lua_key_eq(s, postscript)) {
@@ -3994,24 +4598,36 @@ static int mplib_aux_pen_info_table(lua_State *L, struct mp_graphic_object *hh)
     return 1;
 }
     
-static int mplib_aux_shape_table(lua_State *L, struct mp_shape_object *h, lua_Number bendtolerance, lua_Number movetolerance)
+static int mplib_aux_shape_table(lua_State *L, struct mp_shape_object *h, lua_Number bendtolerance, lua_Number movetolerance, int nopath)
 {
  // lua_createtable(L, 0, 16);
     lua_createtable(L, 0, 20); /*tex We add 4 slots slack as we can add some more in the backend. */
     lua_push_key(type);
     lua_push_key_by_index(mplib_values_type[h->type]);
     lua_rawset(L, -3);
-    lua_push_key(path);
-    mplib_aux_push_path(L, h->path, MPLIB_PATH, bendtolerance, movetolerance, h->curvature, h->mesh);
-    lua_rawset(L, -3);
-    if (h->htap) { 
-        lua_push_key(htap);
-        mplib_aux_push_path(L, h->htap, MPLIB_PATH, bendtolerance, movetolerance, h->curvature, h->mesh);
+    if (! nopath) {
+        lua_push_key(path);
+        mplib_aux_push_path(L, h->path, MPLIB_PATH, bendtolerance, movetolerance, h->curvature, h->mesh, h->accuracy);
         lua_rawset(L, -3);
+        if (h->htap) { 
+            lua_push_key(htap);
+            mplib_aux_push_path(L, h->htap, MPLIB_PATH, bendtolerance, movetolerance, h->curvature, h->mesh, h->accuracy);
+            lua_rawset(L, -3);
+        }
     }
     if (h->pen) { 
-        lua_push_key(pen);
-        mplib_aux_push_path(L, h->pen, MPLIB_PEN, bendtolerance, movetolerance, h->curvature, h->mesh);
+        if (nopath) {
+            /*tex The backend only needs the kind of pen, it can ask for the pen itself. */
+            lua_push_key(pentype);
+            if (h->pen == h->pen->next) {
+                lua_push_key(elliptical);
+            } else {
+                lua_push_key(polygonal);
+            }
+        } else {
+            lua_push_key(pen);
+            mplib_aux_push_path(L, h->pen, MPLIB_PEN, bendtolerance, movetolerance, h->curvature, h->mesh, h->accuracy);
+        }
         lua_rawset(L, -3);
         lua_push_key(peninfo);
         mplib_aux_pen_info_table(L, (mp_graphic_object *) h);
@@ -4038,18 +4654,25 @@ static int mplib_aux_shape_table(lua_State *L, struct mp_shape_object *h, lua_Nu
         mplib_aux_push_bytemap(L, h);
         lua_rawset(L, -3);
     }
+    if (h->maskmap) {
+        lua_push_key(maskmap);
+        mplib_aux_push_maskmap(L, h);
+        lua_rawset(L, -3);
+    }
     return 1;
 }
 
-static int mplib_aux_start_table(lua_State *L, struct mp_start_object *h, lua_Number bendtolerance, lua_Number movetolerance)
+static int mplib_aux_start_table(lua_State *L, struct mp_start_object *h, lua_Number bendtolerance, lua_Number movetolerance, int nopath)
 {
     lua_createtable(L, 0, 5);
     lua_push_key(type);
     lua_push_key_by_index(mplib_values_type[h->type]);
     lua_rawset(L, -3);
-    lua_push_key(path);
-    mplib_aux_push_path(L, h->path, MPLIB_PATH, bendtolerance, movetolerance, -1, -1);
-    lua_rawset(L, -3);
+    if (! nopath) {
+        lua_push_key(path);
+        mplib_aux_push_path(L, h->path, MPLIB_PATH, bendtolerance, movetolerance, -1, -1, 0);
+        lua_rawset(L, -3);
+    }
     lua_push_integer_at_key(L, stacking, h->stacking);
     lua_push_lstring_at_key(L, prescript, h->pre_script, h->pre_length);
     lua_push_lstring_at_key(L, postscript, h->post_script, h->post_length);
@@ -4078,11 +4701,11 @@ static int mplib_object_getdata(lua_State *L)
         switch (h->type) {
             case mp_fill_code:
             case mp_stroked_code:
-                return mplib_aux_shape_table(L, (mp_shape_object *) h, bendtolerance, movetolerance);
+                return mplib_aux_shape_table(L, (mp_shape_object *) h, bendtolerance, movetolerance, lua_toboolean(L, 2));
             case mp_start_clip_code:
             case mp_start_group_code:
             case mp_start_bounds_code:
-                return mplib_aux_start_table(L, (mp_start_object *) h, bendtolerance, movetolerance);
+                return mplib_aux_start_table(L, (mp_start_object *) h, bendtolerance, movetolerance, lua_toboolean(L, 2));
             case mp_stop_clip_code:
             case mp_stop_group_code:
             case mp_stop_bounds_code:
@@ -4112,7 +4735,7 @@ static int mplib_expand_tex(lua_State *L)
 {
     MP mp = mplib_aux_is_mp(L, 1);
     if (mp) {
-        int kind = lmt_tointeger(L, 2);
+        int      kind = lmt_tointeger(L, 2);
         halfword tail = null;
         halfword head = lmt_macro_to_tok(L, 3, &tail);
         if (head) {
@@ -4219,15 +4842,15 @@ static int mplib_bytemap_new(lua_State *L)
 {
     MP mp = mplib_aux_is_mp(L, 1);
     if (mp) {
-        int index = lmt_tointeger(L, 2);
-        bytemap_data * bytemap = bytemaplib_valid(L, 3);
-        size_t size = 0;
-        unsigned char *data = NULL;
+        int            index   = lmt_tointeger(L, 2);
+        bytemap_data  *bytemap = bytemaplib_valid(L, 3);
+        size_t         size    = 0;
+        unsigned char *data    = NULL;
         int nx, ny, nz;
         if (bytemap) {
-            nx = bytemap->nx;
-            ny = bytemap->ny;
-            nz = bytemap->nz;
+            nx   = bytemap->nx;
+            ny   = bytemap->ny;
+            nz   = bytemap->nz;
             size = nx * ny * nz; 
             if (size > 0) { 
                 data = mp_memory_allocate(size);
@@ -4514,6 +5137,7 @@ static const struct luaL_Reg mplib_functions_list[] = {
     { "peninfo",              mplib_object_getpeninfo    }, /* old one */
     { "getobjectpeninfo",     mplib_object_getpeninfo    },
     { "getobjectdata",        mplib_object_getdata       },
+    { "getobjectpath",        mplib_object_getpath       },
     { "getobjectstacking",    mplib_object_getstacking   },
     /* scanners */                                   
     { "scannext",             mplib_scan_next            },

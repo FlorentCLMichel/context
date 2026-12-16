@@ -93,6 +93,7 @@ return {
         "withshadecenter", "withshadedirection", "withshaderadius", "withshadetransform", "withshadecenterone", "withshadecentertwo",
         "withshadestep", "withshadefraction", "withshadeorigin", "shownshadevector", "shownshadeorigin",
         "shownshadedirection", "shownshadecenter",
+        "withshadecolorlist", "withshadevalues", "withshadefunction", "withshaderesolution", "withshadematrix",
         "registerluminositygroup", "applyluminositygroup", "luminositygroup", "luminosityshade",
         "cmyk", "spotcolor", "multitonecolor", "namedcolor",
         "drawfill", "undrawfill",

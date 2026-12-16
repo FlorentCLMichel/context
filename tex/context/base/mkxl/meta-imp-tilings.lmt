@@ -1,0 +1,3764 @@
+if not modules then modules = { } end modules ['meta-imp-tilings'] = {
+    version   = 1.001,
+    comment   = "companion to meta-imp-tilings.mkxl",
+    author    = "Claude, with instructions by Mikael Sundqvist",
+    copyright = "PRAGMA ADE / ConTeXt Development Team",
+    license   = "see context related readme files",
+}
+
+-- A tiling is built from pieces. A level 0 piece holds tiles, a level k piece holds
+-- level k-1 pieces, each placed by a transform. A family gives its pieces as data: a
+-- self-similar substitution where the children of a piece are placed in that piece
+-- inflated once. Each piece knows the bounds of all that it holds, so a walk from the
+-- top skips everything that misses the window and only touches what gets drawn. Tiles
+-- come out as a prototype, a class and a transform; drawing is left to MetaPost.
+--
+-- Transforms are in MetaPost order { tx, ty, xx, xy, yx, yy }, the order in which they
+-- arrive from parameters and go back with inject.transform.
+--
+-- A half piece is half a tile and its mirror image is the other half. Only a half that
+-- keeps its orientation emits the whole tile, so each tile comes out once without any
+-- matching of coordinates. This is how the Penrose tilings are done with Robinson
+-- triangles.
+--
+-- In window mode the tiling is a fixed infinite one: the union of nested supertiles
+-- along an anchor chain that keeps the origin ever deeper inside. A larger window shows
+-- more of the same tiling.
+--
+-- The records, with coordinates in tile units (the MetaPost end scales what it places
+-- by the unit), k a piece (given as data) or the name of a node (given as code), and a
+-- class an index in the classes of the family:
+--
+--   a child in the rule of a piece   { piece = k, transform = t }
+--   a tile of a piece                a prototype, or { prototype, t } in a period
+--   a child of a node of a level     { k, t }
+--   a tile of a node of level 0      { prototype, class, half, t }, t when it is placed
+--   a tile of a result               { prototype, class, t }
+--   a supertile of a result          { k, t } in supers[level], whose of[i] is the
+--                                    supertile of tile i
+--
+-- A family keeps what it computes (its levels and its anchor chain), and so does a
+-- result (the borders between its supertiles).
+
+local sqrt, cos, sin, rad, floor, min, max, huge, pi = math.sqrt, math.cos, math.sin, math.rad, math.floor, math.min, math.max, math.huge, math.pi
+local unpack = table.unpack
+local sort   = table.sort
+local concat = table.concat
+local remove = table.remove
+local format = string.format
+local clock  = os.clock
+local abs    = math.abs
+local ceil   = math.ceil
+local acos   = math.acos
+local atan   = math.atan
+local tan    = math.tan
+
+local phi <const> = (1 + sqrt(5)) / 2
+
+local report = logs.reporter("metapost","tiling")
+
+local tilings      = moduledata.tilings or { }
+moduledata.tilings = tilings
+
+local families   = { }
+tilings.families = families
+
+local maxlevel  <const> = 60
+local maxtiles  <const> = 250000
+local maxperiod <const> = 6
+
+-- transforms
+
+local identity <const> = { 0, 0, 1, 0, 0, 1 }
+
+local function multiply(a,b) -- first b, then a
+    local atx, aty, axx, axy, ayx, ayy = a[1], a[2], a[3], a[4], a[5], a[6]
+    local btx, bty, bxx, bxy, byx, byy = b[1], b[2], b[3], b[4], b[5], b[6]
+    return {
+        atx + axx*btx + axy*bty,
+        aty + ayx*btx + ayy*bty,
+        axx*bxx + axy*byx,
+        axx*bxy + axy*byy,
+        ayx*bxx + ayy*byx,
+        ayx*bxy + ayy*byy,
+    }
+end
+
+local function inverse(t)
+    local tx, ty, xx, xy, yx, yy = t[1], t[2], t[3], t[4], t[5], t[6]
+    local d = xx*yy - xy*yx
+    xx, xy, yx, yy = yy/d, -xy/d, -yx/d, xx/d
+    return { -xx*tx - xy*ty, -yx*tx - yy*ty, xx, xy, yx, yy }
+end
+
+local function apply(t,x,y)
+    return t[1] + t[3]*x + t[4]*y, t[2] + t[5]*x + t[6]*y
+end
+
+local function determinant(t)
+    return t[3]*t[6] - t[4]*t[5]
+end
+
+local function rigid(t) -- a turn, a mirror and a shift, nothing that scales or skews
+    return abs(t[3]^2 + t[5]^2 - 1) < 1e-9 and abs(t[4]^2 + t[6]^2 - 1) < 1e-9 and abs(t[3]*t[4] + t[5]*t[6]) < 1e-9
+end
+
+local function inflated(t,s) -- the same placement in a parent that is s times larger
+    return { s*t[1], s*t[2], t[3], t[4], t[5], t[6] }
+end
+
+local function trianglemap(a,b) -- the affine map that takes triangle a onto triangle b
+    local ax, ay = a[1][1], a[1][2]
+    local bx, by = b[1][1], b[1][2]
+    local ux1, uy1, ux2, uy2 = a[2][1] - ax, a[2][2] - ay, a[3][1] - ax, a[3][2] - ay
+    local vx1, vy1, vx2, vy2 = b[2][1] - bx, b[2][2] - by, b[3][1] - bx, b[3][2] - by
+    local d = ux1*uy2 - ux2*uy1
+    local ixx, ixy, iyx, iyy = uy2/d, -ux2/d, -uy1/d, ux1/d
+    local xx, xy = vx1*ixx + vx2*iyx, vx1*ixy + vx2*iyy
+    local yx, yy = vy1*ixx + vy2*iyx, vy1*ixy + vy2*iyy
+    return { bx - xx*ax - xy*ay, by - yx*ax - yy*ay, xx, xy, yx, yy }
+end
+
+local function reflection(b,c) -- in the line through b and c
+    local dx, dy = c[1] - b[1], c[2] - b[2]
+    local l = sqrt(dx*dx + dy*dy)
+    dx, dy = dx/l, dy/l
+    local xx, xy, yy = dx*dx - dy*dy, 2*dx*dy, dy*dy - dx*dx
+    return { b[1] - xx*b[1] - xy*b[2], b[2] - xy*b[1] - yy*b[2], xx, xy, xy, yy }
+end
+
+local function rotation(a)
+    local c, s = cos(a), sin(a)
+    return { 0, 0, c, -s, s, c }
+end
+
+local function transpt(t,p) -- a point given as { x, y }
+    return { t[1] + t[3]*p[1] + t[4]*p[2], t[2] + t[5]*p[1] + t[6]*p[2] }
+end
+
+local hr3 <const> = sqrt(3)/2
+
+tilings.apply       = apply
+tilings.determinant = determinant
+
+-- polygons are lists of { x, y }
+
+local function polygonbounds(points)
+    local llx, lly, urx, ury = huge, huge, -huge, -huge
+    for i=1,#points do
+        local p = points[i]
+        local x, y = p[1], p[2]
+        if x < llx then llx = x end
+        if x > urx then urx = x end
+        if y < lly then lly = y end
+        if y > ury then ury = y end
+    end
+    return { llx, lly, urx, ury }
+end
+
+local function transformedbounds(t,b) -- exact bounds of a transformed box
+    local llx, lly, urx, ury = b[1], b[2], b[3], b[4]
+    local a1, a2 = t[3]*llx, t[3]*urx
+    local b1, b2 = t[4]*lly, t[4]*ury
+    local c1, c2 = t[5]*llx, t[5]*urx
+    local d1, d2 = t[6]*lly, t[6]*ury
+    if a1 > a2 then a1, a2 = a2, a1 end
+    if b1 > b2 then b1, b2 = b2, b1 end
+    if c1 > c2 then c1, c2 = c2, c1 end
+    if d1 > d2 then d1, d2 = d2, d1 end
+    return t[1] + a1 + b1, t[2] + c1 + d1, t[1] + a2 + b2, t[2] + c2 + d2
+end
+
+local function inside(points,x,y) -- even-odd
+    local n = #points
+    local c = false
+    local p = points[n]
+    local px, py = p[1], p[2]
+    for i=1,n do
+        local q = points[i]
+        local qx, qy = q[1], q[2]
+        if (qy > y) ~= (py > y) and x < (px - qx) * (y - qy) / (py - qy) + qx then
+            c = not c
+        end
+        px, py = qx, qy
+    end
+    return c
+end
+
+local function depth(points,x,y) -- distance to the nearest edge, negative outside
+    local n = #points
+    local d = huge
+    local p = points[n]
+    local px, py = p[1], p[2]
+    for i=1,n do
+        local q = points[i]
+        local qx, qy = q[1], q[2]
+        local dx, dy = qx - px, qy - py
+        local l = dx*dx + dy*dy
+        local f = l > 0 and ((x - px)*dx + (y - py)*dy)/l or 0
+        if f < 0 then f = 0 elseif f > 1 then f = 1 end
+        local ex, ey = px + f*dx - x, py + f*dy - y
+        local e = ex*ex + ey*ey
+        if e < d then d = e end
+        px, py = qx, qy
+    end
+    d = sqrt(d)
+    return inside(points,x,y) and d or -d
+end
+
+
+-- Levels. A node of a level has an outline in its own frame and its children: the
+-- type of node of the level below and its placement. A family given as data makes
+-- them from its rules, a family given as code (the hat, the spectre) with its next
+-- function. The bounds of a node hold the bounds of all its children.
+
+local function getlevel(family,k)
+    local levels = family.levels
+    local level  = levels[k]
+    if not level then
+        local below = getlevel(family,k-1)
+        if family.next then
+            level = family.next(below)
+        else
+            local pieces = family.pieces
+            local s      = family.inflation^(k-1)
+            local f      = s * family.inflation
+            level = { }
+            for i=1,#pieces do
+                local piece    = pieces[i]
+                local points   = piece.points
+                local rules    = piece.children
+                local outline  = { }
+                local children = { }
+                for j=1,#points do
+                    outline[j] = { f*points[j][1], f*points[j][2] }
+                end
+                for j=1,#rules do
+                    children[j] = { rules[j].piece, inflated(rules[j].transform,s) }
+                end
+                level[i] = { outline = outline, children = children }
+            end
+        end
+        for _, node in next, level do
+            local llx, lly, urx, ury = huge, huge, -huge, -huge
+            local children = node.children
+            for j=1,#children do
+                local child = children[j]
+                local x1, y1, x2, y2 = transformedbounds(child[2],below[child[1]].bounds)
+                if x1 < llx then llx = x1 end
+                if y1 < lly then lly = y1 end
+                if x2 > urx then urx = x2 end
+                if y2 > ury then ury = y2 end
+            end
+            node.bounds = { llx, lly, urx, ury }
+        end
+        levels[k] = level
+    end
+    return level
+end
+
+-- When supertiles of some levels are wanted (marks), every visited node of such a level
+-- is recorded with its placement, and each tile remembers the one it is in.
+
+local function traverse(levels,k,index,t,box,result,marks)
+    local node = levels[k][index]
+    local llx, lly, urx, ury = transformedbounds(t,node.bounds)
+    if urx < box[1] or llx > box[3] or ury < box[2] or lly > box[4] then
+        return
+    end
+    if marks then
+        local supers = marks.supers[k]
+        if supers then
+            local n = supers.n + 1
+            supers.n  = n
+            supers[n] = { index, t }
+            marks.current[k] = n
+        end
+    end
+    if k == 0 then
+        local tiles = node.tiles
+        for i=1,#tiles do
+            local tile = tiles[i]
+            local m    = tile[4] and multiply(t,tile[4]) or t
+            if not tile[3] or determinant(m) > 0 then
+                local n = result.n + 1
+                result.n  = n
+                result[n] = { tile[1], tile[2], m }
+                if marks then
+                    local list    = marks.list
+                    local supers  = marks.supers
+                    local current = marks.current
+                    for j=1,#list do
+                        local level = list[j]
+                        supers[level].of[n] = current[level]
+                    end
+                end
+            end
+        end
+    elseif result.n <= maxtiles then
+        local children = node.children
+        for i=1,#children do
+            local child = children[i]
+            traverse(levels,k-1,child[1],multiply(t,child[2]),box,result,marks)
+        end
+    end
+end
+
+-- The anchor chain is periodic: a piece, its parent, and so on, until the same kind of
+-- piece comes back. Seen at the size of that piece the chain is a contraction, and its
+-- fixed point is where the origin ends up. We take the chain whose fixed point lies
+-- deepest inside.
+
+local function findanchor(family)
+    local pieces    = family.pieces
+    local lambda    = family.inflation
+    local parents   = { }
+    local branching = 1
+    for p=1,#pieces do
+        local children = pieces[p].children
+        for j=1,#children do
+            local c    = children[j].piece
+            local t    = children[j].transform
+            local list = parents[c] or { }
+            parents[c] = list
+            list[#list+1] = { p, j, { t[1]/lambda, t[2]/lambda, t[3]/lambda, t[4]/lambda, t[5]/lambda, t[6]/lambda } }
+            branching = max(branching,#list)
+        end
+    end
+    -- All chains up to the period are tried, from every piece. The period is shortened
+    -- until branching^period is at most 4096, branching being the most parents a piece
+    -- has, so tilings with many children get shorter chains.
+    local period = maxperiod
+    while period > 1 and branching^period > 4096 do
+        period = period - 1
+    end
+    -- The depth of a chain is the smallest one over its phases: the anchor passes all
+    -- of them, at the levels between two periods. The fixed point of the chain is that
+    -- of the first phase, and the step of a phase takes it to that of the next one.
+    local function chaindepth(start,chain)
+        local p = #chain
+        local f = identity
+        for j=1,p do
+            f = multiply(chain[j][3],f)
+        end
+        local tx, ty, xx, xy, yx, yy = f[1], f[2], f[3], f[4], f[5], f[6]
+        local a, b, c, d = 1 - xx, -xy, -yx, 1 - yy
+        local det = a*d - b*c
+        if det == 0 then
+            return -huge
+        end
+        local x = ( d*tx - b*ty) / det
+        local y = (-c*tx + a*ty) / det
+        local result = depth(pieces[start].points,x,y)
+        for m=1,p-1 do
+            x, y   = apply(chain[m][3],x,y)
+            result = min(result,depth(pieces[chain[m][1]].points,x,y))
+        end
+        return result
+    end
+    -- A chain repeated is as deep as the chain itself, give or take rounding, so a
+    -- longer chain has to be clearly deeper to win.
+    local best, deepest, steps = false, 0, { }
+    local function search(start,current,p)
+        if p > 0 and current == start then
+            local e = chaindepth(start,steps)
+            if e > deepest + 1e-9 then
+                best    = { start = start, steps = { unpack(steps) } }
+                deepest = e
+            end
+        end
+        if p < period then
+            local list = parents[current]
+            if list then
+                for i=1,#list do
+                    local step = list[i]
+                    steps[p+1] = step
+                    search(start,step[1],p+1)
+                    steps[p+1] = nil
+                end
+            end
+        end
+    end
+    for s=1,#pieces do
+        search(s,s,0)
+    end
+    return best, deepest, period
+end
+
+-- The lowest ancestor along the anchor chain whose outline (or else its bounds) holds a
+-- disc of the given radius around the origin, which is the anchor point of the first
+-- node. A family whose outlines only roughly follow its tiles asks for extra levels.
+
+local function windowroot(family,radius,minimum)
+    local anchor = family.anchor
+    if anchor == nil then
+        local deepest, period
+        anchor, deepest, period = findanchor(family)
+        family.anchor = anchor
+        if anchor then
+            report("alternative %a, anchor piece %i, period %i, depth %0.3f",family.name,anchor.start,#anchor.steps,deepest)
+        else
+            report("alternative %a, no anchor chain of at most %i steps found",family.name,period)
+        end
+    end
+    if anchor then
+        local steps  = anchor.steps
+        local period = #steps
+        local point  = anchor.point
+        local index  = anchor.start
+        local t      = point and { -point[1], -point[2], 1, 0, 0, 1 } or identity -- from the frame of the ancestor to the plane
+        local k      = 0
+        local extra  = family.extra or 0
+        local deep   = false
+        while k < maxlevel do
+            if not deep then
+                local x, y = apply(inverse(t),0,0)
+                local node = getlevel(family,k)[index]
+                local b    = node.bounds
+                deep = depth(node.outline or { { b[1], b[2] }, { b[3], b[2] }, { b[3], b[4] }, { b[1], b[4] } },x,y) >= radius
+            end
+            if deep then
+                if extra > 0 then
+                    extra = extra - 1
+                elseif k >= (minimum or 0) then
+                    break
+                end
+            end
+            local step = steps[k % period + 1]
+            t     = multiply(t,inverse(getlevel(family,k+1)[step[1]].children[step[2]][2]))
+            index = step[1]
+            k     = k + 1
+        end
+        return k, index, t
+    end
+end
+
+-- for the checks
+
+tilings.getlevel          = getlevel
+tilings.windowroot        = windowroot
+tilings.transformedbounds = transformedbounds
+
+function tilings.walk(family,level,index,t,box)
+    local result = { n = 0, family = family }
+    traverse(family.levels,level,index,t,box,result)
+    return result
+end
+
+-- The box is the window in tile units. In window mode we walk down from the ancestor
+-- that holds the window with a margin of a tile, so that tiles that only touch the
+-- window are complete. In level mode we walk the whole supertile, completed by its
+-- twin when it is a half, and center it.
+
+function tilings.generate(specification)
+    local family = specification.family
+    if family.window then
+        return family.window(specification) -- a tiling without supertiles
+    end
+    local level  = floor(specification.level or 0)
+    local single = level > 0 -- a supertile, else a window
+    local result = { n = 0, family = family }
+    local roots  = { }
+    local list   = specification.marks
+    local marks  = false
+    local box
+    if list and #list > 0 then
+        marks = { list = list, supers = { }, current = { } }
+        for i=1,#list do
+            marks.supers[list[i]] = { n = 0, of = { } }
+        end
+        result.supers = marks.supers
+    end
+    if level > 0 then
+        level = min(level,maxlevel)
+        local top    = getlevel(family,level)
+        local index  = specification.piece or 1
+        local pieces = family.pieces
+        local twin   = pieces and pieces[index].twin
+        if family.flip and level % 2 == 1 then
+            roots[1] = { index, { 0, 0, -1, 0, 0, 1 } } -- this level reverses the handedness
+        else
+            roots[1] = { index, identity }
+        end
+        if twin then
+            roots[2] = { index, inflated(twin,family.inflation^level) }
+        end
+        local llx, lly, urx, ury = huge, huge, -huge, -huge
+        for i=1,#roots do
+            local x1, y1, x2, y2 = transformedbounds(roots[i][2],top[index].bounds)
+            llx, lly, urx, ury = min(llx,x1), min(lly,y1), max(urx,x2), max(ury,y2)
+        end
+        local shift = { -(llx+urx)/2, -(lly+ury)/2, 1, 0, 0, 1 }
+        for i=1,#roots do
+            roots[i][2] = multiply(shift,roots[i][2])
+        end
+        box = { -huge, -huge, huge, huge }
+    else
+        local window = specification.box
+        local margin = family.diameter + (specification.margin or 0)
+        local llx, lly, urx, ury = window[1], window[2], window[3], window[4]
+        local radius = sqrt(max(llx*llx,urx*urx) + max(lly*lly,ury*ury)) + margin
+        local k, index, t = windowroot(family,radius,list and max(0,unpack(list)) + 1)
+        if not k then
+            return result
+        end
+        level    = k
+        roots[1] = { index, t }
+        box      = { llx - margin, lly - margin, urx + margin, ury + margin }
+    end
+    for i=1,#roots do
+        traverse(family.levels,level,roots[i][1],roots[i][2],box,result,marks)
+    end
+    if result.n > maxtiles then
+        report(single and "more than %i tiles, use a lower level" or "more than %i tiles, use a larger unit or a smaller window",maxtiles)
+        result = { n = 0, family = family }
+    end
+    result.level = level
+    return result
+end
+
+-- Points are equal when they have the same key, on a grid of 1e-5. The grid is shifted by
+-- an odd amount, so that simple coordinates like 1/64 do not lie on its edges, where
+-- rounding errors could give the same point two keys. A coordinate made to lie there
+-- still can, and then a check reports a gap that is not there.
+
+local function edgekey(x,y)
+    return floor(x*1e5 + 0.3141) .. " " .. floor(y*1e5 + 0.3141)
+end
+
+-- A half and its twin are one supertile: they share the middle of their third side (the
+-- one between their second and third point).
+
+local function halfkey(family,level,super)
+    local outline = family.levels[level][super[1]].outline
+    local p, q    = outline[2], outline[3]
+    return edgekey(apply(super[2],(p[1] + q[1])/2,(p[2] + q[2])/2))
+end
+
+-- Keep the tiles whose center lies inside the window (and what they remember of their
+-- supertiles).
+
+function tilings.centered(result,box,polygon)
+    local centers = result.family.centers
+    local supers  = result.supers or { }
+    local n = 0
+    for i=1,result.n do
+        local tile = result[i]
+        local c    = centers[tile[1]]
+        local x, y = apply(tile[3],c[1],c[2])
+        if polygon and inside(polygon,x,y) or not polygon and x >= box[1] and x <= box[3] and y >= box[2] and y <= box[4] then
+            n = n + 1
+            result[n] = tile
+            for _, s in next, supers do
+                s.of[n] = s.of[i]
+            end
+        end
+    end
+    for i=n+1,result.n do
+        result[i] = nil
+        for _, s in next, supers do
+            s.of[i] = nil
+        end
+    end
+    result.n = n
+    -- Supertiles that keep no tile go, so that their outlines don't stick out. A half
+    -- stays with its twin, as each draws only two sides of their outline, and a twin
+    -- that was not visited, as it misses the window, is made.
+    local family = result.family
+    local pieces = family.pieces
+    for level, s in next, supers do
+        local used = { }
+        for i=1,n do
+            local j = s.of[i]
+            if j then
+                used[j] = true
+            end
+        end
+        if pieces then
+            local keys, first = { }, { }
+            for j=1,s.n do
+                if pieces[s[j][1]].half then
+                    local key = halfkey(family,level,s[j])
+                    local i   = first[key]
+                    keys[j] = key
+                    if i then
+                        used[i] = used[i] or used[j]
+                        used[j] = used[i]
+                        first[key] = false
+                    else
+                        first[key] = j
+                    end
+                end
+            end
+            for j=1,s.n do
+                if used[j] and first[keys[j]] == j then
+                    local k = s[j][1]
+                    s.n = s.n + 1
+                    s[s.n] = { k, multiply(s[j][2],inflated(pieces[k].twin,family.inflation^level)) }
+                    used[s.n] = true
+                end
+            end
+        end
+        local map, m = { }, 0
+        for j=1,s.n do
+            if used[j] then
+                m = m + 1
+                map[j] = m
+                s[m]   = s[j]
+            end
+        end
+        for j=m+1,s.n do
+            s[j] = nil
+        end
+        for i=1,n do
+            local j = s.of[i]
+            if j then
+                s.of[i] = map[j]
+            end
+        end
+        s.n = m
+    end
+end
+
+-- The borders between the supertiles of a level, as edges of tiles: an edge is on a
+-- border when the tile on the other side lies in another supertile, or when there is no
+-- tile there. Edges are numbered in the prototype. They are taken counterclockwise: a tile
+-- runs the other way round when either its placement or its prototype (one of the user
+-- may run clockwise) mirrors, and a border between two supertiles is taken once.
+
+local function eachedge(result,action) -- action(tile,edge,x1,y1,x2,y2)
+    local prototypes = result.family.prototypes
+    local clockwise  = result.family.clockwise
+    for i=1,result.n do
+        local tile    = result[i]
+        local t       = tile[3]
+        local points  = prototypes[tile[1]]
+        local reverse = (determinant(t) < 0) ~= clockwise[tile[1]]
+        local n       = #points
+        local p       = points[1]
+        local x1, y1  = apply(t,p[1],p[2])
+        for j=1,n do
+            local q      = points[j % n + 1]
+            local x2, y2 = apply(t,q[1],q[2])
+            if reverse then
+                action(i,j,x2,y2,x1,y1)
+            else
+                action(i,j,x1,y1,x2,y2)
+            end
+            x1, y1 = x2, y2
+        end
+    end
+end
+
+function tilings.borders(result,level)
+    local supers = result.supers and result.supers[level]
+    if not supers then
+        return { n = 0 }
+    end
+    local borders = supers.borders
+    if not borders then
+        local family = result.family
+        local pieces = family.pieces
+        local of     = supers.of
+        local edges  = { }
+        -- A half and its twin are one supertile.
+        local same = { }
+        if pieces then
+            local seen = { }
+            for j=1,supers.n do
+                local super = supers[j]
+                if pieces[super[1]].half then
+                    local key = halfkey(family,level,super)
+                    same[j]   = seen[key] or j
+                    seen[key] = same[j]
+                end
+            end
+        end
+        eachedge(result,function(i,j,x1,y1,x2,y2)
+            local a, b = edgekey(x1,y1), edgekey(x2,y2)
+            local s    = of[i] or 0
+            edges[a .. "|" .. b] = { i, j, same[s] or s, b .. "|" .. a }
+        end)
+        borders = { }
+        for _, e in next, edges do
+            local r = edges[e[4]]
+            if not r or e[3] < r[3] then
+                borders[#borders+1] = { e[1], e[2] }
+            end
+        end
+        sort(borders,function(a,b) return a[1] < b[1] or a[1] == b[1] and a[2] < b[2] end)
+        borders.n = #borders
+        supers.borders = borders
+    end
+    return borders
+end
+
+-- Families. A family has prototypes (the tiles as drawn, polygons) and their classes
+-- and default colors. Normally prototype k has class k; classof maps prototypes to
+-- classes when several prototypes share one, as the pentagons do, whose tiles differ
+-- only in their flat corners. A family given as data has an inflation factor and pieces: a
+-- polygon, the prototype it emits, whether it is a half (then twin is its mirror image,
+-- in its side from the second to the third point) and its children. A family given as
+-- code has a base function that returns the nodes of level 0 (key points or an outline,
+-- and tiles: prototype, class, half, placement), a next function that makes a level
+-- from the one below, and an anchor chain. When each level reverses the handedness
+-- (flip), odd levels are mirrored in level mode. A family can be drawn with curved
+-- edges by default (curved). A family without supertiles makes the tiles of a window
+-- itself (window). A family can also stand for several and pick one by the parameters
+-- (select), as the multigrid, the Archimedean and Laves tilings and the pentagons do.
+
+-- A decoration (arcs, bars) has a list of paths per prototype, in tile units, each with
+-- a class (its color). An arc runs around a vertex of a prototype, through its interior
+-- angle, as cubics of at most a quarter circle each (knots with their controls).
+
+local function arc(points,vertex,radius,class)
+    local n = #points
+    local v = points[vertex]
+    local w = points[vertex % n + 1]       -- the next point
+    local u = points[(vertex - 2) % n + 1] -- the previous point
+    local first = atan(w[2] - v[2],w[1] - v[1])
+    local span  = atan(u[2] - v[2],u[1] - v[1]) - first
+    if span <= 0 then
+        span = span + 2*pi
+    end
+    local pieces = ceil(span / (pi/2))
+    local step   = span / pieces
+    local k      = 4/3 * tan(step/4) * radius
+    local knots  = { }
+    for i=0,pieces do
+        local a      = first + i*step
+        local c, s   = cos(a), sin(a)
+        local x, y   = v[1] + radius*c, v[2] + radius*s
+        local tx, ty = -s, c -- the tangent
+        knots[i+1] = { x, y, x - k*tx, y - k*ty, x + k*tx, y + k*ty }
+    end
+    return { path = knots, class = class }
+end
+
+function tilings.define(name,family)
+    local prototypes = family.prototypes
+    local pieces     = family.pieces
+    local paths      = { }
+    local centers    = { }
+    local bounds     = { }
+    local clockwise  = { }
+    local diameter   = 0
+    local length     = 0
+    local edges      = 0
+    for i=1,#prototypes do
+        local points = prototypes[i]
+        local path   = { cycle = true }
+        local x, y   = 0, 0
+        local a      = 0
+        for j=1,#points do
+            local p, q = points[j], points[j % #points + 1]
+            path[j] = { p[1], p[2] }
+            x, y = x + p[1], y + p[2]
+            a = a + p[1]*q[2] - q[1]*p[2]
+            length = length + sqrt((q[1] - p[1])^2 + (q[2] - p[2])^2)
+        end
+        edges = edges + #points
+        local b = polygonbounds(points)
+        paths[i]     = path
+        centers[i]   = { x/#points, y/#points }
+        bounds[i]    = b
+        clockwise[i] = a < 0
+        diameter   = max(diameter,sqrt((b[3]-b[1])^2 + (b[4]-b[2])^2))
+    end
+    local level
+    -- A piece holds one tile, its prototype, or several (all prototypes of a period).
+    if pieces then
+        for i=1,#pieces do
+            local piece = pieces[i]
+            if not piece.tiles then
+                piece.tiles = { piece.prototype }
+            end
+        end
+    end
+    if family.base then
+        level = family.base()
+        for _, node in next, level do
+            local llx, lly, urx, ury = huge, huge, -huge, -huge
+            local tiles = node.tiles
+            for j=1,#tiles do
+                local tile = tiles[j]
+                local x1, y1, x2, y2 = transformedbounds(tile[4],bounds[tile[1]])
+                llx, lly, urx, ury = min(llx,x1), min(lly,y1), max(urx,x2), max(ury,y2)
+            end
+            node.bounds = { llx, lly, urx, ury }
+        end
+    elseif pieces then
+        level = { }
+        for i=1,#pieces do
+            local piece = pieces[i]
+            local tiles = { }
+            local b0    = polygonbounds(piece.points)
+            local llx, lly, urx, ury = b0[1], b0[2], b0[3], b0[4]
+            for j=1,#piece.tiles do
+                local tile = piece.tiles[j]
+                local k, t = tile, nil
+                if type(tile) == "table" then
+                    k, t = tile[1], tile[2] -- a prototype placed by a transform
+                end
+                tiles[j] = { k, family.classof and family.classof[k] or k, piece.half, t }
+                if not piece.half then
+                    local x1, y1, x2, y2 = transformedbounds(t or identity,bounds[k])
+                    llx, lly, urx, ury = min(llx,x1), min(lly,y1), max(urx,x2), max(ury,y2)
+                end
+            end
+            level[i] = {
+                outline = piece.points,
+                bounds  = { llx, lly, urx, ury },
+                tiles   = tiles,
+            }
+        end
+    end
+    family.name       = name
+    family.paths      = paths
+    family.clockwise  = clockwise
+    family.centers    = centers
+    family.diameter   = diameter
+    family.edgelength = length/edges -- the mean length of an edge
+    family.levels     = { [0] = level }
+    families[name]    = family
+    return family
+end
+
+-- A periodic tiling is a substitution too: its period (prototypes placed by transforms)
+-- lies in a cell of the lattice, and that cell blown up by two holds four cells. Each
+-- tile of the period is moved by lattice vectors until its middle lies in the cell at the
+-- origin, so that a period can be given anywhere.
+
+local function periodic(prototypes,period,a,b)
+    local d     = a[1]*b[2] - a[2]*b[1]
+    local tiles = { }
+    for i=1,#period do
+        local k, t = period[i][1], period[i][2]
+        local mx, my, m = 0, 0, 0
+        for _, q in ipairs(prototypes[k]) do
+            local x, y = apply(t,q[1],q[2])
+            mx, my, m = mx + x, my + y, m + 1
+        end
+        mx, my = mx/m, my/m
+        local fa = floor((mx*b[2] - my*b[1])/d)
+        local fb = floor((a[1]*my - a[2]*mx)/d)
+        tiles[i] = { k, multiply({ -fa*a[1] - fb*b[1], -fa*a[2] - fb*b[2], 1, 0, 0, 1 },t) }
+    end
+    return { {
+        points   = { { 0, 0 }, { a[1], a[2] }, { a[1] + b[1], a[2] + b[2] }, { b[1], b[2] } },
+        tiles    = tiles,
+        children = {
+            { piece = 1, transform = identity },
+            { piece = 1, transform = { a[1], a[2], 1, 0, 0, 1 } },
+            { piece = 1, transform = { b[1], b[2], 1, 0, 0, 1 } },
+            { piece = 1, transform = { a[1] + b[1], a[2] + b[2], 1, 0, 0, 1 } },
+        },
+    } }
+end
+
+-- Tilings whose children are partly mirrored get two prototypes per shape, the shape and
+-- its mirror image, so that every placement is a turn and a shift, and the classes show
+-- the handedness. The rule of a shape lists its children as a shape and a raw transform,
+-- which may mirror; the rules of the mirror images are their mirror images. Shape s
+-- becomes the prototypes and pieces 2s-1 and 2s.
+
+local function mirrored(points) -- keeps the first corner first
+    local result = { { points[1][1], -points[1][2] } }
+    for i=#points,2,-1 do
+        result[#result+1] = { points[i][1], -points[i][2] }
+    end
+    return result
+end
+
+local function handed(shapes,rules)
+    local mirror = { 0, 0, 1, 0, 0, -1 }
+    local function normalized(s,t)
+        if determinant(t) > 0 then
+            return { piece = 2*s - 1, transform = t }
+        else
+            return { piece = 2*s, transform = multiply(t,mirror) }
+        end
+    end
+    local prototypes, pieces = { }, { }
+    for s=1,#shapes do
+        local rule, first, second = rules[s], { }, { }
+        for i=1,#rule do
+            local c, t = rule[i][1], rule[i][2]
+            first [i] = normalized(c,t)
+            second[i] = normalized(c,multiply(mirror,t))
+        end
+        prototypes[2*s-1] = shapes[s]
+        prototypes[2*s]   = mirrored(shapes[s])
+        pieces[2*s-1] = { points = prototypes[2*s-1], prototype = 2*s - 1, children = first  }
+        pieces[2*s]   = { points = prototypes[2*s],   prototype = 2*s,     children = second }
+    end
+    return prototypes, pieces
+end
+
+-- Tilings from Robinson triangles: the golden triangle with 36 degrees at its apex (red)
+-- and the golden gnomon with 108 degrees (blue). The rules of the Penrose tilings
+-- subdivide a triangle that is phi times larger, as in Preshing's "Penrose tiling
+-- explained" (https://preshing.com/20110831/penrose-tiling-explained/), where a triangle
+-- is A B C and pairs with its mirror image in B C.
+
+do
+
+    local function dir(a)
+        return { cos(rad(a)), sin(rad(a)) }
+    end
+
+    local function between(p,q,f)
+        return { p[1] + f*(q[1] - p[1]), p[2] + f*(q[2] - p[2]) }
+    end
+
+    local function times(p,s)
+        return { s*p[1], s*p[2] }
+    end
+
+    -- Ammann bars are one path through points on the edges, each given by a corner, the
+    -- corner its edge runs to and how far along.
+
+    local function bars(points,list)
+        local path = { }
+        for i=1,#list do
+            local l = list[i]
+            path[i] = between(points[l[1]],points[l[2]],l[3])
+        end
+        return { path = path, class = 1 }
+    end
+
+    local origin <const> = { 0, 0 }
+    local right  <const> = { 1, 0 }
+
+    local decorationcolors = {
+        arcs = { "tiling:arc:1", "tiling:arc:2" },
+        bars = { "tiling:bar" },
+    }
+
+    -- Rhombs (P3): the apex A is at the origin and the legs have length 1. A red
+    -- triangle is half a thin rhomb, a blue one half a thick one, and both pair in their
+    -- base.
+
+    do
+
+        local red  = { origin, right, dir(36) }
+        local blue = { origin, right, dir(108) }
+
+        local function rhomb(a)
+            local c = dir(a)
+            return { origin, right, { 1 + c[1], c[2] }, c }
+        end
+
+        local redchildren, bluechildren
+
+        do
+            local A, B, C = origin, times(right,phi), times(dir(36),phi)
+            local P = between(A,B,1/phi)
+            redchildren = {
+                { piece = 1, transform = trianglemap(red, { C, P, B }) },
+                { piece = 2, transform = trianglemap(blue,{ P, C, A }) },
+            }
+        end
+
+        do
+            local A, B, C = origin, times(right,phi), times(dir(108),phi)
+            local Q = between(B,A,1/phi)
+            local R = between(B,C,1/phi)
+            bluechildren = {
+                { piece = 2, transform = trianglemap(blue,{ R, C, A }) },
+                { piece = 2, transform = trianglemap(blue,{ Q, R, B }) },
+                { piece = 1, transform = trianglemap(red, { R, Q, A }) },
+            }
+        end
+
+        -- The arcs (Penrose's matching rules as decoration) are centered at the ends
+        -- of the axis of a rhomb, the second and fourth point, with a radius and a class
+        -- (color). The arcs of all rhombs meet across all edges, which a search over
+        -- radii confirmed; these are the classic ones.
+        --
+        -- Ammann's bars, as drawn in David Austin's AMS feature column "Penrose tiles
+        -- talk across miles" (2005), run like a billiard ball: they enter a rhomb
+        -- perpendicular to an edge near an acute corner, bounce off the edges and leave
+        -- perpendicular to an edge. That they go straight on across every edge fixes
+        -- where they cross: at 1/2, 1/(4 phi) and 1/(2 phi^2) of an edge. They then make
+        -- five families of parallel lines, with spacings sqrt(5)/2 and phi sqrt(5)/2.
+
+        local thin, thick = rhomb(36), rhomb(108)
+        local a, b, c = 1/(4*phi), 1/(2*phi^2), 1/2
+
+        tilings.define("penrose", {
+            inflation  = phi,
+            prototypes = { thin, thick },
+            classes    = { "thin", "thick" },
+            colors     = { "tiling:thin", "tiling:thick" },
+            decorations      = {
+                arcs = {
+                    { arc(thin, 2,1/phi^2,1), arc(thin, 4,1/phi^2,2) },
+                    { arc(thick,2,1/phi,  1), arc(thick,4,1/phi^2,2) },
+                },
+                bars = {
+                    { bars(thin, { { 1, 2, a }, { 1, 4, b }, { 1, 2, c }, { 3, 2, c }, { 3, 4, b }, { 3, 2, a } }) },
+                    { bars(thick,{ { 2, 1, a }, { 2, 3, c }, { 3, 4, b }, { 1, 4, b }, { 2, 1, c }, { 2, 3, a } }) },
+                },
+            },
+            decorationcolors = decorationcolors,
+            pieces     = {
+                { points = red,  prototype = 1, half = true, twin = reflection(right,dir(36)),  children = redchildren  },
+                { points = blue, prototype = 2, half = true, twin = reflection(right,dir(108)), children = bluechildren },
+            },
+        })
+
+        -- The same pieces shown as they are: Robinson's golden triangle (36 degrees at
+        -- its apex) and golden gnomon (108 degrees).
+
+        tilings.define("robinson", {
+            inflation  = phi,
+            prototypes = { red, blue },
+            classes    = { "triangle", "gnomon" },
+            colors     = { "tiling:thin", "tiling:thick" },
+            pieces     = {
+                { points = red,  prototype = 1, children = redchildren  },
+                { points = blue, prototype = 2, children = bluechildren },
+            },
+        })
+
+    end
+
+    -- Kites and darts (P2): the apex B is at the origin and B C lies on the x axis. A red
+    -- triangle with legs of length 1 is half a kite, a blue one with legs of length 1/phi
+    -- half a dart, and both pair in the leg B C. The long edges of both tiles have length
+    -- 1.
+
+    do
+
+        local red  = { dir(36), origin, right }
+        local blue = { times(dir(108),1/phi), origin, { 1/phi, 0 } }
+
+        local kite = { origin, dir(-36), right, dir(36) }
+        local dart = { origin, times(dir(-108),1/phi), { 1/phi, 0 }, times(dir(108),1/phi) }
+
+        local redchildren, bluechildren
+
+        do
+            local A, B, C = times(dir(36),phi), origin, times(right,phi)
+            local Q = between(A,B,1/phi)
+            local R = between(B,C,1/phi)
+            redchildren = {
+                { piece = 2, transform = trianglemap(blue,{ R, Q, B }) },
+                { piece = 1, transform = trianglemap(red, { Q, A, R }) },
+                { piece = 1, transform = trianglemap(red, { C, A, R }) },
+            }
+        end
+
+        do
+            local A, B, C = dir(108), origin, right
+            local P = between(C,A,1/phi)
+            bluechildren = {
+                { piece = 2, transform = trianglemap(blue,{ B, P, A }) },
+                { piece = 1, transform = trianglemap(red, { P, C, B }) },
+            }
+        end
+
+        -- The arcs of kites and darts (as Conway drew them) are centered at the ends of
+        -- their axis, the first and third point; they too meet across all edges.
+        --
+        -- There are no bars here. Those in the figures of Gruenbaum and Shephard are the
+        -- bars of the rhombs laid over kites and darts of the same size: whether a side
+        -- corner of a kite is cut off depends on its neighbours, so they are no decoration
+        -- of a tile.
+
+        tilings.define("kites", {
+            inflation  = phi,
+            prototypes = { kite, dart },
+            classes    = { "kite", "dart" },
+            colors     = { "tiling:kite", "tiling:dart" },
+            decorations      = {
+                arcs = {
+                    { arc(kite,1,1/phi,  1), arc(kite,3,1/phi^2,2) },
+                    { arc(dart,1,1/phi^3,2), arc(dart,3,1/phi^2,1) },
+                },
+            },
+            decorationcolors = decorationcolors,
+            pieces     = {
+                { points = red,  prototype = 1, half = true, twin = reflection(origin,right), children = redchildren  },
+                { points = blue, prototype = 2, half = true, twin = reflection(origin,right), children = bluechildren },
+            },
+        })
+
+    end
+
+    -- The Tuebingen triangles are from Michael Baake, Peter Kramer, Martin Schlottmann
+    -- and Dieter Zeidler, "Planar patterns with fivefold symmetry as sections of periodic
+    -- structures in 4-space" (1990). They are the triangles of kites and darts, but their
+    -- rules are not mirror symmetric, so every triangle comes in two hands. The rules are
+    -- those of the Tilings Encyclopedia
+    -- (https://tilings.math.uni-bielefeld.de/substitution/tuebingen-triangle/). Here a
+    -- triangle has legs phi and base 1, a gnomon legs 1 and base phi, both with the base
+    -- on the x axis, and a child is given by the ends of its base and its apex in the
+    -- parent blown up; when these run clockwise the child is mirrored.
+
+    do
+
+        local triangle = { origin, right, times(dir(72),phi) }
+        local gnomon   = { origin, times(right,phi), dir(36) }
+        local shapes   = { triangle, gnomon }
+
+        local function child(s,p,q,r)
+            return { s, trianglemap(shapes[s],{ p, q, r }) }
+        end
+
+        local trianglechildren, gnomonchildren
+
+        do
+            local P, Q, R = times(dir(72),phi^2), origin, times(right,phi)
+            local U, V = between(P,Q,1/phi), between(P,R,1/phi)
+            trianglechildren = { child(1,V,U,P), child(2,V,Q,U), child(1,R,V,Q) }
+        end
+
+        do
+            local P, Q, R = times(dir(36),phi), origin, times(right,phi^2)
+            local X = between(Q,R,1/phi^2)
+            gnomonchildren = { child(2,P,Q,X), child(1,P,X,R) }
+        end
+
+        local prototypes, pieces = handed(shapes,{ trianglechildren, gnomonchildren })
+
+        tilings.define("tuebingen", {
+            inflation  = phi,
+            prototypes = prototypes,
+            classes    = { "lefttriangle", "righttriangle", "leftgnomon", "rightgnomon" },
+            colors     = { "tiling:hat:H", "tiling:thin", "tiling:thick", "tiling:spectre:Sigma" },
+            pieces     = pieces,
+        })
+
+    end
+
+end
+
+-- The pinwheel is from Charles Radin, "The pinwheel tilings of the plane" (1994), after a
+-- dissection by John Conway. A right triangle with legs 1 and 2, blown up by sqrt(5), is
+-- cut by its altitude into a copy and a triangle twice the size, and that one into four
+-- copies: two along its hypotenuse and two in the rectangle that is left, cut along the
+-- diagonal that keeps their hand. Three of the five are mirrored and two are not, which
+-- turns the triangles by an irrational angle (cutting the rectangle along the other
+-- diagonal mirrors all five and leaves only eight directions). Neighbours meet in the
+-- middle of a long leg, so that is a corner too. Below, the blown up triangle has its
+-- hypotenuse on the x axis: right angle R, long leg A R and short leg B R, with the foot
+-- F of the altitude and the middles M of A F, N of F R and O of A R. A child is given by
+-- its right angle and the ends of its long and short leg.
+
+do
+
+    local r5 = sqrt(5)
+
+    local triangle = { { 0, 0 }, { 1, 0 }, { 2, 0 }, { 0, 1 } }
+    local corners  = { { 0, 0 }, { 2, 0 }, { 0, 1 } }
+
+    local A, B, R, F = { 0, 0 }, { 5, 0 }, { 4, 2 }, { 4, 0 }
+    local M, N, O    = { 2, 0 }, { 4, 1 }, { 2, 1 }
+
+    local frame = trianglemap({ R, A, B }, { { 0, 0 }, { 2*r5, 0 }, { 0, r5 } })
+
+    local function child(p,q,r)
+        return { 1, trianglemap(corners,{ transpt(frame,p), transpt(frame,q), transpt(frame,r) }) }
+    end
+
+    local prototypes, pieces = handed({ triangle }, { {
+        child(F, R, B), child(M, A, O), child(M, F, O), child(N, O, R), child(N, O, F),
+    } })
+
+    tilings.define("pinwheel", {
+        inflation  = r5,
+        prototypes = prototypes,
+        classes    = { "left", "right" },
+        colors     = { "tiling:thick", "tiling:thin" },
+        pieces     = pieces,
+        anchor     = { start = 1, steps = { { 2, 4 }, { 1, 4 } } }, -- a deepest chain, fixed so that windows stay the same
+    })
+
+end
+
+-- The sphinx tiling is from Claude Godreche, "The sphinx: a limit-periodic tiling of the
+-- plane" (1989). The sphinx is a hexiamond: six triangles of the triangular lattice.
+-- Blown up by two it is filled by four sphinxes in one way only (an exact cover search on
+-- the lattice confirmed this), three of them mirrored. Neighbours can meet at every
+-- lattice point on its boundary, so all of these are corners.
+
+do
+
+    local sphinx = {
+        { 0, 0 }, { 1, 0 }, { 2, 0 }, { 3, 0 }, { 2.5, hr3 }, { 1.5, hr3 }, { 1, 2*hr3 }, { 0.5, hr3 },
+    }
+
+    local prototypes, pieces = handed({ sphinx }, { {
+        { 1, {   3,     0,   -1,   0,    0,   1 } },
+        { 1, {   6,     0,   -1,   0,    0,   1 } },
+        { 1, {   2,   2*hr3,    1,   0,    0,  -1 } },
+        { 1, {   2,   4*hr3, -1/2,   hr3,   -hr3, -1/2 } },
+    } })
+
+    tilings.define("sphinx", {
+        inflation  = 2,
+        prototypes = prototypes,
+        classes    = { "left", "right" },
+        colors     = { "tiling:spectre:Theta", "tiling:spectre:Xi" },
+        pieces     = pieces,
+        anchor     = { start = 1, steps = { { 2, 3 }, { 1, 3 } } }, -- a deepest chain, fixed so that windows stay the same
+    })
+
+end
+
+-- The chair is one of the rep-tiles of Solomon Golomb ("Replicating figures in the plane",
+-- 1964): an L of three squares that, blown up by two, holds four of its kind, one in its
+-- corner, one in its middle and two turned ones. Chairs meet in the middle of the long
+-- edges, so these are corners too.
+
+do
+
+    local chair = { { 0, 0 }, { 1, 0 }, { 2, 0 }, { 2, 1 }, { 1, 1 }, { 1, 2 }, { 0, 2 }, { 0, 1 } }
+
+    tilings.define("chair", {
+        inflation  = 2,
+        prototypes = { chair },
+        classes    = { "chair" },
+        colors     = { "tiling:thick" },
+        pieces     = { {
+            points    = chair,
+            prototype = 1,
+            children  = {
+                { piece = 1, transform = identity },
+                { piece = 1, transform = { 1, 1, 1, 0, 0, 1 } },
+                { piece = 1, transform = { 4, 0, 0, -1, 1, 0 } }, -- turned by 90 degrees
+                { piece = 1, transform = { 0, 4, 0, 1, -1, 0 } }, -- turned by -90 degrees
+            },
+        } },
+    })
+
+end
+
+-- The Ammann-Beenker tiling, of Robert Ammann (1977) and F. P. M. Beenker (1982), has
+-- squares and rhombs with angles of 45 and 135 degrees, and inflation 1 + sqrt 2. A
+-- square is made of two halves, triangles that are each other's mirror image, as the
+-- Penrose rhombs are made of halves, and a rhomb is a piece of its own. The rule is the
+-- one of the PostScript program oct.ps of Franz Gaehler ("Aperiodic colored tilings",
+-- https://www.math.uni-bielefeld.de/~gaehler/tilings_ps.html): a shift is a sum of unit
+-- vectors at 0, 45, 90 and 135 degrees, and a child is turned and then shifted; a left
+-- triangle there is our half mirrored in its long side.
+
+do
+
+    local r2 = sqrt(2)
+
+    local function oct(x,y,u,v) -- x e(0) + y e(45) + u e(90) + v e(135)
+        return x + (y - v)/r2, u + (y + v)/r2
+    end
+
+    local mirror = { 0, 0, 0, 1, 1, 0 } -- in the diagonal
+
+    local function child(piece,angle,x,y,u,v,left)
+        local tx, ty = oct(x,y,u,v)
+        local t = multiply({ tx, ty, 1, 0, 0, 1 },rotation(rad(angle)))
+        return { piece = piece, transform = left and multiply(t,mirror) or t }
+    end
+
+    local half    = { { 1, 0 }, { 1, 1 }, { 0, 0 } } -- A B C, with the long side B C
+    local square  = { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } }
+    local rhombus = { { 0, 0 }, { 1, 0 }, { 1 + 1/r2, 1/r2 }, { 1/r2, 1/r2 } }
+
+    tilings.define("ammannbeenker", {
+        inflation  = 1 + r2,
+        prototypes = { square, rhombus },
+        classes    = { "square", "rhombus" },
+        colors     = { "tiling:thick", "tiling:thin" },
+        pieces     = {
+            {
+                points    = half,
+                prototype = 1,
+                half      = true,
+                twin      = reflection({ 0, 0 },{ 1, 1 }),
+                children  = {
+                    child(1,135,0,1,0,-1),
+                    child(1,225,1,2,0, 0),
+                    child(1,180,1,1,1, 0,true),
+                    child(2,315,0,1,0, 0),
+                    child(2, 45,1,1,0, 0),
+                },
+            },
+            {
+                points    = rhombus,
+                prototype = 2,
+                children  = {
+                    child(2,  0,0,0,0, 0),
+                    child(2, 90,1,1,0,-1),
+                    child(2,  0,1,1,1,-1),
+                    child(1,315,1,0,0, 0,true),
+                    child(1,  0,0,1,0, 0),
+                    child(1,135,1,2,1,-1,true),
+                    child(1,180,2,1,1,-1),
+                },
+            },
+        },
+    })
+
+end
+
+-- The golden bee is a hexagon found by Robert Ammann, and again by Karl Scherer (Shigeki
+-- Akiyama, "A note on aperiodic Ammann tiles", 2012). Blown up by sqrt(phi) it holds
+-- itself, turned, and a copy that is sqrt(phi) times smaller, mirrored, which blown up
+-- is the large one again. This is Ammann's tiling A2 from Branko Gruenbaum and G. C.
+-- Shephard, "Tilings and patterns" (1987), the Ammann chair of the Tilings Encyclopedia
+-- (https://tilings.math.uni-bielefeld.de/substitution/ammann-chair/). Tiles meet where a
+-- neighbour has no corner, so these points are corners too: four on the large tile and
+-- two on the small one, found by adding them until a large supertile showed no more.
+
+do
+
+    local s   = sqrt(phi)
+    local e   = phi^-1.5
+
+    local large = { -- width 1 and height s, with a notch at the top right
+        { 0, 0 }, { 1/phi, 0 }, { 1, 0 }, { 1, e }, { 1, 1/s }, { 1/phi, 1/s }, { 1/phi, s }, { 0, s }, { 0, 2*e }, { 0, e },
+    }
+
+    local small = { -- the large one shrunk by s, with only two of its extra corners
+        { 0, 0 }, { e, 0 }, { 1/s, 0 }, { 1/s, 1/phi }, { e, 1/phi }, { e, 1 }, { 0, 1 }, { 0, 1/phi^2 },
+    }
+
+    tilings.define("goldenbee", {
+        inflation  = s,
+        prototypes = { large, small },
+        classes    = { "large", "small" },
+        colors     = { "tiling:thick", "tiling:thin" },
+        pieces     = {
+            {
+                points    = large,
+                prototype = 1,
+                children  = {
+                    { piece = 1, transform = { s, 0, 0, -1, 1, 0 } }, -- turned by 90 degrees
+                    { piece = 2, transform = { 0, phi, 1, 0, 0, -1 } }, -- mirrored
+                },
+            },
+            {
+                points    = small,
+                prototype = 2,
+                children  = {
+                    { piece = 1, transform = identity },
+                },
+            },
+        },
+    })
+
+end
+
+-- Danzer's 7-fold tiling is from Klaus-Peter Nischke and Ludwig Danzer, "A construction
+-- of inflation rules based on n-fold symmetry" (1996). Its tiles are three isosceles
+-- triangles with legs 1 and an angle of pi/7, 3pi/7 or 5pi/7 at the apex, and the
+-- inflation is 1 + 2 cos(pi/7). The rules are those of the Tilings Encyclopedia
+-- (https://tilings.math.uni-bielefeld.de/substitution/danzers-7-fold/), where a dot marks
+-- a corner of the base: here that corner is at the origin and the base on the x axis. A
+-- child is given by its marked corner, its other base corner and its apex, so it can be
+-- mirrored. Neighbours meet on the base of the middle and the wide triangle, at 2
+-- sin(pi/14) and at 2 cos(pi/7) - 1 from the marked corner, so these are corners too.
+-- Large supertiles have the same vertex stars as the patch of the encyclopedia.
+
+do
+
+    local lambda = 1 + 2*cos(pi/7)
+
+    local function step(p,k,d) -- from p, d (or 1) in the direction k pi/7
+        d = d or 1
+        return { p[1] + d*cos(k*pi/7), p[2] + d*sin(k*pi/7) }
+    end
+
+    local function triangle(k) -- the marked corner, the other base corner and the apex
+        local b = 2*sin(k*pi/14)
+        return { { 0, 0 }, { b, 0 }, { b/2, cos(k*pi/14) } }
+    end
+
+    local function split(c,x) -- a corner on the base
+        return { c[1], { x, 0 }, c[2], c[3] }
+    end
+
+    local corners = { triangle(1), triangle(3), triangle(5) }
+
+    local function child(k,p,q,r)
+        return { piece = k, transform = trianglemap(corners[k],{ p, q, r }) }
+    end
+
+    local function parent(k) -- the corners blown up
+        local c = corners[k]
+        return { 0, 0 }, { lambda*c[2][1], 0 }, { lambda*c[3][1], lambda*c[3][2] }
+    end
+
+    local narrow = corners[1]
+    local middle = split(corners[2],2*sin(pi/14))
+    local wide   = split(corners[3],lambda - 2)
+
+    local narrowchildren, middlechildren, widechildren
+
+    do
+        local O, P, A = parent(1)
+        local L, R, Y = step(O,3,lambda-1), step(A,-3), step(O,2)
+        narrowchildren = {
+            child(1,R,L,A), child(1,R,L,Y), child(3,L,O,Y), child(3,R,P,Y), child(2,O,P,Y),
+        }
+    end
+
+    do
+        local O, P, A = parent(2)
+        local Q1, Q2 = step(O,2), step(A,-2,lambda-1)
+        local R1, R2 = step(Q1,-2), step(Q2,-5)
+        local N1, N2 = step(Q1,1), step(Q2,6)
+        local M      = step(R1,1)
+        middlechildren = {
+            child(2,O,R1,Q1), child(2,R1,N1,Q1), child(2,R1,N1,M), child(1,R2,M,R1), child(3,Q1,A,N1),
+            child(3,M,A,N1), child(3,Q2,A,N2), child(2,R2,N2,Q2), child(2,P,R2,Q2),
+        }
+    end
+
+    do
+        local O, P, A = parent(3)
+        local B, C = step(P,7), step(P,6)
+        local D, E = step(B,6), step(B,7,lambda-1)
+        local F, G = step(O,1,lambda-1), step(O,0)
+        widechildren = {
+            child(1,B,C,P), child(1,B,C,D), child(3,C,A,D), child(3,B,E,D),
+            child(2,A,E,D), child(2,A,E,F), child(2,E,G,F), child(3,F,O,G),
+        }
+    end
+
+    tilings.define("danzer", {
+        inflation  = lambda,
+        prototypes = { narrow, middle, wide },
+        classes    = { "narrow", "middle", "wide" },
+        colors     = { "tiling:spectre:Sigma", "tiling:thick", "tiling:thin" },
+        pieces     = {
+            { points = narrow, prototype = 1, children = narrowchildren },
+            { points = middle, prototype = 2, children = middlechildren },
+            { points = wide,   prototype = 3, children = widechildren   },
+        },
+    })
+
+end
+
+-- The constructions of the hat and the spectre below, and of the tilings built on the
+-- supertiles of the spectre with hats and turtles or hexagons, are ports of hat.js and
+-- geometry.js of hatviz (https://github.com/isohedral/hatviz) and of spectre.js of
+-- spectreviz (https://cs.uwaterloo.ca/~csk/spectre/), both by Craig S. Kaplan, which come
+-- with this license:
+--
+--   BSD 3-Clause License
+--
+--   Copyright (c) 2023, Craig S. Kaplan
+--
+--   Redistribution and use in source and binary forms, with or without
+--   modification, are permitted provided that the following conditions are met:
+--
+--   1. Redistributions of source code must retain the above copyright notice, this
+--      list of conditions and the following disclaimer.
+--
+--   2. Redistributions in binary form must reproduce the above copyright notice,
+--      this list of conditions and the following disclaimer in the documentation
+--      and/or other materials provided with the distribution.
+--
+--   3. Neither the name of the copyright holder nor the names of its
+--      contributors may be used to endorse or promote products derived from
+--      this software without specific prior written permission.
+--
+--   THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+--   AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+--   IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+--   DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+--   FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+--   DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+--   SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+--   CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+--   OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+--   OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+--
+-- The hat is from "An aperiodic monotile" by David Smith, Joseph Samuel Myers, Craig S.
+-- Kaplan and Chaim Goodman-Strauss (2023, https://arxiv.org/abs/2303.10798), and it is
+-- built from the metatiles H, T, P and F. Differences with hatviz: transforms are in
+-- MetaPost order, everything is twice as large so that the short edge of a hat has
+-- length 1, the long edge of the hat is split in the middle (neighbours can meet there),
+-- and new metatiles are not recentred: a metatile keeps the frame of the patch that it
+-- is cut from. In that frame the first child of a new H is the H below it, at the
+-- identity, but its corner is at the origin and a wedge there stays uncovered at every
+-- level. The anchor chain follows the third child of H (patch child 16) instead, around
+-- which the hats close in on all sides, and as the outlines of metatiles only roughly
+-- follow their hats we take one extra level.
+
+do
+
+    local function hexpt(x,y)
+        return { x + y/2, hr3*y }
+    end
+
+    local function fromjs(m) -- hatviz has { xx, xy, tx, yx, yy, ty }
+        return { m[3], m[6], m[1], m[2], m[4], m[5] }
+    end
+
+    local function ttrans(x,y)
+        return { x, y, 1, 0, 0, 1 }
+    end
+
+    local function rotabout(p,a)
+        return multiply(ttrans(p[1],p[2]),multiply(rotation(a),ttrans(-p[1],-p[2])))
+    end
+
+    local function padd(p,q)
+        return { p[1] + q[1], p[2] + q[2] }
+    end
+
+    local function psub(p,q)
+        return { p[1] - q[1], p[2] - q[2] }
+    end
+
+    local function matchseg(p,q) -- the unit interval onto p q
+        return { p[1], p[2], q[1] - p[1], p[2] - q[2], q[2] - p[2], q[1] - p[1] }
+    end
+
+    local function matchtwo(p1,q1,p2,q2) -- p1 q1 onto p2 q2
+        return multiply(matchseg(p2,q2),inverse(matchseg(p1,q1)))
+    end
+
+    local function intersect(p1,q1,p2,q2) -- of the lines through p1 q1 and p2 q2
+        local d = (q2[2] - p2[2]) * (q1[1] - p1[1]) - (q2[1] - p2[1]) * (q1[2] - p1[2])
+        local u = ((q2[1] - p2[1]) * (p1[2] - p2[2]) - (q2[2] - p2[2]) * (p1[1] - p2[1])) / d
+        return { p1[1] + u * (q1[1] - p1[1]), p1[2] + u * (q1[2] - p1[2]) }
+    end
+
+    local function doubled(t)
+        return { 2*t[1], 2*t[2], 2*t[3], 2*t[4], 2*t[5], 2*t[6] }
+    end
+
+    local function doubledpoints(list)
+        local result = { }
+        for i=1,#list do
+            result[i] = { 2*list[i][1], 2*list[i][2] }
+        end
+        return result
+    end
+
+    local hat = {
+        hexpt( 0, 0), hexpt(-1,-1), hexpt( 0,-2), hexpt( 2,-2),
+        hexpt( 2,-1), hexpt( 4,-2), hexpt( 5,-1), hexpt( 4, 0),
+        hexpt( 3, 0), hexpt( 2, 2), hexpt( 0, 3), hexpt( 0, 2),
+        hexpt(-1, 2),
+    }
+
+    local function h(i) -- points are counted from 0, as in hatviz
+        return hat[i+1]
+    end
+
+    -- The level 0 metatiles, made of hats of class 1 (H1, the reflected one), 2 (H),
+    -- 3 (T), 4 (P) and 5 (F).
+
+    local Houtline = { { 0, 0 }, { 4, 0 }, { 4.5, hr3 }, { 2.5, 5*hr3 }, { 1.5, 5*hr3 }, { -0.5, hr3 } }
+
+    local function base()
+        local function o(i)
+            return Houtline[i+1]
+        end
+        local second = multiply(ttrans(0,2*hr3),multiply(fromjs { 0.5, hr3, 0, -hr3, 0.5, 0 },fromjs { 0.5, 0, 0, 0, 0.5, 0 }))
+        return {
+            H = {
+                outline = doubledpoints(Houtline),
+                tiles   = {
+                    { 1, 2, false, doubled(matchtwo(h(5),h(7),o(5),o(0))) },
+                    { 1, 2, false, doubled(matchtwo(h(9),h(11),o(1),o(2))) },
+                    { 1, 2, false, doubled(matchtwo(h(5),h(7),o(3),o(4))) },
+                    { 1, 1, false, doubled(multiply(ttrans(2.5,hr3),multiply(fromjs { -0.5, -hr3, 0, hr3, -0.5, 0 },fromjs { 0.5, 0, 0, 0, -0.5, 0 }))) },
+                },
+            },
+            T = {
+                outline = doubledpoints { { 0, 0 }, { 3, 0 }, { 1.5, 3*hr3 } },
+                tiles   = {
+                    { 1, 3, false, doubled(fromjs { 0.5, 0, 0.5, 0, 0.5, hr3 }) },
+                },
+            },
+            P = {
+                outline = doubledpoints { { 0, 0 }, { 4, 0 }, { 3, 2*hr3 }, { -1, 2*hr3 } },
+                tiles   = {
+                    { 1, 4, false, doubled(fromjs { 0.5, 0, 1.5, 0, 0.5, hr3 }) },
+                    { 1, 4, false, doubled(second) },
+                },
+            },
+            F = {
+                outline = doubledpoints { { 0, 0 }, { 3, 0 }, { 3.5, hr3 }, { 3, 2*hr3 }, { -1, 2*hr3 } },
+                tiles   = {
+                    { 1, 5, false, doubled(fromjs { 0.5, 0, 1.5, 0, 0.5, hr3 }) },
+                    { 1, 5, false, doubled(second) },
+                },
+            },
+        }
+    end
+
+    -- A patch of 29 metatiles: a rule places a metatile with an edge against an edge of
+    -- an earlier one, or between points of two earlier ones. Indices count from 0.
+
+    local rules = {
+        { "H" },
+        { 0, 0, "P", 2 },
+        { 1, 0, "H", 2 },
+        { 2, 0, "P", 2 },
+        { 3, 0, "H", 2 },
+        { 4, 4, "P", 2 },
+        { 0, 4, "F", 3 },
+        { 2, 4, "F", 3 },
+        { 4, 1, 3, 2, "F", 0 },
+        { 8, 3, "H", 0 },
+        { 9, 2, "P", 0 },
+        { 10, 2, "H", 0 },
+        { 11, 4, "P", 2 },
+        { 12, 0, "H", 2 },
+        { 13, 0, "F", 3 },
+        { 14, 2, "F", 1 },
+        { 15, 3, "H", 4 },
+        { 8, 2, "F", 1 },
+        { 17, 3, "H", 0 },
+        { 18, 2, "P", 0 },
+        { 19, 2, "H", 2 },
+        { 20, 4, "F", 3 },
+        { 20, 0, "P", 2 },
+        { 22, 0, "H", 2 },
+        { 23, 4, "F", 3 },
+        { 23, 0, "F", 3 },
+        { 16, 0, "P", 2 },
+        { 9, 4, 0, 2, "T", 2 },
+        { 4, 0, "F", 3 },
+    }
+
+    local function constructpatch(below)
+        local children = { }
+        for i=1,#rules do
+            local r = rules[i]
+            if #r == 1 then
+                children[i] = { r[1], identity }
+            elseif #r == 4 then
+                local c = children[r[1]+1]
+                local p = below[c[1]].outline
+                local P = transpt(c[2],p[(r[2]+1) % #p + 1])
+                local Q = transpt(c[2],p[r[2]+1])
+                local q = below[r[3]].outline
+                children[i] = { r[3], matchtwo(q[r[4]+1],q[(r[4]+1) % #q + 1],P,Q) }
+            else
+                local cp = children[r[1]+1]
+                local cq = children[r[3]+1]
+                local P  = transpt(cq[2],below[cq[1]].outline[r[4]+1])
+                local Q  = transpt(cp[2],below[cp[1]].outline[r[2]+1])
+                local q  = below[r[5]].outline
+                children[i] = { r[5], matchtwo(q[r[6]+1],q[(r[6]+1) % #q + 1],P,Q) }
+            end
+        end
+        return children
+    end
+
+    local function constructmetatiles(below)
+        local children = constructpatch(below)
+        local function child(n,i)
+            local c = children[n+1]
+            return transpt(c[2],below[c[1]].outline[i+1])
+        end
+        local function pick(list)
+            local result = { }
+            for i=1,#list do
+                result[i] = children[list[i]+1]
+            end
+            return result
+        end
+        local bps1 = child(8,2)
+        local bps2 = child(21,2)
+        local rbps = transpt(rotabout(bps1,-2*pi/3),bps2)
+        local p72  = child(7,2)
+        local p252 = child(25,2)
+        local llc  = intersect(bps1,rbps,child(6,2),p72)
+        local w    = psub(child(6,2),llc)
+        local H    = { llc, bps1 }
+        w    = transpt(rotation(-pi/3),w)
+        H[3] = padd(H[2],w)
+        H[4] = child(14,2)
+        w    = transpt(rotation(-pi/3),w)
+        H[5] = psub(H[4],w)
+        H[6] = child(6,2)
+        local A = H[3]
+        local B = padd(H[2],psub(H[5],H[6]))
+        local C = transpt(rotabout(B,-pi/3),A)
+        return {
+            H = { outline = H,                                                             children = pick { 0, 9, 16, 27, 26, 6, 1, 8, 10, 15 } },
+            T = { outline = { B, C, A },                                                    children = pick { 11 } },
+            P = { outline = { p72, padd(p72,psub(bps1,llc)), bps1, llc },                   children = pick { 7, 2, 3, 4, 28 } },
+            F = { outline = { bps2, child(24,2), child(25,0), p252, padd(p252,psub(llc,bps1)) }, children = pick { 21, 20, 22, 23, 24, 25 } },
+        }
+    end
+
+    local prototype = { }
+
+    for i=1,#hat do
+        prototype[#prototype+1] = hat[i]
+        if i == 3 then
+            prototype[#prototype+1] = hexpt(1,-2) -- the middle of the long edge
+        end
+    end
+
+    tilings.define("hat", {
+        prototypes  = { prototype },
+        classes     = { "H1", "H", "T", "P", "F" },
+        typeclasses = { H = 2, T = 3, P = 4, F = 5 }, -- the classes that color the metatiles
+        colors      = { "tiling:hat:H1", "tiling:hat:H", "tiling:hat:T", "tiling:hat:P", "tiling:hat:F" },
+        base        = base,
+        next        = constructmetatiles,
+        anchor      = { start = "H", steps = { { "H", 3 } }, point = { 4, 4*hr3 } }, -- the middle of the level 0 H
+        extra       = 1,
+    })
+
+end
+
+-- The spectre is from "A chiral aperiodic monotile" by David Smith, Joseph Samuel Myers,
+-- Craig S. Kaplan and Chaim Goodman-Strauss (2023, https://arxiv.org/abs/2305.17743).
+-- The polygon is Tile(1,1), and with curved edges, as drawn by spectreviz, it becomes
+-- the spectre, which only tiles without reflections. Supertiles come in nine types
+-- (Gamma is a pair of spectres, the mystic) and are placed by four key points. All
+-- types of a level share one list of eight placements, and as these include a
+-- reflection each level reverses the handedness of the tiles. Differences with
+-- spectreviz: transforms are in MetaPost order. The supertiles have no outlines, so the
+-- anchor chain is measured against their bounds, which are some four times further away
+-- than the rim of their tiles, hence two extra levels. The chain follows the second
+-- child of Delta (also a Delta), around which the spectres close in on all sides.
+
+do
+
+    local spectre = {
+        { 0, 0 }, { 1, 0 }, { 1.5, -hr3 }, { 1.5 + hr3, 0.5 - hr3 }, { 1.5 + hr3, 1.5 - hr3 },
+        { 2.5 + hr3, 1.5 - hr3 }, { 3 + hr3, 1.5 }, { 3, 2 }, { 3 - hr3, 1.5 },
+        { 2.5 - hr3, 1.5 + hr3 }, { 1.5 - hr3, 1.5 + hr3 }, { 0.5 - hr3, 1.5 + hr3 },
+        { -hr3, 1.5 }, { 0, 1 },
+    }
+
+    local classes = { "Gamma1", "Gamma2", "Delta", "Theta", "Lambda", "Xi", "Pi", "Sigma", "Phi", "Psi" }
+
+    -- The children of each type, in the order of the eight placements; the third place
+    -- of Gamma is empty.
+
+    local superrules = {
+        Gamma  = { "Pi",  "Delta", false, "Theta", "Sigma", "Xi",  "Phi",    "Gamma" },
+        Delta  = { "Xi",  "Delta", "Xi",  "Phi",   "Sigma", "Pi",  "Phi",    "Gamma" },
+        Theta  = { "Psi", "Delta", "Pi",  "Phi",   "Sigma", "Pi",  "Phi",    "Gamma" },
+        Lambda = { "Psi", "Delta", "Xi",  "Phi",   "Sigma", "Pi",  "Phi",    "Gamma" },
+        Xi     = { "Psi", "Delta", "Pi",  "Phi",   "Sigma", "Psi", "Phi",    "Gamma" },
+        Pi     = { "Psi", "Delta", "Xi",  "Phi",   "Sigma", "Psi", "Phi",    "Gamma" },
+        Sigma  = { "Xi",  "Delta", "Xi",  "Phi",   "Sigma", "Pi",  "Lambda", "Gamma" },
+        Phi    = { "Psi", "Delta", "Psi", "Phi",   "Sigma", "Pi",  "Phi",    "Gamma" },
+        Psi    = { "Psi", "Delta", "Psi", "Phi",   "Sigma", "Psi", "Phi",    "Gamma" },
+    }
+
+    -- A placement turns by the accumulated angle and then shifts key point "to" onto key
+    -- point "from" of the previous placement (counted from 0).
+
+    local rules = {
+        { 60, 3, 1 }, { 0, 2, 0 }, { 60, 3, 1 }, { 60, 3, 1 }, { 0, 2, 0 }, { 60, 3, 1 }, { -120, 3, 3 },
+    }
+
+    local mirror = { 0, 0, -1, 0, 0, 1 }
+
+    local function buildsupertiles(below)
+        local quad  = below.Delta.quad
+        local list  = { identity }
+        local total = 0
+        local turn  = identity
+        local turned = { quad[1], quad[2], quad[3], quad[4] }
+        for i=1,#rules do
+            local angle, from, to = rules[i][1], rules[i][2], rules[i][3]
+            total = total + angle
+            if angle ~= 0 then
+                turn = rotation(rad(total))
+                for j=1,4 do
+                    turned[j] = transpt(turn,quad[j])
+                end
+            end
+            local target = transpt(list[#list],quad[from+1])
+            local source = turned[to+1]
+            list[#list+1] = multiply({ target[1] - source[1], target[2] - source[2], 1, 0, 0, 1 },turn)
+        end
+        for i=1,#list do
+            list[i] = multiply(mirror,list[i])
+        end
+        local superquad = {
+            transpt(list[7],quad[3]), transpt(list[6],quad[2]), transpt(list[4],quad[3]), transpt(list[1],quad[2]),
+        }
+        local level = { }
+        for label, subs in next, superrules do
+            local children = { }
+            for i=1,8 do
+                if subs[i] then
+                    children[#children+1] = { subs[i], list[i] }
+                end
+            end
+            level[label] = { quad = superquad, children = children }
+        end
+        return level
+    end
+
+    -- spectreviz builds the same supertiles on other shapes too, and only the base
+    -- differs. With hats, Tile(1,sqrt 3), a mystic is a hat and a turtle, Tile(sqrt
+    -- 3,1) ("Turtles in Hats"); with turtles it is a turtle and a hat ("Hats in
+    -- Turtles"). Both have the long edge split in two, as the hat above. With hexagons a
+    -- mystic is a single hexagon. The anchor chain is the one of the spectre, around the
+    -- middle of the shape.
+
+    local function hexpt(x,y)
+        return { x + 0.5*y, -hr3*y }
+    end
+
+    local hat = {
+        hexpt(-1, 2), hexpt(0, 2), hexpt(0, 3), hexpt(2, 2), hexpt(3, 0), hexpt(4, 0), hexpt(5,-1),
+        hexpt( 4,-2), hexpt(2,-1), hexpt(2,-2), hexpt(1,-2), hexpt(0,-2), hexpt(-1,-1), hexpt(0, 0),
+    }
+
+    local turtle = {
+        hexpt(0, 0), hexpt(2,-1), hexpt(3, 0), hexpt(4,-1), hexpt(4,-2), hexpt(6,-3), hexpt(7,-5),
+        hexpt(6,-5), hexpt(5,-4), hexpt(4,-5), hexpt(2,-4), hexpt(0,-3), hexpt(-1,-1), hexpt(0,-1),
+    }
+
+    local hexagon = {
+        { 0, 0 }, { 1, 0 }, { 1.5, hr3 }, { 1, 2*hr3 }, { 0, 2*hr3 }, { -0.5, hr3 },
+    }
+
+    local function middle(points)
+        local x, y = 0, 0
+        for i=1,#points do
+            x, y = x + points[i][1], y + points[i][2]
+        end
+        return { x/#points, y/#points }
+    end
+
+    local colors = {
+        "tiling:spectre:Gamma", "tiling:spectre:Gamma", "tiling:spectre:Delta", "tiling:spectre:Theta",
+        "tiling:spectre:Lambda", "tiling:spectre:Xi", "tiling:spectre:Pi", "tiling:spectre:Sigma",
+        "tiling:spectre:Phi", "tiling:spectre:Psi",
+    }
+
+    -- The main shape is a single tile of each type; a mystic adds a second one, placed by
+    -- a transform, which is the other shape if there is one.
+
+    local function define(name,first,second,place,curved)
+        local keys = { first[4], first[6], first[8], first[12] } -- 3 5 7 11 counted from 0
+        tilings.define(name, {
+            prototypes  = { first, second },
+            classes     = classes,
+            typeclasses = { Gamma = 1, Delta = 3, Theta = 4, Lambda = 5, Xi = 6, Pi = 7, Sigma = 8, Phi = 9, Psi = 10 },
+            colors      = colors,
+            base        = function()
+                local level = { }
+                for i=3,#classes do
+                    level[classes[i]] = { quad = keys, tiles = { { 1, i, false, identity } } }
+                end
+                level.Gamma = { quad = keys, tiles = { { 1, 1, false, identity }, { second and 2 or 1, 2, false, place } } }
+                return level
+            end,
+            next        = buildsupertiles,
+            anchor      = { start = "Delta", steps = { { "Delta", 2 } }, point = middle(first) },
+            extra       = 2,
+            flip        = true,
+            curved      = curved,
+        })
+    end
+
+    -- Points are counted from 0 in spectreviz: 8 is spectre[9] and hat[9], 9 is
+    -- turtle[10].
+
+    define("spectre",spectre,nil,multiply({ spectre[9][1], spectre[9][2], 1, 0, 0, 1 },rotation(pi/6)),true)
+    define("hatturtle",hat,turtle,{ hat[9][1], hat[9][2], 1, 0, 0, 1 })
+    define("turtlehat",turtle,hat,multiply({ turtle[10][1], turtle[10][2], 1, 0, 0, 1 },rotation(pi/3)))
+
+    local types = { "Gamma", "Delta", "Theta", "Lambda", "Xi", "Pi", "Sigma", "Phi", "Psi" }
+    local keys  = { hexagon[2], hexagon[3], hexagon[4], hexagon[6] } -- 1 2 3 5 counted from 0
+
+    tilings.define("spectrehex", {
+        prototypes  = { hexagon },
+        classes     = types,
+        typeclasses = { Gamma = 1, Delta = 2, Theta = 3, Lambda = 4, Xi = 5, Pi = 6, Sigma = 7, Phi = 8, Psi = 9 },
+        colors      = {
+            "tiling:spectre:Gamma", "tiling:spectre:Delta", "tiling:spectre:Theta", "tiling:spectre:Lambda",
+            "tiling:spectre:Xi", "tiling:spectre:Pi", "tiling:spectre:Sigma", "tiling:spectre:Phi",
+            "tiling:spectre:Psi",
+        },
+        base        = function()
+            local level = { }
+            for i=1,#types do
+                level[types[i]] = { quad = keys, tiles = { { 1, i, false, identity } } }
+            end
+            return level
+        end,
+        next        = buildsupertiles,
+        anchor      = { start = "Delta", steps = { { "Delta", 2 } }, point = middle(hexagon) },
+        extra       = 2,
+        flip        = true,
+    })
+
+end
+
+-- The multigrid is from N. G. de Bruijn, "Algebraic theory of Penrose's non-periodic
+-- tilings of the plane" (1981). There are n families of parallel lines: line k of family
+-- j holds the points z with z.e(j) + o(j) = k, where e(j) is a unit vector at the angle
+-- 2 pi j/n (odd n) or pi j/n (even n) and o(j) is an offset. Every crossing of two lines
+-- becomes a rhomb with edges e(j) and e(l), at the point that is the sum of K(m) e(m)
+-- over all families, where K(m) is the number of the strip of family m that the crossing
+-- lies in. The tiling is about n/2 times as large as the grid, so a window only needs
+-- the crossings in a box about 2/n times as large. There are no supertiles: a family
+-- makes its own windows. With n = 5 and offsets that add up to an integer the rhombs are
+-- those of Penrose, with n = 4 they form the tiling of Robert Ammann and of F. P. M.
+-- Beenker ("Algebraic theory of non-periodic tilings of the plane by two simple building
+-- blocks: a square and a rhombus", 1982). Where three or more lines meet in one point,
+-- the rhombs around it can be laid in several ways. Every family is moved by a tiny
+-- amount of its own, so that no crossing lies on a third line (unless the offsets are
+-- made to undo these amounts); the rhombs don't move with it, as their corners are sums
+-- of whole edges, so this only decides how such a point is filled, the same in every
+-- window. The amounts add up to zero, as the sum of the offsets decides the kind of
+-- tiling: with five grids only an integer gives the rhombs of Penrose. With three grids
+-- an integer puts every crossing on a third line, so there the sum moves too.
+
+do
+
+    local palette = { "tiling:thin", "tiling:thick", "tiling:hat:H", "tiling:spectre:Lambda", "tiling:spectre:Xi", "tiling:hat:F" }
+    local golden  = (sqrt(5) - 1) / 2
+
+    local function multigrid(n)
+        n = max(3,min(floor(tonumber(n) or 5),50))
+        local name   = "multigrid " .. n
+        local family = families[name]
+        if family then
+            return family
+        end
+        local e = { }
+        for j=1,n do
+            local a = (n % 2 == 1 and 2 or 1) * pi * (j - 1) / n
+            e[j] = { cos(a), sin(a) }
+        end
+        local prototypes, classes, colors = { }, { }, { }
+        for k=1,floor(n/2) do
+            local a    = k * pi / n
+            local c, s = cos(a), sin(a)
+            prototypes[k] = { { 0, 0 }, { 1, 0 }, { 1 + c, s }, { c, s } }
+            classes[k]    = tostring(k)
+            colors[k]     = palette[(k - 1) % #palette + 1]
+        end
+        -- The default offsets follow the golden ratio and add up to an integer. Then each
+        -- offset gets its tiny amount, as said above.
+        local function offsets(given)
+            local o, sum = { }, 0
+            if type(given) == "table" and #given > 0 then
+                if #given ~= n then
+                    report("a multigrid of %i grids needs %i offsets, not %i",n,n,#given)
+                end
+                for j=1,n do
+                    o[j] = tonumber(given[(j - 1) % #given + 1]) or 0
+                end
+            else
+                for j=1,n-1 do
+                    o[j] = (0.1 + j*golden) % 1
+                    sum  = sum + o[j]
+                end
+                o[n] = -sum
+            end
+            local mean = 0
+            if n > 3 then
+                for j=1,n do
+                    mean = mean + ((j*golden) % 1) / n
+                end
+            end
+            for j=1,n do
+                o[j] = o[j] + 1e-6 * ((j*golden) % 1 - mean)
+            end
+            return o
+        end
+        local function window(specification)
+            local box    = specification.box
+            local margin = specification.margin or 0
+            local o      = offsets(specification.offsets)
+            local result = { n = 0, family = family, level = 0 }
+            -- A vertex lies within the sum of 1 + |o(m)| of n/2 times its crossing, and a
+            -- rhomb has a diameter below 2.
+            local reach = 2
+            for m=1,n do
+                reach = reach + 1 + abs(o[m])
+            end
+            local s = 2 / n
+            local llx, lly = (box[1] - margin - reach) * s, (box[2] - margin - reach) * s
+            local urx, ury = (box[3] + margin + reach) * s, (box[4] + margin + reach) * s
+            local function range(v,c) -- of z.v + c over the box
+                local a, b = llx*v[1] + lly*v[2], urx*v[1] + lly*v[2]
+                local d, f = llx*v[1] + ury*v[2], urx*v[1] + ury*v[2]
+                return ceil(min(a,b,d,f) + c), floor(max(a,b,d,f) + c)
+            end
+            for j=1,n-1 do
+                local ej = e[j]
+                local j1, j2 = range(ej,o[j])
+                for l=j+1,n do
+                    local el  = e[l]
+                    local det = ej[1]*el[2] - ej[2]*el[1]
+                    local l1, l2 = range(el,o[l])
+                    -- the rhomb runs counterclockwise from u to w
+                    local u, w = ej, el
+                    if det < 0 then
+                        u, w = el, ej
+                    end
+                    local dot   = u[1]*w[1] + u[2]*w[2]
+                    local acute = dot > -1e-9
+                    local k     = floor((acute and acos(min(1,dot)) or pi - acos(max(-1,dot))) * n / pi + 0.5)
+                    for kj=j1,j2 do
+                        local a = kj - o[j]
+                        for kl=l1,l2 do
+                            local b  = kl - o[l]
+                            local zx = (a*el[2] - b*ej[2]) / det
+                            local zy = (b*ej[1] - a*el[1]) / det
+                            if zx >= llx and zx <= urx and zy >= lly and zy <= ury then
+                                local vx = kj*ej[1] + kl*el[1]
+                                local vy = kj*ej[2] + kl*el[2]
+                                for m=1,n do
+                                    if m ~= j and m ~= l then
+                                        local em = e[m]
+                                        local c  = ceil(zx*em[1] + zy*em[2] + o[m])
+                                        vx = vx + c*em[1]
+                                        vy = vy + c*em[2]
+                                    end
+                                end
+                                local x1 = min(vx, vx + u[1], vx + w[1], vx + u[1] + w[1])
+                                local x2 = max(vx, vx + u[1], vx + w[1], vx + u[1] + w[1])
+                                local y1 = min(vy, vy + u[2], vy + w[2], vy + u[2] + w[2])
+                                local y2 = max(vy, vy + u[2], vy + w[2], vy + u[2] + w[2])
+                                if x2 >= box[1] - margin and x1 <= box[3] + margin and y2 >= box[2] - margin and y1 <= box[4] + margin then
+                                    local r = result.n + 1
+                                    if r > maxtiles then
+                                        report("more than %i tiles, use a larger unit or a smaller window",maxtiles)
+                                        return { n = 0, family = family, level = 0 }
+                                    end
+                                    local t
+                                    if acute then
+                                        t = { vx, vy, u[1], -u[2], u[2], u[1] }
+                                    else
+                                        t = { vx + u[1], vy + u[2], w[1], -w[2], w[2], w[1] }
+                                    end
+                                    result.n  = r
+                                    result[r] = { k, k, t }
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+            return result
+        end
+        family = tilings.define(name, {
+            prototypes = prototypes,
+            classes    = classes,
+            colors     = colors,
+            window     = window,
+        })
+        return family
+    end
+
+    tilings.multigrid = multigrid
+
+    -- The family that is asked for; the one for the number of grids is made when needed.
+
+    families.multigrid = {
+        name   = "multigrid",
+        select = function(p)
+            return multigrid(p.grids)
+        end,
+    }
+
+end
+
+-- Periodic tilings by regular polygons. Johannes Kepler (Harmonices Mundi, 1619) found
+-- the eleven in which all corners look alike: three regular ones and eight Archimedean
+-- ones, named by the polygons around a corner, as 3.4.6.4. A tiling is given by the
+-- polygons of one period, all with edges of length 1: the number of sides, the middle
+-- and the turn (before it a polygon has its lowest edge level), and two lattice vectors.
+-- The triangles of the two snub tilings follow from the polygons around them.
+--
+-- The dual of such a tiling has a corner in the middle of every polygon and a tile
+-- around every corner, through the middles of the polygons that meet there: these are
+-- the Laves tilings (after Fritz Laves, 1931). As all corners look alike, all tiles of
+-- a dual are congruent: the first one is the prototype and the others are placed by
+-- turning and mirroring it.
+
+do
+
+    local s2, s3 = sqrt(2), sqrt(3)
+
+    local function around(n,d,a,turn) -- a polygon at distance d in direction a
+        return { n, d*cos(rad(a)), d*sin(rad(a)), turn }
+    end
+
+    local L  = sqrt(2 + s3)
+    local q  = sqrt(6)/12
+    local r3 = s3/6
+    local h  = 2*s3/3
+
+    local data = {
+        ["3.3.3.3.3.3"] = { a = { 1, 0 }, b = { 1/2, s3/2 },
+            { 3, 1/2, r3, 0 }, { 3, 1, 2*r3, 60 },
+        },
+        ["4.4.4.4"] = { a = { 1, 0 }, b = { 0, 1 },
+            { 4, 1/2, 1/2, 0 },
+        },
+        ["6.6.6"] = { a = { 3/2, s3/2 }, b = { 0, s3 },
+            { 6, 0, 0, 0 },
+        },
+        ["3.3.3.3.6"] = { a = { 5/2, s3/2 }, b = { 1/2, 3*s3/2 },
+            { 6, 0, 0, 0 },
+            around(3,h,30,-60), around(3,h,90,0), around(3,h,150,60),
+            around(3,h,210,120), around(3,h,270,180), around(3,h,330,240),
+            { 3, 1, h, 0 }, { 3, -1, -h, 60 },
+        },
+        ["3.3.3.4.4"] = { a = { 1, 0 }, b = { 1/2, 1 + s3/2 },
+            { 4, 1/2, 1/2, 0 }, { 3, 1/2, 1 + r3, 0 }, { 3, 1, 1 + 2*r3, 60 },
+        },
+        ["3.3.4.3.4"] = { a = { L, 0 }, b = { 0, L },
+            { 4, 0, 0, 15 }, { 4, L/2, L/2, -15 },
+            { 3, L/2 + q, L - q, 105 }, { 3, L/2 - q, q, 45 }, { 3, L - q, L/2 - q, 15 }, { 3, q, L/2 + q, 75 },
+        },
+        ["3.4.6.4"] = { a = { (1 + s3)*s3/2, (1 + s3)/2 }, b = { 0, 1 + s3 },
+            { 6, 0, 0, 0 },
+            around(4,(1 + s3)/2,90,0), around(4,(1 + s3)/2,30,30), around(4,(1 + s3)/2,-30,-30),
+            around(3,1 + 1/s3,0,90), around(3,1 + 1/s3,60,30),
+        },
+        ["3.6.3.6"] = { a = { 2, 0 }, b = { 1, s3 },
+            { 6, 0, 0, 0 }, { 3, 1, s3/3, 60 }, { 3, 1, -s3/3, 0 },
+        },
+        ["3.12.12"] = { a = { (2 + s3)*s3/2, (2 + s3)/2 }, b = { 0, 2 + s3 },
+            { 12, 0, 0, 0 },
+            around(3,(2 + s3)/2 + r3,0,30), around(3,(2 + s3)/2 + r3,60,90),
+        },
+        ["4.6.12"] = { a = { (3 + s3)*s3/2, (3 + s3)/2 }, b = { 0, 3 + s3 },
+            { 12, 0, 0, 0 },
+            around(4,(3 + s3)/2,90,0), around(4,(3 + s3)/2,30,30), around(4,(3 + s3)/2,-30,-30),
+            around(6,1 + s3,0,30), around(6,1 + s3,60,30),
+        },
+        ["4.8.8"] = { a = { 1 + s2, 0 }, b = { 0, 1 + s2 },
+            { 8, 0, 0, 0 }, { 4, (1 + s2)/2, (1 + s2)/2, 45 },
+        },
+    }
+
+    local names  = { [3] = "triangle", [4] = "square", [6] = "hexagon", [8] = "octagon", [12] = "dodecagon" }
+    local dualnames = { [3] = "triangle", [4] = "quadrilateral", [5] = "pentagon", [6] = "hexagon" } -- a rhomb, a kite or a square
+    local colors = {
+        [3] = "tiling:thin", [4] = "tiling:thick", [6] = "tiling:hat:H", [8] = "tiling:spectre:Lambda", [12] = "tiling:spectre:Xi",
+    }
+
+    local function regular(n) -- with edges of length 1, around the origin
+        local r = 1 / (2*sin(pi/n))
+        local p = { }
+        for k=0,n-1 do
+            local a = -pi/2 - pi/n + 2*pi*k/n
+            p[k+1] = { r*cos(a), r*sin(a) }
+        end
+        return p
+    end
+
+    -- The prototypes (one per kind of polygon, fewest sides first) and the period.
+
+    local function polygons(vertex)
+        local d = data[vertex]
+        local sides = { }
+        for i=1,#d do
+            sides[d[i][1]] = true
+        end
+        local prototypes, classes, colored, kinds = { }, { }, { }, { }
+        for n=3,12 do
+            if sides[n] then
+                local k = #prototypes + 1
+                prototypes[k], classes[k], colored[k], kinds[n] = regular(n), names[n], colors[n], k
+            end
+        end
+        local period = { }
+        for i=1,#d do
+            local n, x, y, turn = d[i][1], d[i][2], d[i][3], d[i][4]
+            period[i] = { kinds[n], multiply({ x, y, 1, 0, 0, 1 },rotation(rad(turn))) }
+        end
+        return prototypes, classes, colored, period, d.a, d.b
+    end
+
+    -- The transform that takes polygon p onto polygon q (both counterclockwise): q may be
+    -- p turned, or p mirrored and then its corners run the other way. It has to be rigid,
+    -- as three corners can also be taken onto three corners by a skew.
+
+    local function congruence(p,q)
+        local n = #p
+        for _, step in ipairs { 1, -1 } do
+            for s=0,n-1 do
+                local function at(i)
+                    return q[(s + step*(i-1)) % n + 1]
+                end
+                local t = trianglemap({ p[1], p[2], p[3] },{ at(1), at(2), at(3) })
+                local ok = rigid(t)
+                for i=4,n do
+                    local x, y = apply(t,p[i][1],p[i][2])
+                    local c    = at(i)
+                    if abs(x - c[1]) > 1e-6 or abs(y - c[2]) > 1e-6 then
+                        ok = false
+                        break
+                    end
+                end
+                if ok then
+                    return t
+                end
+            end
+        end
+    end
+
+    local function dual(vertex)
+        local prototypes, _, _, period, a, b = polygons(vertex)
+        local placed = { }
+        for i=-1,1 do
+            for j=-1,1 do
+                local shift = { i*a[1] + j*b[1], i*a[2] + j*b[2], 1, 0, 0, 1 }
+                for _, p in ipairs(period) do
+                    local t = multiply(shift,p[2])
+                    local corners = { }
+                    for _, c in ipairs(prototypes[p[1]]) do
+                        corners[#corners+1] = { apply(t,c[1],c[2]) }
+                    end
+                    placed[#placed+1] = { corners = corners, middle = { t[1], t[2] } }
+                end
+            end
+        end
+        -- the corners in the cell of the lattice at the origin, each once, with the tile
+        -- through the middles of the polygons around it
+        local d     = a[1]*b[2] - a[2]*b[1]
+        local tiles = { }
+        local seen  = { }
+        for _, polygon in ipairs(placed) do
+            for _, c in ipairs(polygon.corners) do
+                local u = (c[1]*b[2] - c[2]*b[1]) / d
+                local v = (a[1]*c[2] - a[2]*c[1]) / d
+                local key = edgekey(c[1],c[2])
+                if u > -1e-9 and u < 1 - 1e-9 and v > -1e-9 and v < 1 - 1e-9 and not seen[key] then
+                    seen[key] = true
+                    local tile = { }
+                    for _, other in ipairs(placed) do
+                        for _, o in ipairs(other.corners) do
+                            if abs(o[1] - c[1]) < 1e-6 and abs(o[2] - c[2]) < 1e-6 then
+                                tile[#tile+1] = other.middle
+                                break
+                            end
+                        end
+                    end
+                    sort(tile,function(p,q)
+                        return atan(p[2] - c[2],p[1] - c[1]) < atan(q[2] - c[2],q[1] - c[1])
+                    end)
+                    tiles[#tiles+1] = tile
+                end
+            end
+        end
+        -- the first tile, moved to the origin, is the prototype
+        local first = tiles[1]
+        local mx, my = 0, 0
+        for _, c in ipairs(first) do
+            mx, my = mx + c[1], my + c[2]
+        end
+        mx, my = mx/#first, my/#first
+        local prototype = { }
+        for i, c in ipairs(first) do
+            prototype[i] = { c[1] - mx, c[2] - my }
+        end
+        local dualperiod = { }
+        for i, tile in ipairs(tiles) do
+            dualperiod[i] = { 1, congruence(prototype,tile) }
+        end
+        return { prototype }, { dualnames[#prototype] or tostring(#prototype) }, { "tiling:thick" }, dualperiod, a, b
+    end
+
+    local function periodicfamily(name,prototypes,classes,colors,period,a,b)
+        return tilings.define(name, {
+            prototypes = prototypes,
+            classes    = classes,
+            colors     = colors,
+            inflation  = 2,
+            lattice    = true,
+            pieces     = periodic(prototypes,period,a,b),
+        })
+    end
+
+    local function make(kind,vertex,construct)
+        if not data[vertex] then
+            if vertex then
+                report("there is no Archimedean tiling %a",vertex)
+            end
+            vertex = "3.4.6.4"
+        end
+        local name = kind .. " " .. vertex
+        return families[name] or periodicfamily(name,construct(vertex))
+    end
+
+    families.archimedean = {
+        name   = "archimedean",
+        select = function(p)
+            return make("archimedean",p.vertex,polygons)
+        end,
+    }
+
+    families.laves = {
+        name   = "laves",
+        select = function(p)
+            return make("laves",p.vertex,dual)
+        end,
+    }
+
+    tilings.archimedean = function(vertex) return make("archimedean",vertex,polygons) end
+    tilings.laves       = function(vertex) return make("laves",vertex,dual) end
+    tilings.vertices    = data
+
+end
+
+-- Tilings by congruent convex pentagons. Fifteen kinds of convex pentagon tile the
+-- plane, each kind given by conditions on its sides a to e and angles A to E, where
+-- side b runs from A to B, c from B to C and so on, and a from E to A. Karl Reinhardt
+-- found five of them (1918), Richard Kershner three more (1968), Richard James one
+-- (1975), Marjorie Rice four (1976 and 1977), Rolf Stein one (1985) and Casey Mann,
+-- Jennifer McLoud-Mann and David Von Derau the last one (2015); Michael Rao showed in
+-- 2017 that there are no others. Most kinds allow a range of shapes and some allow
+-- several tilings: here each kind has the periodic tiling of the chart by Ed Pegg Jr
+-- (types 1 to 14, public domain) or of the drawing by Tom Ruen (type 15, CC BY-SA 4.0),
+-- both on Wikimedia Commons. Their pentagons were made exact (the nearest pentagon for
+-- which the conditions hold) and their tiles glued together again along the corners and
+-- edges that they share: before rounding, every contact of the drawings holds to within
+-- 1e-13. One tile of each class of translates makes the period. The table holds these
+-- numbers rounded to twelve decimals (a few times 1e-12 at the contacts), made by the
+-- scripts in pentagons/ of the module's sources. Lengths are in units of the mean side.
+-- A tile is { prototype, x, y, turn }: prototype 1 is the pentagon, with A at the
+-- origin and side b along the x axis, and prototype 2 its mirror image.
+
+do
+
+    local data = {
+        -- 1: Karl Reinhardt (1918), B + C = 180
+        { sides = { 1.324423750138, 0.854430687791, 0.85582075547, 1.110771145465, 0.854553661136 },
+          angles = { 168.391744438571, 65.384953293074, 114.615046706926, 143.229097342683, 48.379158218746 },
+          a = { -0.962537636403, -0.233268624609 }, b = { 0.324543964015, -2.388889810233 },
+          { 1, -0.377868635338, 0.050329883153, -114.60179332262 },
+          { 1, -0.233462701389, -1.503208354456, 65.39820667738 },
+        },
+        -- 2: Karl Reinhardt (1918), c = e, B + D = 180
+        { sides = { 0.657486661817, 1.143872538375, 1.141864312318, 0.914912175172, 1.141864312318 },
+          angles = { 130.136377849492, 82.551060343237, 120.340974548698, 97.448939656763, 109.52264760181 },
+          a = { 2.482196534861, 0.504677883258 }, b = { -0.520951144638, 2.562234583579 },
+          { 2, 0.374283240043, -0.624297344777, -179.953347880127 },
+          { 1, 1.859719920195, 1.011797197023, 22.938687011808 },
+          { 2, 0.276744599182, 2.440938791596, 0.046652119873 },
+          { 1, 1.273504453892, 1.309522133054, -157.061312988192 },
+        },
+        -- 3: Karl Reinhardt (1918), a = b, d = c + e, A = C = D = 120
+        { sides = { 1.176423024361, 1.176423024361, 0.397063867851, 1.323576975639, 0.926513107787 },
+          angles = { 120, 103.004349701795, 120, 120, 76.995650298205 },
+          a = { 0.000566937731, 2.292502499432 }, b = { -1.985648871613, -1.145760267239 },
+          { 2, -0.569040779828, 0.389867770775, 16.981481005672 },
+          { 2, -0.569040779828, 0.389867770775, 136.981481005672 },
+          { 2, -0.569040779828, 0.389867770775, -103.018518994328 },
+        },
+        -- 4: Karl Reinhardt (1918), b = c, d = e, B = D = 90
+        { sides = { 0.851212259152, 1.172386823256, 1.172386823256, 0.902007047168, 0.902007047168 },
+          angles = { 94.147779044668, 90, 120.313807274692, 90, 145.538413680641 },
+          a = { -2.506073631176, 0.480462670116 }, b = { -0.480462670116, -2.506073631176 },
+          { 2, -0.900204562152, -0.09425336917, 59.713602613469 },
+          { 2, -1.801779992447, -0.996691826779, -30.286397386531 },
+          { 2, -2.283105689876, -1.698751570051, 149.713602613469 },
+          { 2, -0.198144818879, -0.5755790666, -120.286397386531 },
+        },
+        -- 5: Karl Reinhardt (1918), a = b, d = e, A = 60, D = 120
+        { sides = { 1.425661956687, 1.425661956687, 1.007985072691, 0.570345506967, 0.570345506967 },
+          angles = { 60, 103.850131203444, 121.168031219458, 120, 134.981837577098 },
+          a = { -0.698247565917, 3.167735812236 }, b = { -3.092463468833, 0.979167775903 },
+          { 2, -1.12975419313, -0.518295144136, 59.990927927621 },
+          { 2, -1.12975419313, -0.518295144136, 119.990927927621 },
+          { 2, -1.828001759047, 2.6494406681, -0.009072072379 },
+          { 2, -1.828001759047, 2.6494406681, 179.990927927621 },
+          { 2, -1.828001759047, 2.6494406681, -120.009072072379 },
+          { 2, -1.828001759047, 2.6494406681, -60.009072072379 },
+        },
+        -- 6: Richard Kershner (1968), a = d = e, b = c, B + D = 180, 2B = E
+        { sides = { 0.732330649597, 1.401504025605, 1.401504025605, 0.732330649597, 0.732330649597 },
+          angles = { 109.884499267135, 65.886371307437, 118.342758117991, 114.113628692563, 131.772742614873 },
+          a = { 1.044260027048, 2.325129688653 }, b = { -2.027488863521, 1.560367480985 },
+          { 1, 0.778523961383, -0.053206974377, 118.304276844505 },
+          { 1, -0.394191051323, 2.617824811314, -127.582094462932 },
+          { 1, -1.913493545155, 2.74110346169, -61.695723155495 },
+          { 1, -0.740778532449, 0.070071675998, 52.417905537068 },
+        },
+        -- 7: Richard Kershner (1968), b = c = d = e, B + 2E = 2C + D = 360
+        { sides = { 0.527567116444, 1.118108220889, 1.118108220889, 1.118108220889, 1.118108220889 },
+          angles = { 125.040942735908, 58.071736008633, 154.076810740224, 51.846378519551, 150.964131995684 },
+          a = { 2.65022729396, -0.461732643585 }, b = { 0.65310666878, 3.748665257949 },
+          { 1, 0.398652495805, -0.466119132197, 58.037564092109 },
+          { 2, 1.051759164585, 3.282546125752, -51.880550436074 },
+          { 1, 2.228155794747, 2.198082159253, 32.114374832334 },
+          { 2, 2.228155794747, 2.198082159253, -77.80373969585 },
+          { 1, 0.990537791873, 0.482478669781, -121.962435907891 },
+          { 2, 0.990537791873, 0.482478669781, 128.119449563926 },
+          { 1, 2.464368455672, 1.105209992694, -147.885625167666 },
+          { 2, -0.185858838288, 1.56694263628, 102.19626030415 },
+        },
+        -- 8: Richard Kershner (1968), b = c = d = e, 2B + C = D + 2E = 360
+        { sides = { 0.946901859798, 1.01327453505, 1.01327453505, 1.01327453505, 1.01327453505 },
+          angles = { 82.132186713353, 134.96545492229, 90.069090155419, 105.666536417876, 127.166731791062 },
+          a = { -3.385331918318, 0.884036331496 }, b = { -0.937097297872, -3.588523774454 },
+          { 2, 0.986350345212, 0.112326346993, -135.020319859433 },
+          { 1, -3.336078870977, -2.592161095965, 60.715306713862 },
+          { 1, -1.681019948915, -3.178191785293, 105.749851791571 },
+          { 2, -1.4604184315, -1.319181661307, 44.979680140567 },
+          { 1, -1.4604184315, -1.319181661307, -119.284693286138 },
+          { 2, -0.743922651043, 0.410331989161, -89.985774781723 },
+          { 1, -3.115477353563, -0.733150971979, -74.250148208429 },
+          { 2, -3.115477353563, -0.733150971979, 90.014225218277 },
+        },
+        -- 9: Marjorie Rice (1976), b = c = d = e, 2A + C = D + 2E = 360
+        { sides = { 0.632611108156, 1.091847222961, 1.091847222961, 1.091847222961, 1.091847222961 },
+          angles = { 113.415871854819, 78.950706648487, 133.168256290362, 68.930330412663, 145.534834793669 },
+          a = { 2.338049312517, -1.012548064511 }, b = { 1.911767416791, 4.414414141098 },
+          { 1, -0.612361503201, 0.418030080287, -97.356694225973 },
+          { 1, 3.635678847894, 0.598271640861, 82.643305774026 },
+          { 2, 1.297629535377, 1.610819705372, -50.524950516336 },
+          { 1, 2.685905057859, 1.610812343321, 3.692599125539 },
+          { 1, 2.249179703625, 3.819903518924, -176.307400874461 },
+          { 2, 1.725687809316, -0.594517984224, 129.475049483664 },
+          { 2, 2.685905057859, 1.610812343321, -129.475657164823 },
+          { 2, 2.249179703625, 3.819903518924, 50.524342835177 },
+        },
+        -- 10: Richard E. James III (1975), a = b = c + e, A = 90, B + E = 180, B + 2C = 360
+        { sides = { 1.373751879581, 1.373751879581, 1.029527467284, 0.878744361257, 0.344224412297 },
+          angles = { 90, 71.117910293025, 144.441044853488, 125.558955146512, 108.882089706975 },
+          a = { 2.459888797776, -1.365170341809 }, b = { 0.649912324563, 3.314817351293 },
+          { 1, -0.547661019005, -0.766851505323, 0.025733030314 },
+          { 1, 2.562140103334, 1.182795504161, 90.025733030314 },
+          { 2, 1.076843616477, 1.507828966525, -71.092177262711 },
+          { 1, 2.562140103334, 1.182795504161, -179.974266969686 },
+          { 1, 0.102251305558, 2.54796584597, -89.974266969686 },
+          { 2, 0.937635467852, -1.091884967687, 108.907822737289 },
+        },
+        -- 11: Marjorie Rice (1977), 2a + c = d = e, A = 90, C + E = 180, 2B + C = 360
+        { sides = { 0.340273079921, 1.665715131526, 0.544306489622, 1.224852649465, 1.224852649465 },
+          angles = { 90, 148.935822134957, 62.128355730086, 121.064177865043, 117.871644269914 },
+          a = { -2.716621999499, 1.530985220243 }, b = { -1.560841223426, -2.769599307178 },
+          { 2, 0.976430606489, -0.305713630658, -179.936049091215 },
+          { 1, -1.95947336469, -2.33954508701, 121.128128773828 },
+          { 2, -1.95947336469, -2.33954508701, 121.128128773828 },
+          { 1, -2.821558195419, -0.029091604139, 0.063950908785 },
+          { 2, -2.821558195419, -0.029091604139, 0.063950908785 },
+          { 1, -1.740191393009, 1.225271589584, -179.936049091215 },
+          { 1, -4.163117447164, 0.766125765277, -58.871871226172 },
+          { 2, -1.446495447666, -0.764859454966, -58.871871226172 },
+        },
+        -- 12: Marjorie Rice (1977), 2a = d = c + e, A = 90, C + E = 180, 2B + C = 360
+        { sides = { 0.781089041637, 1.094554791814, 0.920838943649, 1.562178083274, 0.641339139625 },
+          angles = { 90, 152.457443407009, 55.085113185981, 117.542556592991, 124.914886814019 },
+          a = { 2.47913321676, 1.504365465037 }, b = { -2.037319486045, 3.357419808148 },
+          { 1, -0.706123909318, -0.471271680539, 0.021117813769 },
+          { 2, -0.264310178603, 4.390513592646, 0.021117813769 },
+          { 1, 0.262301002302, 2.461453278215, -179.978882186231 },
+          { 2, 0.262301002302, 2.461453278215, -179.978882186231 },
+          { 2, -1.52526703571, 3.673581121695, 62.478561220779 },
+          { 1, 0.512052450335, 0.316161313546, 62.478561220779 },
+          { 1, 1.52325785941, 3.178385749166, -117.521438779221 },
+          { 2, 1.52325785941, 3.178385749166, -117.521438779221 },
+        },
+        -- 13: Marjorie Rice (1977), d = 2a = 2e, B = E = 90, 2A + D = 360
+        { sides = { 0.72158476187, 1.723409519297, 0.390251433222, 1.443169523741, 0.72158476187 },
+          angles = { 112.516251100574, 90, 112.516251100574, 134.967497798852, 90 },
+          a = { 0.722748231889, -1.741337405053 }, b = { 5.224012215159, 2.168244695666 },
+          { 1, 0.810923028927, 0.09755702819, 157.54106627957 },
+          { 2, 1.533671260816, -1.643780376863, 157.54106627957 },
+          { 1, 1.533229286413, -0.623305515935, 67.54106627957 },
+          { 2, 1.533229286413, -0.623305515935, 67.54106627957 },
+          { 1, 4.295041552394, 0.099884690356, -22.45893372043 },
+          { 2, 3.572735294908, 0.820747234481, -112.45893372043 },
+          { 2, 3.572293320505, 1.841222095409, -22.45893372043 },
+          { 1, 3.572735294908, 0.820747234481, -112.45893372043 },
+        },
+        -- 14: Rolf Stein (1985), 2a = 2c = d = e, A = 90, 2B + C = 360, C + E = 180
+        { sides = { 0.575129083842, 1.549225496951, 0.575129083842, 1.150258167683, 1.150258167683 },
+          angles = { 90, 145.338336261504, 69.323327476993, 124.661663738496, 110.676672523007 },
+          a = { -2.909380520811, -0.540024883507 }, b = { 1.885164467143, -2.49408420095 },
+          { 2, -0.550884727398, 0.838131731063, -34.623439308708 },
+          { 2, -1.203405362153, -1.657645466845, 90.038224429789 },
+          { 1, -1.203405362153, -1.657645466845, 90.038224429789 },
+          { 2, 0.352283710013, -0.580439775271, -89.961775570211 },
+          { 2, -0.300236924742, -3.076216973179, 145.376560691292 },
+          { 1, 0.352283710013, -0.580439775271, -89.961775570211 },
+        },
+        -- 15: Casey Mann, Jennifer McLoud-Mann and David Von Derau (2015), a = c = e, b = 2a, A = 150, B = 60, C = 135, D = 105, E = 90
+        { sides = { 0.721307992525, 1.442615985049, 0.721307992525, 1.393460037377, 0.721307992525 },
+          angles = { 150, 60, 135, 105, 90 },
+          a = { 1.970650083483, 0.000000646121 }, b = { -0.000002647853, 8.075874228022 },
+          { 2, 0.086279595825, -0.504915566479, 150.000018785679 },
+          { 2, 0.182915951629, 1.298354446517, -29.999981214321 },
+          { 2, 1.071602722399, 5.336291851905, -149.999981214321 },
+          { 2, 1.168240260686, 3.533021902278, 30.000018785679 },
+          { 1, -0.177739778184, 6.585633533239, -119.999981214321 },
+          { 1, 0.446932677786, 2.283679574823, 60.000018785679 },
+          { 2, 0.807585350122, 6.321616807082, 120.000018785679 },
+          { 2, 1.432257632963, 2.5476969471, -59.999981214321 },
+          { 1, 2.056927031455, 7.570959307665, 150.000018785679 },
+          { 1, 0.182915951629, 1.298354446518, -29.999981214321 },
+          { 1, 1.071602722399, 5.336291851905, -149.999981214321 },
+          { 1, 1.168240260686, 3.533021902278, 30.000018785679 },
+        },
+    }
+
+    local function pentagon(sides,angles) -- the corners A to E: from A along b, c, d and e
+        local points  = { { 0, 0 } }
+        local x, y, h = 0, 0, 0
+        for i=1,4 do
+            x, y = x + sides[i+1]*cos(h), y + sides[i+1]*sin(h)
+            points[i+1] = { x, y }
+            h = h + rad(180 - angles[i+1])
+        end
+        return points
+    end
+
+    -- In most of these tilings corners lie on edges of other tiles. Such a point becomes a
+    -- flat corner of the tile, so that every edge meets an edge, as the checks, jitter and
+    -- warps need. Tiles of a period that get other flat corners get prototypes of their
+    -- own, which keep the class of their shape: the pentagon or its mirror image.
+
+    local function cornered(shapes,period,a,b)
+        local corners = { }
+        for i=-2,2 do
+            for j=-2,2 do
+                local shift = { i*a[1] + j*b[1], i*a[2] + j*b[2], 1, 0, 0, 1 }
+                for _, tile in ipairs(period) do
+                    local t = multiply(shift,tile[2])
+                    for _, c in ipairs(shapes[tile[1]]) do
+                        corners[#corners+1] = { apply(t,c[1],c[2]) }
+                    end
+                end
+            end
+        end
+        local prototypes, classof, tiles, seen = { }, { }, { }, { }
+        for n, tile in ipairs(period) do
+            local k, t = tile[1], tile[2]
+            local points, prototype = shapes[k], { }
+            for e=1,#points do
+                local p, q = points[e], points[e % #points + 1]
+                local x1, y1 = apply(t,p[1],p[2])
+                local x2, y2 = apply(t,q[1],q[2])
+                local dx, dy = x2 - x1, y2 - y1
+                local l2     = dx*dx + dy*dy
+                local on     = { }
+                for _, c in ipairs(corners) do
+                    local u = ((c[1] - x1)*dx + (c[2] - y1)*dy) / l2
+                    if u > 1e-7 and u < 1 - 1e-7 and abs((c[1] - x1)*dy - (c[2] - y1)*dx) < 1e-7*l2 then
+                        local new = true
+                        for _, v in ipairs(on) do
+                            if abs(v - u) < 1e-7 then
+                                new = false
+                                break
+                            end
+                        end
+                        if new then
+                            on[#on+1] = u
+                        end
+                    end
+                end
+                sort(on)
+                prototype[#prototype+1] = p
+                for _, u in ipairs(on) do
+                    prototype[#prototype+1] = { p[1] + u*(q[1] - p[1]), p[2] + u*(q[2] - p[2]) }
+                end
+            end
+            local key = { k }
+            for _, c in ipairs(prototype) do
+                key[#key+1] = format("%.6f %.6f",c[1],c[2])
+            end
+            key = concat(key," ")
+            local index = seen[key]
+            if not index then
+                index = #prototypes + 1
+                prototypes[index], classof[index], seen[key] = prototype, k, index
+            end
+            tiles[n] = { index, t }
+        end
+        return prototypes, classof, tiles
+    end
+
+    local function make(kind)
+        kind = tonumber(kind)
+        if not data[kind] then
+            if kind then
+                report("there is no pentagon of type %a",kind)
+            end
+            kind = 1
+        end
+        local name = "pentagon " .. kind
+        if families[name] then
+            return families[name]
+        end
+        local d      = data[kind]
+        local shape  = pentagon(d.sides,d.angles)
+        local shapes = { shape, mirrored(shape) }
+        local flip   = d[1][1] == 2 -- the first tile of the period is the left one
+        if flip then
+            shapes = { shapes[2], shapes[1] }
+        end
+        local period = { }
+        for i=1,#d do
+            local k, x, y, turn = d[i][1], d[i][2], d[i][3], d[i][4]
+            period[i] = { flip and 3 - k or k, multiply({ x, y, 1, 0, 0, 1 },rotation(rad(turn))) }
+        end
+        local prototypes, classof, tiles = cornered(shapes,period,d.a,d.b)
+        return tilings.define(name, {
+            prototypes = prototypes,
+            classes    = { "left", "right" },
+            classof    = classof,
+            colors     = { "tiling:thick", "tiling:thin" },
+            inflation  = 2,
+            lattice    = true,
+            pieces     = periodic(prototypes,tiles,d.a,d.b),
+        })
+    end
+
+    families.pentagon = {
+        name   = "pentagon",
+        select = function(p)
+            return make(p.type)
+        end,
+    }
+
+    tilings.pentagon  = make
+    tilings.pentagons = data
+
+end
+
+-- Tiles of the user. Paths from MetaPost arrive as knots { x, y, xl, yl, xr, yr } (a
+-- point with its left and right control); they are sampled for comparing edges.
+
+local function segmentpoint(p,q,t) -- on the cubic from knot p to knot q
+    local u = 1 - t
+    local a, b, c, d = u*u*u, 3*u*u*t, 3*u*t*t, t*t*t
+    return a*p[1] + b*p[5] + c*q[3] + d*q[1], a*p[2] + b*p[6] + c*q[4] + d*q[2]
+end
+
+local function sampled(knots,first,last,steps) -- from knot first to knot last, cyclic
+    local points = { }
+    local n      = #knots
+    for i=first,last-1 do
+        local p = knots[(i-1) % n + 1]
+        local q = knots[i % n + 1]
+        for j=0,steps-1 do
+            local x, y = segmentpoint(p,q,j/steps)
+            points[#points+1] = { x, y }
+        end
+    end
+    local q = knots[(last-1) % n + 1]
+    points[#points+1] = { q[1], q[2] }
+    return points
+end
+
+local function area(points)
+    local a = 0
+    local n = #points
+    for i=1,n do
+        local p, q = points[i], points[i % n + 1]
+        a = a + p[1]*q[2] - q[1]*p[2]
+    end
+    return a/2
+end
+
+local function polygonknots(points)
+    local knots = { cycle = true }
+    for i=1,#points do
+        local x, y = points[i][1], points[i][2]
+        knots[i] = { x, y, x, y, x, y }
+    end
+    return knots
+end
+
+local function bent(p,q) -- the segment from knot p to knot q has a control off its line
+    local dx, dy = q[1] - p[1], q[2] - p[2]
+    local l = sqrt(dx*dx + dy*dy)
+    return l > 0 and (abs((p[5] - p[1])*dy - (p[6] - p[2])*dx) > 1e-9*l or abs((q[3] - p[1])*dy - (q[4] - p[2])*dx) > 1e-9*l)
+end
+
+local function curvedknots(knots)
+    local n = #knots
+    for i=1,n do
+        if bent(knots[i],knots[i % n + 1]) then
+            return true
+        end
+    end
+    return false
+end
+
+-- A straight segment gets its controls on its knots, as the polygons have them, so that
+-- jitter, which moves a control with its knot, keeps it straight and on the edge of its
+-- neighbour, whatever controls it was given. All paths of the user pass here: the
+-- prototypes of a definition, shapes, and edges once they are put on the prototypes.
+
+local function straightened(knots)
+    local result, n = { cycle = true }, #knots
+    for i=1,n do
+        local k = knots[i]
+        result[i] = { k[1], k[2], k[3], k[4], k[5], k[6] }
+    end
+    for i=1,n do
+        local p, q = result[i], result[i % n + 1]
+        if not bent(p,q) then
+            p[5], p[6], q[3], q[4] = p[1], p[2], q[1], q[2]
+        end
+    end
+    return result
+end
+
+-- How far shapes reach out of their prototypes, as far as their controls do: tiles are
+-- taken from that much around the window too.
+
+local function reach(prototypes,shapes)
+    local r = 0
+    for k, knots in next, shapes do
+        for _, q in ipairs(knots) do
+            for j=1,5,2 do
+                r = max(r,-depth(prototypes[k],q[j],q[j+1]))
+            end
+        end
+    end
+    return r
+end
+
+-- The checks of a tiling given as data: the tiles of a piece are placed rigidly and fill
+-- it, its children are placed rigidly inside the piece blown up and fill it too, there is
+-- an anchor chain, and every edge meets the same edge of a neighbour, run the other way:
+-- in the children of each rule, where the edges on the border of the piece blown up meet
+-- none, and on a patch. This also needs a corner wherever a corner of another tile
+-- touches an edge. Rules with halves are only seen on the patch, as the tile of a half
+-- sticks out of it. The tilings of the module pass the checks as well.
+
+local function mismatch(result,inner) -- an edge of two tiles, or of one where inner says it needs two
+    local edges = { }
+    local order = { } -- the edges as they come, so that every run reports the same one
+    eachedge(result,function(_,_,x1,y1,x2,y2)
+        local a, b = edgekey(x1,y1), edgekey(x2,y2)
+        local key  = a .. "|" .. b
+        local e    = edges[key]
+        if e then
+            e.n = e.n + 1
+        else
+            e = { n = 1, b .. "|" .. a, (x1 + x2)/2, (y1 + y2)/2 }
+            edges[key]      = e
+            order[#order+1] = e
+        end
+    end)
+    for i=1,#order do
+        local e = order[i]
+        if e.n > 1 or not edges[e[1]] and inner(e[2],e[3]) then
+            return e[2], e[3]
+        end
+    end
+end
+
+local function validate(family,problem)
+    local pieces     = family.pieces
+    local prototypes = family.prototypes
+    local lambda     = family.inflation
+    local halves     = false
+    for i=1,#pieces do
+        local piece = pieces[i]
+        local size  = abs(area(piece.points))
+        local tiles = 0
+        for j, tile in ipairs(piece.tiles) do
+            if type(tile) == "table" then
+                if not rigid(tile[2]) then
+                    problem("tile %i of piece %i is scaled or skewed, only turns, mirrors and shifts are allowed",j,i)
+                end
+                tile = tile[1]
+            end
+            tiles = tiles + abs(area(prototypes[tile]))
+        end
+        halves = halves or piece.half
+        if piece.half then
+            tiles = tiles / 2
+        end
+        if abs(tiles - size) > 1e-6 * size then
+            if family.lattice then
+                problem("the tiles of a period cover %.4f but a period of the lattice is %.4f, so they leave gaps or overlap",tiles,size)
+            else
+                problem("the tiles of piece %i cover %.4f but the piece is %.4f",i,tiles,size)
+            end
+        end
+        local parent = { }
+        for j, p in ipairs(piece.points) do
+            parent[j] = { lambda*p[1], lambda*p[2] }
+        end
+        local sum = 0
+        for j, child in ipairs(piece.children) do
+            local t = child.transform
+            if not rigid(t) then
+                problem("child %i of prototype %i is scaled or skewed, only turns, mirrors and shifts are allowed",j,i)
+            end
+            for _, p in ipairs(pieces[child.piece].points) do
+                local x, y = apply(t,p[1],p[2])
+                if depth(parent,x,y) < -1e-6 then
+                    problem("child %i of prototype %i sticks out of the inflated prototype at (%.3f,%.3f)",j,i,x,y)
+                    break
+                end
+            end
+            sum = sum + abs(area(pieces[child.piece].points))
+        end
+        local wanted = lambda^2 * size
+        if abs(sum - wanted) > 1e-6 * wanted then
+            problem("the children of prototype %i cover %.4f but the inflated prototype is %.4f, so they leave gaps or overlap",i,sum,wanted)
+        end
+    end
+    if not family.lattice and not halves then
+        local everywhere = { -huge, -huge, huge, huge }
+        for i=1,#pieces do
+            local outline = getlevel(family,1)[i].outline
+            local x, y    = mismatch(tilings.walk(family,1,i,identity,everywhere),function(x,y)
+                return abs(depth(outline,x,y)) > 1e-6
+            end)
+            if x then
+                problem("the children of prototype %i overlap or leave a gap near (%.3f,%.3f), maybe a corner is missing where they meet",i,x,y)
+            end
+        end
+    end
+    if not family.anchor then
+        local anchor, deepest, period = findanchor(family)
+        if not anchor then
+            problem("no chain of at most %i rules keeps a point inside, so only a level larger than zero can be drawn",period)
+            return
+        end
+        family.anchor = anchor
+        report("alternative %a, anchor piece %i, period %i, depth %0.3f",family.name,anchor.start,#anchor.steps,deepest)
+    end
+    local d    = family.diameter
+    local x, y = mismatch(tilings.generate { family = family, box = { -3*d, -3*d, 3*d, 3*d } },function(x,y)
+        return abs(x) < 2*d and abs(y) < 2*d
+    end)
+    if x then
+        problem("tiles overlap or leave a gap near (%.3f,%.3f), maybe a corner is missing where tiles meet",x,y)
+    end
+end
+
+function tilings.validate(family) -- for the checks
+    local problems = { }
+    validate(family,function(fmt,...)
+        problems[#problems+1] = format(fmt,...)
+    end)
+    return problems
+end
+
+-- A tiling of the user is given by its prototypes and either rules (a substitution: the
+-- children of each prototype, placed in that prototype inflated once) or a lattice (a
+-- periodic tiling: the tiles of a period, the prototypes as they are or placed as given,
+-- repeated by the lattice vectors). Problems are reported and returned; mistakes in the
+-- structure stop the definition.
+
+local usercolors = { "tiling:thick", "tiling:thin", "tiling:hat:H", "tiling:spectre:Lambda", "tiling:spectre:Xi", "tiling:hat:F" }
+
+function tilings.userdefine(name,specification)
+    local problems = { }
+    local function problem(fmt,...)
+        local s = format(fmt,...)
+        problems[#problems+1] = s
+        report("tiling %a: %s",name,s)
+    end
+    if type(name) ~= "string" or name == "" then
+        problem("a tiling needs a name")
+        return problems
+    elseif families[name] and not families[name].user then
+        problem("the tilings of the module can not be redefined")
+        return problems
+    end
+    local paths = specification.prototypes
+    if type(paths) ~= "table" or #paths == 0 then
+        problem("there are no prototypes")
+        return problems
+    end
+    -- A corner given twice, as in (0,0) -- (1,0) -- (0,1) -- (0,0) -- cycle, would make
+    -- an edge of length zero, so its two knots become one, with the control that comes
+    -- into the first and the one that leaves the second.
+    local prototypes, shapes, curved = { }, { }, false
+    for i=1,#paths do
+        local path = paths[i]
+        if type(path) ~= "table" or type(path[1]) ~= "table" then
+            problem("prototype %i is not a path, maybe the braces around the prototypes are missing",i)
+            return problems
+        end
+        local knots, points = { cycle = true }, { }
+        for j=1,#path do
+            local k, q = path[j], knots[#knots]
+            if q and abs(k[1] - q[1]) <= 1e-9 and abs(k[2] - q[2]) <= 1e-9 then
+                knots[#knots] = { q[1], q[2], q[3], q[4], k[5], k[6] }
+            else
+                knots[#knots+1] = k
+            end
+        end
+        local f, l = knots[1], knots[#knots]
+        if #knots > 1 and abs(f[1] - l[1]) <= 1e-9 and abs(f[2] - l[2]) <= 1e-9 then
+            knots[1] = { f[1], f[2], l[3], l[4], f[5], f[6] }
+            knots[#knots] = nil
+        end
+        knots = straightened(knots)
+        for j=1,#knots do
+            points[j] = { knots[j][1], knots[j][2] }
+        end
+        prototypes[i] = points
+        shapes[i]     = knots
+        curved        = curved or curvedknots(knots)
+    end
+    local classes = specification.classes
+    if type(classes) ~= "table" or #classes == 0 then
+        classes = { }
+        for i=1,#prototypes do
+            classes[i] = tostring(i)
+        end
+    end
+    local colors = specification.fillcolors
+    if type(colors) ~= "table" or #colors == 0 then
+        colors = usercolors
+    end
+    local family = {
+        user         = true,
+        prototypes   = prototypes,
+        shapes       = shapes,
+        curvedshapes = curved,
+        reach        = reach(prototypes,shapes),
+        classes      = classes,
+        colors       = colors,
+    }
+    -- A child or a tile of a period is a prototype placed rigidly.
+    local function placement(what,j,i,entry)
+        local k = type(entry) == "table" and tonumber(entry.prototype) or 0
+        local t = type(entry) == "table" and entry.transform or identity
+        if not prototypes[k] then
+            problem("%s %i%s is prototype %s, which does not exist",what,j,i,tostring(k))
+        elseif type(t) ~= "table" or #t ~= 6 then
+            problem("%s %i%s has no transform",what,j,i)
+        elseif not rigid(t) then
+            problem("%s %i%s is scaled or skewed, only turns, mirrors and shifts are allowed",what,j,i)
+        else
+            return k, t
+        end
+    end
+    local lattice = specification.lattice
+    if type(lattice) == "table" and #lattice > 0 then
+        local a, b = lattice[1], lattice[2]
+        if type(a) ~= "table" or type(b) ~= "table" then
+            problem("a lattice needs two vectors")
+            return problems
+        elseif a[1]*b[2] - a[2]*b[1] == 0 then
+            problem("the two vectors of the lattice are parallel")
+            return problems
+        end
+        local list, period = specification.period, { }
+        if type(list) == "table" and #list > 0 then
+            for j=1,#list do
+                local k, t = placement("tile",j," of the period",list[j])
+                if not k then
+                    return problems
+                end
+                period[j] = { k, t }
+            end
+        else
+            for k=1,#prototypes do
+                period[k] = { k, identity }
+            end
+        end
+        family.inflation = 2
+        family.lattice   = true
+        family.pieces    = periodic(prototypes,period,a,b)
+    else
+        local rules     = specification.rules
+        local inflation = tonumber(specification.inflation) or 0
+        if inflation <= 1 then
+            problem("the inflation should be larger than 1")
+            return problems
+        elseif type(rules) ~= "table" then
+            problem("there are no rules")
+            return problems
+        end
+        local pieces = { }
+        for i=1,#prototypes do
+            local list = rules[i]
+            if type(list) ~= "table" or #list == 0 then
+                problem("prototype %i has no rule",i)
+                return problems
+            end
+            local children = { }
+            for j=1,#list do
+                local k, t = placement("child",j," of prototype " .. i,list[j])
+                if not k then
+                    return problems
+                end
+                children[j] = { piece = k, transform = t }
+            end
+            pieces[i] = { points = prototypes[i], prototype = i, children = children }
+        end
+        family.inflation = inflation
+        family.pieces    = pieces
+    end
+    tilings.define(name,family)
+    validate(family,problem)
+    -- Curved prototypes also have to fit their neighbours along their curves.
+    if curved then
+        local _, _, list = tilings.usershapes(family,shapes)
+        for i=1,#list do
+            problems[#problems+1] = list[i]
+        end
+    end
+    if #problems == 0 then
+        report("tiling %a defined, %i prototypes",name,#prototypes)
+    end
+    return problems
+end
+
+-- Shapes of the user for the tiles of a tiling: a closed path per prototype that runs
+-- through the corners of the prototype (in the same order), or one edge from (0,0) to
+-- (1,0) that is put on every edge. The corners are the times where the edges start. A
+-- patch shows whether every edge meets the edge of its neighbour.
+
+local function mapped(knot,p,q) -- from the frame with (0,0) at p and (1,0) at q
+    local dx, dy = q[1] - p[1], q[2] - p[2]
+    return {
+        p[1] + knot[1]*dx - knot[2]*dy, p[2] + knot[1]*dy + knot[2]*dx,
+        p[1] + knot[3]*dx - knot[4]*dy, p[2] + knot[3]*dy + knot[4]*dx,
+        p[1] + knot[5]*dx - knot[6]*dy, p[2] + knot[5]*dy + knot[6]*dx,
+    }
+end
+
+local function edged(polygon,edge)
+    local knots   = { cycle = true }
+    local corners = { }
+    local n, m    = #polygon, #edge - 1
+    for i=1,n do
+        local p, q = polygon[i], polygon[i % n + 1]
+        corners[i] = #knots
+        for j=1,m do
+            knots[#knots+1] = mapped(edge[j],p,q)
+        end
+        -- a corner gets its left control from the end of the edge before it
+        local last = mapped(edge[m+1],polygon[(i-2) % n + 1],p)
+        local k    = knots[#knots-m+1]
+        k[3], k[4] = last[3], last[4]
+    end
+    corners[n+1] = #knots
+    return knots, corners
+end
+
+local function reversed(knots)
+    local result = { cycle = true }
+    local n      = #knots
+    for i=1,n do
+        local k = knots[n-i+1]
+        result[i] = { k[1], k[2], k[5], k[6], k[3], k[4] }
+    end
+    return result
+end
+
+local function cornered(knots,polygon) -- the knots from the first corner on, and the times of the corners
+    local n = #knots
+    local function at(k,p)
+        return abs(k[1] - p[1]) < 1e-6 and abs(k[2] - p[2]) < 1e-6
+    end
+    for _, list in ipairs { knots, reversed(knots) } do
+        local first
+        for j=1,n do
+            if at(list[j],polygon[1]) then
+                first = j
+                break
+            end
+        end
+        if first then
+            local rotated = { cycle = true }
+            for j=1,n do
+                rotated[j] = list[(first + j - 2) % n + 1]
+            end
+            local corners = { 0 }
+            local j       = 1
+            for i=2,#polygon do
+                repeat
+                    j = j + 1
+                until j > n or at(rotated[j],polygon[i])
+                if j > n then
+                    corners = false
+                    break
+                end
+                corners[i] = j - 1
+            end
+            if corners then
+                corners[#polygon+1] = n
+                return rotated, corners
+            end
+        end
+    end
+end
+
+local function distance(points,line) -- the largest distance of the points to the polyline
+    local worst = 0
+    for i=1,#points do
+        local x, y = points[i][1], points[i][2]
+        local d    = huge
+        for j=1,#line-1 do
+            local p, q = line[j], line[j+1]
+            local dx, dy = q[1] - p[1], q[2] - p[2]
+            local l = dx*dx + dy*dy
+            local f = l > 0 and ((x - p[1])*dx + (y - p[2])*dy)/l or 0
+            if f < 0 then f = 0 elseif f > 1 then f = 1 end
+            local ex, ey = p[1] + f*dx - x, p[2] + f*dy - y
+            local e = ex*ex + ey*ey
+            if e < d then
+                d = e
+            end
+        end
+        worst = max(worst,d)
+    end
+    return sqrt(worst)
+end
+
+function tilings.usershapes(family,list,edge,moving) -- moving: jitter or a warp
+    local prototypes = family.prototypes
+    local shapes     = { }
+    local corners    = { }
+    local problems   = { }
+    local function problem(fmt,...)
+        local s = format(fmt,...)
+        problems[#problems+1] = s
+        report("tiling %a: %s",family.name,s)
+    end
+    if edge then
+        if abs(edge[1][1]) > 1e-6 or abs(edge[1][2]) > 1e-6 or abs(edge[#edge][1] - 1) > 1e-6 or abs(edge[#edge][2]) > 1e-6 then
+            problem("an edge has to run from (0,0) to (1,0)")
+            return shapes, corners, problems
+        end
+        for k=1,#prototypes do
+            shapes[k], corners[k] = edged(prototypes[k],edge)
+            shapes[k] = straightened(shapes[k])
+        end
+    else
+        for k=1,#prototypes do
+            local knots = list[k]
+            if knots then
+                local rotated, c = cornered(straightened(knots),prototypes[k])
+                if rotated then
+                    shapes[k], corners[k] = rotated, c
+                else
+                    problem("shape %i does not run through the corners of prototype %i in order, the prototype is used",k,k)
+                end
+            end
+        end
+        if #list > #prototypes then
+            problem("there are %i shapes but only %i prototypes",#list,#prototypes)
+        end
+    end
+    -- The edges of all tiles of a patch, each matched with the edge of its neighbour.
+    -- Jitter and warps move the knots of a path, so both sides of a shared edge need the
+    -- same knots, not only the same curve. Sides with the same knots are sampled at the
+    -- same points, others are sampled finer, as their samples lie elsewhere on the curve.
+    -- The patch and the distance that counts as a misfit are measured in edges, so that
+    -- the check does not depend on the size of the coordinates.
+    local function along(knots,first,last,t,steps) -- an edge, sampled and placed
+        local points = sampled(knots,first + 1,last + 1,steps)
+        for j=1,#points do
+            points[j] = { apply(t,points[j][1],points[j][2]) }
+        end
+        return points
+    end
+    local knotsof  = { } -- per prototype: its shape, that of the family, or its polygon
+    for k=1,#prototypes do
+        knotsof[k] = shapes[k] or family.shapes and family.shapes[k] or polygonknots(prototypes[k])
+    end
+    local w        = 4 * family.edgelength
+    local result   = tilings.generate { family = family, box = { -w, -w, w, w } }
+    local edges    = { }
+    local worst    = { }
+    local split    = { }
+    local mirrored = false
+    for i=1,result.n do
+        local tile  = result[i]
+        local k, t  = tile[1], tile[3]
+        local knots = knotsof[k]
+        local c     = corners[k]
+        local n     = #prototypes[k]
+        mirrored = mirrored or determinant(t) < 0
+        for e=1,n do
+            local first   = c and c[e] or e-1
+            local last    = c and c[e+1] or e
+            local side    = k .. " " .. e
+            local points  = along(knots,first,last,t,16)
+            local knotted = { }
+            for j=first,last do
+                local q = knots[j % #knots + 1]
+                knotted[#knotted+1] = edgekey(apply(t,q[1],q[2]))
+            end
+            sort(knotted)
+            knotted = concat(knotted," ")
+            local a = edgekey(points[1][1],points[1][2])
+            local b = edgekey(points[#points][1],points[#points][2])
+            local key = a < b and (a .. "|" .. b) or (b .. "|" .. a)
+            local other = edges[key]
+            if other then
+                local p, q = points, other.points
+                if knotted ~= other.knotted then
+                    split[side], split[other.side] = true, true
+                    p = along(knots,first,last,t,64)
+                    q = along(other.knots,other.first,other.last,other.t,64)
+                end
+                local d = max(distance(p,q),distance(q,p))
+                worst[side] = max(worst[side] or 0,d)
+                worst[other.side] = max(worst[other.side] or 0,d)
+                edges[key] = nil
+            else
+                edges[key] = {
+                    side = side, points = points, knotted = knotted,
+                    knots = knots, first = first, last = last, t = t,
+                }
+            end
+        end
+    end
+    local function ranges(list) -- runs of edges as ranges: 1-3, 5
+        local r, i = { }, 1
+        while i <= #list do
+            local j = i
+            while j < #list and list[j+1] == list[j] + 1 do
+                j = j + 1
+            end
+            r[#r+1] = i == j and tostring(list[i]) or (list[i] .. "-" .. list[j])
+            i = j + 1
+        end
+        return (#list == 1 and "edge " or "edges ") .. concat(r,", ")
+    end
+    local bad = false
+    for k=1,#prototypes do
+        local list, most, cracks = { }, 0, { }
+        local polygon = prototypes[k]
+        local n       = #polygon
+        for e=1,n do
+            local d    = worst[k .. " " .. e]
+            local p, q = polygon[e], polygon[e % n + 1]
+            if d and d > 1e-3 * sqrt((q[1] - p[1])^2 + (q[2] - p[2])^2) then
+                list[#list+1] = e
+                most = max(most,d)
+            elseif moving and split[k .. " " .. e] then
+                cracks[#cracks+1] = e
+            end
+        end
+        if #list > 0 then
+            problem("the shape of prototype %i does not fit along %s (edge i runs from corner i), it is up to %.3g away from its neighbours",
+                k,ranges(list),most)
+            bad = true
+        end
+        if #cracks > 0 then
+            problem("the shape of prototype %i is split differently from its neighbours along %s, so jitter and warps can open it",
+                k,ranges(cracks))
+        end
+    end
+    if bad and edge then
+        problem("an edge fits its neighbour when it is symmetric about its middle")
+    end
+    if bad and mirrored then
+        problem("this tiling has mirrored tiles, so an edge also has to fit its own mirror image")
+    end
+    return shapes, corners, problems
+end
+
+-- The MetaPost end. A tiling is generated by lmt_tiling and kept under its name, and the
+-- accessors fetch its tiles. Transforms and shapes are scaled to the unit, prototypes
+-- stay in tile units. The parameters are normalized in place (level, supertiles,
+-- coloring, colorlevel, curved, gap, fillcolors, decorationcolors), as the drawing macro
+-- reads them back from there.
+
+if mp then
+
+    local getparameterset = metapost.getparameterset
+    local registerscript  = metapost.registerscript
+    local registerdirect  = metapost.registerdirect
+
+    local scanstring      = mp.scan.string
+    local scaninteger     = mp.scan.integer
+    local injectpath      = mp.inject.path
+    local injecttransform = mp.inject.transform
+    local injectpair      = mp.inject.pair
+
+    local cache = { }
+
+    -- The type of a supertile is the class of its piece (given as data, where a piece of a
+    -- lattice is a period) or its name (given as code). Its class, the one that colors
+    -- it, is that of the prototype of its piece, or that of its name.
+
+    local function supertype(family,kind)
+        local pieces = family.pieces
+        if pieces then
+            local piece = pieces[kind]
+            return piece.prototype and family.classes[piece.prototype] or "period"
+        else
+            return kind
+        end
+    end
+
+    local function superclass(family,kind)
+        local pieces = family.pieces
+        if pieces then
+            local piece = pieces[kind]
+            return piece and (piece.prototype or 1) or 0 -- a period of a lattice has none
+        else
+            return family.typeclasses[kind] or 0
+        end
+    end
+
+    -- The window in tile units: its box, and its polygon when it is a path.
+
+    local function getwindow(p,unit)
+        local path = p.path
+        local llx, lly, urx, ury, polygon
+        if type(path) == "table" and #path > 0 then
+            llx, lly, urx, ury = huge, huge, -huge, -huge
+            for i=1,#path do
+                local k = path[i]
+                for j=1,5,2 do
+                    local x, y = k[j], k[j+1]
+                    llx, lly, urx, ury = min(llx,x), min(lly,y), max(urx,x), max(ury,y)
+                end
+            end
+            polygon = sampled(path,1,#path+1,8)
+            for i=1,#polygon do
+                local q = polygon[i]
+                q[1], q[2] = q[1]/unit, q[2]/unit
+            end
+        else
+            local w, h = (p.width or 0)/2, (p.height or 0)/2
+            llx, lly, urx, ury = -w, -h, w, h
+        end
+        return { llx/unit, lly/unit, urx/unit, ury/unit }, polygon
+    end
+
+    -- The levels whose supertiles are recorded: those whose borders are drawn and the one
+    -- that colors the tiles; the entries of supertiles are completed on the way. A
+    -- substitution given as data (not a lattice, whose tiles stick out of its cells), or
+    -- a family with outlines in its levels, draws borders as outlines, otherwise along
+    -- the tiles. With jitter or a warp all draw along the tiles: these move the corners
+    -- of an outline, but not those of the tiles along it.
+
+    local function marked(p,family)
+        local pieces   = family.pieces
+        local entries  = p.supertiles
+        local outlines = (pieces and not family.lattice or not pieces and family.levels[0][family.anchor.start].outline)
+            and (p.jitter or 0) == 0 and (p.warp or "") == ""
+        local list     = { }
+        local seen     = { }
+        local function record(level) -- once, also when borders and coloring want it
+            if not seen[level] then
+                seen[level]   = true
+                list[#list+1] = level
+            end
+        end
+        if type(entries) == "table" then
+            for i=1,#entries do
+                local e = entries[i]
+                if type(e) ~= "table" then
+                    e = { level = e } -- a level alone
+                    entries[i] = e
+                end
+                e.level = floor(tonumber(e.level) or 1)
+                if e.boundary ~= "tiles" then
+                    e.boundary = outlines and "outline" or "tiles"
+                end
+                e.rulethickness = e.rulethickness or 3 * (p.rulethickness or 0)
+                e.drawcolor     = e.drawcolor or p.drawcolor
+                record(e.level)
+            end
+        end
+        if p.coloring == "supertile" then
+            p.colorlevel = max(0,floor(tonumber(p.colorlevel) or 1))
+            record(p.colorlevel)
+        end
+        if p.level > 0 then
+            for i=#list,1,-1 do
+                if list[i] > p.level then
+                    report("no supertiles of level %i in one of level %i",list[i],p.level)
+                    remove(list,i)
+                end
+            end
+            if p.coloring == "supertile" and p.colorlevel > p.level then
+                p.coloring = "class"
+            end
+        end
+        return list
+    end
+
+    local function generate()
+        local start  = clock()
+        local p      = getparameterset("tiling")
+        local name   = p.name or "tiling"
+        local family = families[p.alternative]
+        if family and family.select then
+            family = family.select(p)
+        end
+        local unit   = p.unit or 0
+        local found  = { n = 0 }
+        p.level      = max(0,floor(tonumber(p.level) or 0))
+        cache[name]  = nil -- an error below must not leave the tiles of an older graphic
+        if not family then
+            report("unknown alternative %a",p.alternative)
+            p.supertiles = { }
+        elseif unit <= 0 then
+            report("the unit should be positive")
+            p.supertiles = { }
+        else
+            local box, polygon = getwindow(p,unit)
+            -- Shapes of the user replace the prototypes; they are checked on a patch.
+            local shapes, corners
+            if p.edge or type(p.shapes) == "table" and #p.shapes > 0 then
+                shapes, corners = tilings.usershapes(family,p.shapes or { },p.edge,(p.jitter or 0) > 0 or (p.warp or "") ~= "")
+                if not next(shapes) then
+                    shapes, corners = nil, nil
+                end
+            end
+            -- Tiles are taken from a bit more than the window: a line sticks out by half its
+            -- width, jitter moves both coordinates of a point by at most its amount, shapes
+            -- reach out of their prototypes, and a warp that pulls tiles in needs the margin
+            -- given.
+            local margin = ((p.rulethickness or 0) + sqrt(2)*(p.jitter or 0) + (p.margin or 0)) / unit
+                + max(family.reach or 0,shapes and reach(family.prototypes,shapes) or 0)
+            local wants  = p.supertile
+            local pieces = family.pieces
+            local piece  = 1
+            if family.window then
+                -- A tiling without supertiles (the multigrid) makes its own window.
+                if p.level > 0 or p.coloring == "supertile" or (type(p.supertiles) == "table" and #p.supertiles > 0) then
+                    report("alternative %a has no supertiles",p.alternative)
+                end
+                p.level      = 0
+                p.supertiles = { }
+                if p.coloring == "supertile" then
+                    p.coloring = "class"
+                end
+                found = tilings.generate {
+                    family  = family,
+                    box     = box,
+                    margin  = margin,
+                    offsets = p.offsets,
+                }
+            else
+                local missing = wants and wants ~= ""
+                if not pieces then
+                    if family.levels[0][wants] then
+                        piece, missing = wants, false
+                    else
+                        piece = family.anchor.start
+                    end
+                elseif missing then
+                    for i=1,#pieces do
+                        if supertype(family,i) == wants then
+                            piece, missing = i, false
+                            break
+                        end
+                    end
+                end
+                if missing and p.level > 0 then
+                    report("alternative %a has no supertile %a",p.alternative,wants)
+                end
+                local list = marked(p,family)
+                found = tilings.generate {
+                    family = family,
+                    box    = box,
+                    margin = margin,
+                    level  = p.level,
+                    piece  = piece,
+                    marks  = list,
+                }
+            end
+            found.shapes, found.corners = shapes, corners
+            if not p.clip and found.level and p.level <= 0 then
+                tilings.centered(found,box,polygon)
+            end
+            local colors = p.fillcolors
+            if type(colors) ~= "table" or #colors == 0 then
+                p.fillcolors = family.colors
+            end
+            -- The tiles of each fill color, as the drawing takes them: one path per color.
+            -- The color follows the class of a tile or that of its supertile; without
+            -- fills all tiles are one group, for their edges.
+            local coloring = p.coloring
+            local filled   = coloring == "class" or coloring == "supertile"
+            local nf       = filled and #p.fillcolors or 1
+            local supers   = coloring == "supertile" and found.supers and found.supers[p.colorlevel]
+            local fills    = { }
+            for c=1,nf do
+                fills[c] = { }
+            end
+            for i=1,found.n do
+                local class = 1
+                if coloring == "class" then
+                    class = found[i][2]
+                elseif coloring == "supertile" then
+                    local j = supers and supers.of[i]
+                    class = j and superclass(family,supers[j][1]) or 0
+                end
+                local list = fills[(class - 1) % nf + 1]
+                list[#list+1] = i
+            end
+            found.fills = fills
+            if p.decoration and p.decoration ~= "" then
+                local decorations = family.decorations
+                found.decorations = decorations and decorations[p.decoration]
+                if not found.decorations then
+                    report("alternative %a has no decoration %a",p.alternative,p.decoration)
+                end
+                local colors = p.decorationcolors
+                if type(colors) ~= "table" or #colors == 0 then
+                    colors = family.decorationcolors
+                    p.decorationcolors = colors and colors[p.decoration] or { "black" }
+                end
+            end
+        end
+        -- Curved edges only exist for a family that has them (curved is not preset, so
+        -- that a family can have its own default), and shapes of the user replace them.
+        if not family or family.curved == nil or found.shapes then
+            p.curved = false
+        elseif p.curved == nil then
+            p.curved = family.curved
+        end
+        if (p.gap or 0) > 0 and (found.shapes or family and family.curvedshapes) then
+            report("a gap needs straight edges, it is ignored")
+            p.gap = 0
+        end
+        found.unit  = unit
+        cache[name] = found
+        report("alternative %a, level %i, %i tiles, %0.3f seconds",p.alternative,found.level or 0,found.n,clock() - start)
+    end
+
+    local function gettile()
+        local found = cache[scanstring()]
+        local index = scaninteger()
+        return found, found and found[index]
+    end
+
+    registerscript("tiling_generate", generate)
+
+    registerdirect("tilingcount", function()
+        local found = cache[scanstring()]
+        return found and found.n or 0
+    end)
+
+    registerdirect("tilingkind", function()
+        local _, tile = gettile()
+        return tile and tile[1] or 0
+    end)
+
+    registerdirect("tilingclass", function()
+        local _, tile = gettile()
+        return tile and tile[2] or 0
+    end)
+
+    registerdirect("tilinglabel", function()
+        local found, tile = gettile()
+        return tile and found.family.classes[tile[2]] or ""
+    end)
+
+    registerdirect("tilingtransform", function()
+        local found, tile = gettile()
+        if tile then
+            local t, u = tile[3], found.unit
+            injecttransform(u*t[1],u*t[2],u*t[3],u*t[4],u*t[5],u*t[6])
+        else
+            injecttransform(0,0,1,0,0,1)
+        end
+    end)
+
+    registerdirect("tilingshape", function()
+        local found, tile = gettile()
+        local path = { cycle = true }
+        if tile then
+            local t, u   = tile[3], found.unit
+            local points = found.family.prototypes[tile[1]]
+            for i=1,#points do
+                local x, y = apply(t,points[i][1],points[i][2])
+                path[i] = { u*x, u*y }
+            end
+        else
+            path[1] = { 0, 0 }
+        end
+        injectpath(path)
+    end)
+
+    -- The tiles of a fill color: name color index, in the order of the tiles.
+
+    local function getfill()
+        local found = cache[scanstring()]
+        local color = scaninteger()
+        return found and found.fills and found.fills[color]
+    end
+
+    registerdirect("tilingfillcount", function()
+        local list = getfill()
+        return list and #list or 0
+    end)
+
+    registerdirect("tilingfilltile", function()
+        local list  = getfill()
+        local index = scaninteger()
+        return list and list[index] or 0
+    end)
+
+    -- Supertiles: name level index. A supertile is a piece (given as data) or a name
+    -- (given as code), its class is the class that colors it.
+
+    local function getsupers()
+        local found  = cache[scanstring()]
+        local level  = scaninteger()
+        return found, found and found.supers and found.supers[level], level
+    end
+
+    registerdirect("tilingsupercount", function()
+        local _, supers = getsupers()
+        return supers and supers.n or 0
+    end)
+
+    registerdirect("tilingsuper", function() -- the supertile of a tile
+        local _, supers = getsupers()
+        local index = scaninteger()
+        return supers and supers.of[index] or 0
+    end)
+
+    registerdirect("tilingsuperclass", function()
+        local found, supers = getsupers()
+        local index = scaninteger()
+        local super = supers and supers[index]
+        return super and superclass(found.family,super[1]) or 0
+    end)
+
+    registerdirect("tilingsupertype", function()
+        local found, supers = getsupers()
+        local index = scaninteger()
+        local super = supers and supers[index]
+        return super and supertype(found.family,super[1]) or ""
+    end)
+
+    -- An outline of a half has two sides: the third one is shared with its twin.
+
+    registerdirect("tilingsuperoutline", function()
+        local found, supers, level = getsupers()
+        local index = scaninteger()
+        local super = supers and supers[index]
+        local path  = { }
+        if super then
+            local family  = found.family
+            local outline = family.levels[level][super[1]].outline
+            if outline then
+                local t, u   = super[2], found.unit
+                local pieces = family.pieces
+                local order  = { }
+                if pieces and pieces[super[1]].half then
+                    order = { 3, 1, 2 }
+                else
+                    for i=1,#outline do
+                        order[i] = i
+                    end
+                    path.cycle = true
+                end
+                for i=1,#order do
+                    local p    = outline[order[i]]
+                    local x, y = apply(t,p[1],p[2])
+                    path[i] = { u*x, u*y }
+                end
+            end
+        end
+        if #path == 0 then
+            path[1] = { 0, 0 }
+        end
+        injectpath(path)
+    end)
+
+    -- Borders: name level index, a border is a pair: the tile and its edge.
+
+    registerdirect("tilingbordercount", function()
+        local found, supers, level = getsupers()
+        return supers and tilings.borders(found,level).n or 0
+    end)
+
+    registerdirect("tilingborder", function()
+        local found, supers, level = getsupers()
+        local index  = scaninteger()
+        local border = supers and tilings.borders(found,level)[index]
+        injectpair(border and border[1] or 0,border and border[2] or 0)
+    end)
+
+    -- Decorations: name kind index, the paths of the decoration the tiling was made
+    -- with, in the frame of the prototype.
+
+    local function getdecoration()
+        local found = cache[scanstring()]
+        local kind  = scaninteger()
+        local list  = found and found.decorations
+        return list and list[kind]
+    end
+
+    registerdirect("tilingdecorations", function()
+        local list = getdecoration()
+        return list and #list or 0
+    end)
+
+    registerdirect("tilingdecoration", function()
+        local list  = getdecoration()
+        local index = scaninteger()
+        local d     = list and list[index]
+        injectpath(d and d.path or { { 0, 0 } })
+    end)
+
+    registerdirect("tilingdecorationclass", function()
+        local list  = getdecoration()
+        local index = scaninteger()
+        local d     = list and list[index]
+        return d and d.class or 0
+    end)
+
+    registerdirect("tilingprototypes", function()
+        local found = cache[scanstring()]
+        return found and found.family and #found.family.paths or 0
+    end)
+
+    -- A prototype is the shape of the user if there is one, else the shape of a tiling
+    -- of the user, else the polygon.
+
+    registerdirect("tilingprototype", function()
+        local found  = cache[scanstring()]
+        local index  = scaninteger()
+        local family = found and found.family
+        injectpath(
+            family and (found.shapes and found.shapes[index] or family.shapes and family.shapes[index] or family.paths[index])
+            or { { 0, 0 }, cycle = true }
+        )
+    end)
+
+    -- The average of the corners of a tile: inside the tiles of the module (the spectre is
+    -- even star-shaped around it), but not necessarily inside a tile of the user.
+
+    registerdirect("tilingcenter", function()
+        local found, tile = gettile()
+        if tile then
+            local c    = found.family.centers[tile[1]]
+            local x, y = apply(tile[3],c[1],c[2])
+            injectpair(found.unit*x,found.unit*y)
+        else
+            injectpair(0,0)
+        end
+    end)
+
+    -- The time on a prototype where its corner i is, the last one being its end.
+
+    registerdirect("tilingcorner", function()
+        local found   = cache[scanstring()]
+        local kind    = scaninteger()
+        local index   = scaninteger()
+        local corners = found and found.corners and found.corners[kind]
+        return corners and corners[index] or index - 1
+    end)
+
+    -- A tiling of the user, defined by lmt_definetiling.
+
+    registerscript("tiling_define", function()
+        local p = getparameterset("definetiling")
+        tilings.userdefine(p.name,p)
+    end)
+
+end

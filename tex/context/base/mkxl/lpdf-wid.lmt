@@ -238,12 +238,14 @@ local tobesavedobjrefs  = utilities.storage.allocate()
 local collectedobjrefs  = utilities.storage.allocate()
 local permitted         = true
 local enabled           = true
+local blobs             = true -- forced ones, like mathml, which are no pdf/a files
 
 function codeinjections.setattachmentsupport(option)
     if option == false then
         permitted = false
         enabled   = false
     end
+    blobs = option == true -- "pdfa" permits only pdf/a attachments
 end
 
 local fileobjreferences = {
@@ -294,7 +296,9 @@ local hashed = sha2.HEX256
 local shared = table.setmetatableindex("table")
 
 function codeinjections.embedfile(specification)
-    if enabled or specification.force then
+    if specification.force and not blobs then
+        -- not permitted by the format, so also not when forced
+    elseif enabled or specification.force then
         local data      = specification.data
         local filename  = specification.file
         local name      = specification.name or ""

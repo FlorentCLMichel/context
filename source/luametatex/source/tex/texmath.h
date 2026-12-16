@@ -181,6 +181,11 @@ typedef enum math_parameters {
     math_parameter_delimiter_shortfall,
     math_parameter_delimiter_extend_margin,
     /* */
+    math_parameter_top_left_kern_bottom,
+    math_parameter_top_right_kern_bottom,
+    math_parameter_bottom_left_kern_top,
+    math_parameter_bottom_right_kern_top,
+    /* */
     /*tex This is overkill as we now set them per style. */
     /* */
     math_parameter_over_line_variant,
@@ -470,6 +475,10 @@ Hans) overhauled the math engine.
 \NC DelimiterPercent                  \NC           \NC \NC \NR     
 \NC DelimiterShortfall                \NC           \NC \NC \NR     
 \NC DelimiterExtendMargin             \NC           \NC \NC \NR
+\NC TopLeftKernBottom                 \NC undefined \NC \NC \NR
+\NC TopRightKernBottom                \NC undefined \NC \NC \NR
+\NC BottomLeftKernTop                 \NC undefined \NC \NC \NR
+\NC BottomRightKernTop                \NC undefined \NC \NC \NR
 \stoptabulate
 
 */
@@ -569,6 +578,10 @@ typedef enum math_parameter_codes {
     DelimiterDisplayPercent,                       
     DelimiterDisplayShortfall,
     DelimiterExtendMargin,
+    TopLeftKernBottom,
+    TopRightKernBottom,
+    BottomLeftKernTop,
+    BottomRightKernTop,
     /* done */
     math_parameter_last_code,
 } math_parameter_codes;
@@ -637,6 +650,13 @@ extern scaled   tex_get_math_quad_size_unscaled  (int size);
 extern void     tex_initialize_math              (void);
 extern void     tex_initialize_math_spacing      (void);
 
+extern void     tex_set_mathatom_matcher         (void);
+extern void     tex_set_mathradical_matcher      (void);
+extern void     tex_set_mathaccent_matcher       (void);
+extern void     tex_set_mathdiscretionary_matcher(void);
+extern void     tex_set_mathfraction_matcher     (void);
+extern void     tex_set_mathfence_matcher        (void);
+
 extern void     tex_set_display_styles           (halfword code, halfword value, halfword level, halfword indirect);
 extern void     tex_set_text_styles              (halfword code, halfword value, halfword level, halfword indirect);
 extern void     tex_set_main_styles              (halfword code, halfword value, halfword level, halfword indirect);
@@ -650,7 +670,7 @@ extern void     tex_set_cramped_styles           (halfword code, halfword value,
 extern void     tex_reset_all_styles             (halfword level);
 
 extern void     tex_dump_math_data               (dumpstream f);
-extern void     tex_undump_math_data             (dumpstream f);
+extern void     tex_undump_math_data             (undumpstream f);
 extern void     tex_unsave_math_data             (int level);
 
 extern void     tex_math_copy_char_data          (halfword target, halfword source, int wipelist);

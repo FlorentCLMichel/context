@@ -6,7 +6,7 @@ return {
     license   = "see context related readme files",
     features  = {
         version      = 1.6,
-        format       = "PDF/X-4p",
+        format       = "PDF/X-4",
         xmpfile      = "lpdf-pdx.xml",
         intent       = "GTS_PDFX",
         gray         = true,
@@ -16,7 +16,6 @@ return {
         spot         = true,
         cielab       = true,
         internal     = true,
-        external     = true,
         intents      = true,
         layers       = true,
         transparency = true,
@@ -33,7 +32,7 @@ return {
                 "xml://rdf:RDF/pdfaid-placeholder",
 [[
 <rdf:Description rdf:about='' xmlns:pdfxid='http://www.npes.org/pdfx/ns/id/'>
-      <pdfxid:GTS_PDFXVersion>PDF/X-4p</pdfxid:GTS_PDFXVersion>
+      <pdfxid:GTS_PDFXVersion>PDF/X-4</pdfxid:GTS_PDFXVersion>
     </rdf:Description>
 ]]
             },

@@ -680,6 +680,71 @@ local function checkconversion(specification)
     end
 end
 
+-- A named instance comes from a name: lookup or from the instance feature, and the axis
+-- feature goes on top of it (as css does with font-variation-settings), so instance=bold
+-- and axis={slnt=-7.5} give "bold,slnt=-7.5" (see font-dsp). Names are cleaned like the
+-- font database does, so "Caption Black" is "captionblack".
+
+local helpers       = otf.readers.helpers
+local cleanname     = helpers.cleanname
+local splitinstance = helpers.splitinstance
+local axistofactors = helpers.axistofactors
+
+local report_variable = logs.reporter("fonts","variable")
+
+local function getinstance(specification,features)
+    local instance = specification.instance or (features and features.instance)
+    local axis     = features and features.axis
+    if type(instance) == "string" and instance ~= "" then
+        instance = cleanname(instance)
+        return axis and (instance .. "," .. axis) or instance
+    else
+        return axis
+    end
+end
+
+-- Unknown names and values are ignored, which is easy to miss, so we report them. The
+-- loaded font is cached, so we check here, every run.
+
+local function checkinstance(rawdata,spec,name)
+    local data = rawdata.resources and rawdata.resources.variabledata
+    local axes = data and data.axis
+    if not axes then
+        return
+    end
+    local instance, axis = splitinstance(spec)
+    if instance then
+        local instances = data.instances or { }
+        local found     = false
+        for i=1,#instances do
+            if cleanname(instances[i].subfamily) == instance then
+                found = true
+                break
+            end
+        end
+        if not found then
+            report_variable("font %a has no instance %a",name,instance)
+        end
+    end
+    if axis then
+        for k, v in next, axistofactors(axis) do
+            local found = false
+            for i=1,#axes do
+                local a = axes[i]
+                if k == a.name or k == a.tag then
+                    found = true
+                    break
+                end
+            end
+            if not found then
+                report_variable("font %a has no axis %a",name,k)
+            elseif type(v) ~= "number" then
+                report_variable("font %a, axis %a: %a is not a number",name,k,v)
+            end
+        end
+    end
+end
+
 local function otftotfm(specification)
     local cache_id = specification.hash
     local tfmdata  = containers.read(constructors.cache,cache_id)
@@ -690,8 +755,11 @@ local function otftotfm(specification)
         local subindex = specification.subindex
         local filename = specification.filename
         local features = specification.features.normal
-        local instance = specification.instance or (features and features.axis)
+        local instance = getinstance(specification,features)
         local rawdata  = otf.load(filename,sub,instance)
+        if instance and rawdata then
+            checkinstance(rawdata,instance,name)
+        end
         if rawdata and next(rawdata) then
             local descriptions = rawdata.descriptions
             rawdata.lookuphash = { } -- to be done

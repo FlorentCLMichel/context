@@ -1956,16 +1956,16 @@ do
                         maxsize = designsize
                     end
                     if designsize >= minsize and designsize <= maxsize then
-                        return minsize, maxsize, designsize
+                        return minsize, maxsize, designsize, fontstyleid
                     end
                 end
             end
-            local minsize, maxsize, designsize = check(tableoffset+feature.offset+feature.parameters)
+            local minsize, maxsize, designsize, fontstyleid = check(tableoffset+feature.offset+feature.parameters)
             if not designsize then
                 -- some old adobe fonts have: tableoffset+feature.parameters and we could
                 -- use some heuristic but why bother ... this extra check will be removed
                 -- some day and/or when we run into an issue
-                minsize, maxsize, designsize = check(tableoffset+feature.parameters)
+                minsize, maxsize, designsize, fontstyleid = check(tableoffset+feature.parameters)
                 if designsize then
                     report("bad size feature in %a, falling back to wrong offset",fontdata.filename or "?")
                 else
@@ -1973,9 +1973,10 @@ do
                 end
             end
             if designsize then
-                fontdata.minsize    = minsize
-                fontdata.maxsize    = maxsize
-                fontdata.designsize = designsize
+                fontdata.minsize     = minsize
+                fontdata.maxsize     = maxsize
+                fontdata.designsize  = designsize
+                fontdata.fontstyleid = fontstyleid
             end
         end
     end

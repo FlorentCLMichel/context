@@ -448,6 +448,92 @@ return {
                 -- ff|t
                 offtrack
             ]]
-        }
+        },
+        -- Here is an update (2026-11-24) identifier by Keith McKay and Claude in the
+        -- perspective of their officedoc project.
+        {
+            -- f|f : plurals of shelfful
+            patterns = {
+                ff = "f|f",
+            },
+            words = [[
+                shelffuls
+                bookshelffuls
+                mantelshelffuls
+            ]],
+        },
+        {
+            -- f|l : forms lang-en lists only in the singular, and halfling
+            patterns = {
+                fl = "f|l",
+            },
+            words = [[
+                halfling
+                halflings
+                halflines
+                rooflines
+                halflives
+                shelflives
+            ]],
+        },
+        {
+            -- f|i : plurals of -fing nouns, and -finess
+            patterns = {
+                fi = "f|i",
+            },
+            words = [[
+                briefings
+                debriefings
+                roofings
+                leafiness
+                beefiness
+                comfiness
+            ]],
+        },
+        {
+            -- f|i : more prefixes for proofing (lang-en has air, child, fire,
+            -- flame, moth, rust, sound, water and weather)
+            patterns = {
+                fi = "f|i",
+            },
+            words = [[
+                proofing
+            ]],
+            prefixes = [[
+                bullet
+                burglar
+                damp
+                fool
+                frost
+                future
+                heat
+                rain
+                shock
+                storm
+                wind
+            ]],
+        },
+        {
+            -- f never joins b, h, j or k (selnolig's rule)
+            substitutions = {
+                fb = "f|b",
+                fh = "f|h",
+                fj = "f|j",
+                fk = "f|k",
+            },
+        },
+        {
+            -- but these keep their ligatures
+            words = [[
+                fjord
+                fjords
+                fjeld
+                fjelds
+                Sognefjord
+                Dovrefjell
+                Kafka
+                Kafkaesque
+            ]],
+        },
     }
 }

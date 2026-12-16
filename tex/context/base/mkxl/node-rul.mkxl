@@ -138,7 +138,7 @@
   {\cdef\currentbar{#1}%
    \advanceby\c_node_rules_level\plusone
    \usebarstyleandcolor\c!foregroundstyle\c!foregroundcolor
-   \edef\p_node_color   {\barparameter\c!color}% todo
+   \edef\p_node_color   {\barparameter\c!color}%
    \edef\p_node_offset  {\barparameter\c!offset}%
    \edef\p_node_continue{\barparameter\c!continue}%
    % better is a dedicated key: up/down .. todo
@@ -742,7 +742,8 @@
      \colo_helpers_direct_activate{\begincsname\??graphiccolor#1\endcsname}%
      \gletcsname\??graphiccolor#1\endcsname\empty
    \fi
-   \hpack \ifzeropt\d_grph_line_offset\else\s!yoffset\d_grph_line_offset\fi
+   \hpack attr \taggedattribute \zerocount % so the tagger makes it an artifact outside the tagged content
+     \ifzeropt\d_grph_line_offset\else\s!yoffset\d_grph_line_offset\fi
      {%\signalcharacter
       \clf_linesegment
         {#1}%

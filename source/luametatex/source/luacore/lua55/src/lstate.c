@@ -213,10 +213,10 @@ static void f_luaopen (lua_State *L, void *ud) {
   global_State *g = G(L);
   UNUSED(ud);
   stack_init(L, L);  /* init stack */
-  init_registry(L, g);
   luaS_init(L);
   luaT_init(L);
   luaX_init(L);
+  init_registry(L, g);
   g->gcstp = 0;  /* allow gc */
   setnilvalue(&g->nilvalue);  /* now state is complete */
   luai_userstateopen(L);
@@ -326,31 +326,19 @@ TStatus luaE_resetthread (lua_State *L, TStatus status) {
 }
 
 
-/*
-** Auxiliary function to call luaE_resetthread in protected mode.
-** That function closes all tbc variables in protected mode, so the
-** only possible "error" is when a tbc variable closes the thread being
-** closed and therefore calls 'luaD_throwbaselevel'; in that case,
-** control goes directly back to the first call to lua_closethread (not
-** to the second), to properly return it.
-*/
-static void resetthread_aux (lua_State *L, void *ud) {
-  TStatus status = *cast(TStatus*, ud);
-  status = luaE_resetthread(L, status);
-  if (status != LUA_OK)
-    luaD_throw(L, status);
-}
-
-
 LUA_API int lua_closethread (lua_State *L, lua_State *from) {
   TStatus status;
   lua_lock(L);
-  L->nCcalls = (from) ? getCcalls(from) : 0;
-  status = luaD_rawrunprotected(L, resetthread_aux, &L->status);
-  /* stack has error message iff there was an error */
-  lua_assert(L->top.p == L->stack.p + (status == LUA_OK ? 1 : 2));
-  if (L == from)  /* closing itself? */
-    luaD_throwbaselevel(L, status);
+  if (L != from) {  /* closing another coroutine? */
+    L->nCcalls = (from) ? getCcalls(from) : 0;
+    status = luaE_resetthread(L, L->status);
+  }
+  else {  /* closing itself */
+    if (!yieldable(L))
+      luaG_runerror(L, "cannot close self when non-yieldable");
+    status = luaE_resetthread(L, L->status);
+    luaD_throw(L, status);  /* jump back to 'resume' */
+  }
   lua_unlock(L);
   return APIstatus(status);
 }

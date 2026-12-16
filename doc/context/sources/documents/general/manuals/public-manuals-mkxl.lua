@@ -143,21 +143,34 @@ return {
             },
         },
         ["mathincontext"] = {
-            status  = "okay", -- work in progress
+            status  = "okay",
             group   = "general/manuals/mkxl",
             runners = {
-             -- "mtxrun --path=mathincontext --script context mathincontext-pagegraphics",
-                "mtxrun --path=mathincontext --script context mathincontext --mode=screen --result=mathincontext-screen",
-                "mtxrun --path=mathincontext --script context mathincontext --mode=paper  --result=mathincontext-paper",
-             -- "mtxrun --path=mathincontext --script context mathincontext --mode=access --result=mathincontext-access",
+                "mtxrun --path=mathincontext --script context mathincontext",
             },
             sources = {
-                -- todo
+                "mathincontext-style",
+                "mathincontext-titlepage",
+                "mathincontext-contents",
+                "mathincontext-introduction",
+                "mathincontext-gettingstarted",
+                "mathincontext-buildingblocks",
+                "mathincontext-keywords",
+                "mathincontext-inlineformulas",
+                "mathincontext-displayedformulas",
+                "mathincontext-labeling",
+                "mathincontext-enunciations",
+                "mathincontext-illustrations",
+                "mathincontext-mathfonts",
+                "mathincontext-meaningful",
+                "mathincontext-miscellaneous",
+                "mathincontext-symbols",
+                "mathincontext-setups",
+                "mathincontext-bibliography",
+                "mathincontext-index",
             },
             results = {
-                "mathincontext/mathincontext-screen.pdf",
-                "mathincontext/mathincontext-paper.pdf",
-             -- "mathincontext/mathincontext-access.pdf",
+                "mathincontext/mathincontext.pdf",
             },
         },
         ["tagging"] = {
@@ -415,6 +428,7 @@ return {
                 "moretocome/moretocome-bordercases.tex",
                 "moretocome/moretocome-optimizations.tex",
                 "moretocome/moretocome-integration.tex",   -- first in the maps
+                "moretocome/moretocome-connected.tex",
             },
             results = {
                 "moretocome/moretocome.pdf",
@@ -610,6 +624,8 @@ return {
                 "svg/svg-lmtx.tex",
                 "svg/svg-lmtx-microsoft.lua",
                 "svg/svg-lmtx-mozilla.lua",
+                "svg/svg-lmtx-context.lua",
+                "svg/svg-lmtx-xahlee.lua",
                 "svg/mozilla-tiger.svg",
                 "svg/svglogo.svg",
             },

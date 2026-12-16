@@ -428,82 +428,89 @@ void tex_line_break(int group_context, int par_context, int display_math)
                 }
             } else {
                 line_break_properties properties = {
-                    .initial_par             = par,
-                    .group_context           = group_context,
-                    .par_context             = par_context,
-                    .tracing_paragraphs      = tracing_paragraphs_par,
-                    .tracing_fitness         = tracing_fitness_par,
-                    .tracing_passes          = tracing_passes_par,
-                    .tracing_raggedness      = tracing_raggedness_par,
-                    .tracing_toddlers        = tracing_toddlers_par,
-                    .tracing_orphans         = tracing_orphans_par,
-                    .paragraph_direction     = par_direction(par),
-                    .paragraph_options       = par_options(par),
-                    .parfill_left_skip       = parfill_left_skip_glue,
-                    .parfill_right_skip      = parfill_right_skip_glue,
-                    .parinit_left_skip       = parinit_left_skip_glue,
-                    .parinit_right_skip      = parinit_right_skip_glue,
-                    .tolerance               = tex_get_par_par(par, par_tolerance_code),
-                    .emergency_stretch       = tex_get_par_par(par, par_emergency_stretch_code),
-                    .emergency_original      = 0, /*tex This one is set afterwards. */
-                    .looseness               = tex_get_par_par(par, par_looseness_code),
-                    .adjust_spacing          = tex_get_par_par(par, par_adjust_spacing_code),
-                    .protrude_chars          = tex_get_par_par(par, par_protrude_chars_code),
-                    .adj_demerits            = tex_get_par_par(par, par_adj_demerits_code),
-                    .line_penalty            = tex_get_par_par(par, par_line_penalty_code),
-                    .last_line_fit           = tex_get_par_par(par, par_last_line_fit_code),
-                    .double_hyphen_demerits  = tex_get_par_par(par, par_double_hyphen_demerits_code),
-                    .final_hyphen_demerits   = tex_get_par_par(par, par_final_hyphen_demerits_code),
-                    .hsize                   = tex_get_par_par(par, par_hsize_code),
-                    .left_skip               = tex_get_par_par(par, par_left_skip_code),
-                    .right_skip              = tex_get_par_par(par, par_right_skip_code),
-                    .emergency_left_skip     = tex_get_par_par(par, par_emergency_left_skip_code),
-                    .emergency_right_skip    = tex_get_par_par(par, par_emergency_right_skip_code),
-                    .pretolerance            = tex_get_par_par(par, par_pre_tolerance_code),
-                    .hang_indent             = tex_get_par_par(par, par_hang_indent_code),
-                    .hang_after              = tex_get_par_par(par, par_hang_after_code),
-                    .par_shape               = tex_get_par_par(par, par_par_shape_code),
-                    .inter_line_penalty      = tex_get_par_par(par, par_inter_line_penalty_code),
-                    .inter_line_penalties    = tex_get_par_par(par, par_inter_line_penalties_code),
-                    .club_penalty            = tex_get_par_par(par, par_club_penalty_code),
-                    .club_penalties          = tex_get_par_par(par, par_club_penalties_code),
-                    .widow_penalty           = tex_get_par_par(par, par_widow_penalty_code),
-                    .widow_penalties         = tex_get_par_par(par, par_widow_penalties_code),
-                    .display_widow_penalty   = tex_get_par_par(par, par_display_widow_penalty_code),
-                    .display_widow_penalties = tex_get_par_par(par, par_display_widow_penalties_code),
-                    .broken_penalties        = tex_get_par_par(par, par_broken_penalties_code),
-                    .toddler_penalties       = tex_get_par_par(par, par_toddler_penalties_code),
-                    .left_twin_demerits      = tex_get_par_par(par, par_left_twin_demerits_code),
-                    .right_twin_demerits     = tex_get_par_par(par, par_right_twin_demerits_code),
-                    .single_line_penalty     = tex_get_par_par(par, par_single_line_penalty_code),
-                    .hyphen_penalty          = tex_get_par_par(par, par_hyphen_penalty_code),
-                    .ex_hyphen_penalty       = tex_get_par_par(par, par_ex_hyphen_penalty_code),
-                    .fitness_classes         = tex_get_par_par(par, par_fitness_classes_code),
-                    .adjacent_demerits       = tex_get_par_par(par, par_adjacent_demerits_code),
-                    .orphan_line_factors     = tex_get_par_par(par, par_orphan_line_factors_code),
-                    .orphan_penalties        = tex_get_par_par(par, par_orphan_penalties_code),
-                    .broken_penalty          = tex_get_par_par(par, par_broken_penalty_code),
-                    .baseline_skip           = tex_get_par_par(par, par_baseline_skip_code),
-                    .line_skip               = tex_get_par_par(par, par_line_skip_code),
-                    .line_skip_limit         = tex_get_par_par(par, par_line_skip_limit_code),
-                    .adjust_spacing_step     = tex_get_par_par(par, par_adjust_spacing_step_code),
-                    .adjust_spacing_shrink   = tex_get_par_par(par, par_adjust_spacing_shrink_code),
-                    .adjust_spacing_stretch  = tex_get_par_par(par, par_adjust_spacing_stretch_code),
-                    .hyphenation_mode        = tex_get_par_par(par, par_hyphenation_mode_code),
-                    .shaping_penalties_mode  = tex_get_par_par(par, par_shaping_penalties_mode_code),
-                    .shaping_penalty         = tex_get_par_par(par, par_shaping_penalty_code),
-                    .emergency_extra_stretch = tex_get_par_par(par, par_emergency_extra_stretch_code),
-                    .par_passes              = line_break_passes_par > 0 ? tex_get_par_par(par, par_par_passes_code) : 0,
-                    .line_snapping           = tex_get_par_par(par, par_line_snapping_code),
-                    .line_break_checks       = tex_get_par_par(par, par_line_break_checks_code),
-                    .extra_hyphen_penalty    = 0,
-                    .line_break_optional     = line_break_optional_par, /* hm, why different than above */
-                    .math_penalty_factor     = 0,
-                    .sf_factor               = 0,
-                    .sf_stretch_factor       = 0,
-                    .max_adj_demerits        = 0,
-                    .raggedness              = 0,
-                    .par_fill_mode           = tex_get_par_par(par, par_par_fill_mode_code),
+                    .initial_par                = par,
+                    .group_context              = group_context,
+                    .par_context                = par_context,
+                    .tracing_paragraphs         = tracing_paragraphs_par,
+                    .tracing_fitness            = tracing_fitness_par,
+                    .tracing_passes             = tracing_passes_par,
+                    .tracing_raggedness         = tracing_raggedness_par,
+                    .tracing_toddlers           = tracing_toddlers_par,
+                    .tracing_orphans            = tracing_orphans_par,
+                    .paragraph_direction        = par_direction(par),
+                    .paragraph_options          = par_options(par),
+                    .parfill_left_skip          = parfill_left_skip_glue,
+                    .parfill_right_skip         = parfill_right_skip_glue,
+                    .parinit_left_skip          = parinit_left_skip_glue,
+                    .parinit_right_skip         = parinit_right_skip_glue,
+                    .tolerance                  = tex_get_par_par(par, par_tolerance_code),
+                    .emergency_stretch          = tex_get_par_par(par, par_emergency_stretch_code),
+                    .emergency_original         = 0, /*tex This one is set afterwards. */
+                    .looseness                  = tex_get_par_par(par, par_looseness_code),
+                    .adjust_spacing             = tex_get_par_par(par, par_adjust_spacing_code),
+                    .protrude_chars             = tex_get_par_par(par, par_protrude_chars_code),
+                    .protrusion_factor          = tex_get_par_par(par, par_protrusion_factor_code),
+                    .adj_demerits               = tex_get_par_par(par, par_adj_demerits_code),
+                    .line_penalty               = tex_get_par_par(par, par_line_penalty_code),
+                    .last_line_fit              = tex_get_par_par(par, par_last_line_fit_code),
+                    .double_hyphen_demerits     = tex_get_par_par(par, par_double_hyphen_demerits_code),
+                    .final_hyphen_demerits      = tex_get_par_par(par, par_final_hyphen_demerits_code),
+                    .hsize                      = tex_get_par_par(par, par_hsize_code),
+                    .left_skip                  = tex_get_par_par(par, par_left_skip_code),
+                    .right_skip                 = tex_get_par_par(par, par_right_skip_code),
+                    .emergency_left_skip        = tex_get_par_par(par, par_emergency_left_skip_code),
+                    .emergency_right_skip       = tex_get_par_par(par, par_emergency_right_skip_code),
+                    .pretolerance               = tex_get_par_par(par, par_pre_tolerance_code),
+                    .hang_indent                = tex_get_par_par(par, par_hang_indent_code),
+                    .hang_after                 = tex_get_par_par(par, par_hang_after_code),
+                    .par_shape                  = tex_get_par_par(par, par_par_shape_code),
+                    .inter_line_penalty         = tex_get_par_par(par, par_inter_line_penalty_code),
+                    .inter_line_penalties       = tex_get_par_par(par, par_inter_line_penalties_code),
+                    .club_penalty               = tex_get_par_par(par, par_club_penalty_code),
+                    .club_penalties             = tex_get_par_par(par, par_club_penalties_code),
+                    .widow_penalty              = tex_get_par_par(par, par_widow_penalty_code),
+                    .widow_penalties            = tex_get_par_par(par, par_widow_penalties_code),
+                    .display_widow_penalty      = tex_get_par_par(par, par_display_widow_penalty_code),
+                    .display_widow_penalties    = tex_get_par_par(par, par_display_widow_penalties_code),
+                    .broken_penalties           = tex_get_par_par(par, par_broken_penalties_code),
+                    .toddler_penalties          = tex_get_par_par(par, par_toddler_penalties_code),
+                    .left_twin_demerits         = tex_get_par_par(par, par_left_twin_demerits_code),
+                    .right_twin_demerits        = tex_get_par_par(par, par_right_twin_demerits_code),
+                    .single_line_penalty        = tex_get_par_par(par, par_single_line_penalty_code),
+                    .hyphen_penalty             = tex_get_par_par(par, par_hyphen_penalty_code),
+                    .ex_hyphen_penalty          = tex_get_par_par(par, par_ex_hyphen_penalty_code),
+                    .fitness_classes            = tex_get_par_par(par, par_fitness_classes_code),
+                    .adjacent_demerits          = tex_get_par_par(par, par_adjacent_demerits_code),
+                    .hyphen_demerits            = tex_get_par_par(par, par_hyphen_demerits_code),
+                    .orphan_line_factors        = tex_get_par_par(par, par_orphan_line_factors_code),
+                    .orphan_penalties           = tex_get_par_par(par, par_orphan_penalties_code),
+                    .broken_penalty             = tex_get_par_par(par, par_broken_penalty_code),
+                    .baseline_skip              = tex_get_par_par(par, par_baseline_skip_code),
+                    .line_skip                  = tex_get_par_par(par, par_line_skip_code),
+                    .line_skip_limit            = tex_get_par_par(par, par_line_skip_limit_code),
+                    .adjust_spacing_step        = tex_get_par_par(par, par_adjust_spacing_step_code),
+                    .adjust_spacing_shrink      = tex_get_par_par(par, par_adjust_spacing_shrink_code),
+                    .adjust_spacing_stretch     = tex_get_par_par(par, par_adjust_spacing_stretch_code),
+                    .hyphenation_mode           = tex_get_par_par(par, par_hyphenation_mode_code),
+                    .shaping_penalties_mode     = tex_get_par_par(par, par_shaping_penalties_mode_code),
+                    .shaping_penalty            = tex_get_par_par(par, par_shaping_penalty_code),
+                    .emergency_extra_stretch    = tex_get_par_par(par, par_emergency_extra_stretch_code),
+                    .par_passes                 = line_break_passes_par > 0 ? tex_get_par_par(par, par_par_passes_code) : 0,
+                    .line_snapping              = tex_get_par_par(par, par_line_snapping_code),
+                    .line_break_checks          = tex_get_par_par(par, par_line_break_checks_code),
+                    .extra_hyphen_penalty       = 0,
+                    .line_break_optional        = line_break_optional_par, /* hm, why different than above */
+                    .math_penalty_factor        = 0,
+                    .sf_factor                  = 0,
+                    .sf_stretch_factor          = 0,
+                    .ratio_demerits             = 0,
+                    .emergency_honest           = 0,
+                    .expansion_demerits         = 0,
+                    .expansion_demerits_stretch = 0,
+                    .expansion_demerits_shrink  = 0,
+                    .max_adj_demerits           = 0,
+                    .raggedness                 = 0,
+                    .par_fill_mode              = tex_get_par_par(par, par_par_fill_mode_code),
                 };
              /* properties.emergency_original = properties.emergency_stretch; */
                 tex_do_line_break(&properties);
@@ -1001,10 +1008,20 @@ static int tex_aux_analyze_raggedness(const line_break_properties *properties, i
     /*tex Collect some statistics. */
     halfword q = active_break_node(lmt_linebreak_state.best_bet);
     if (q) {
-        halfword min = 0;
-        halfword max = 0;
-        halfword lines = 0;
-        halfword overfull = 0;
+        /*tex
+            The last line can be overfull too, and in a single line paragraph it is the only
+            line. Its shortfall has been zeroed in |tex_aux_try_break| (last line fit) but its
+            badness is |infinite_bad + 1| when it is overfull. 
+            
+            We used to initialize |overfull| at zero but Keith/Claude ran into issues with single
+            and wide last lines so we now do the next and Mikael/Claude checked this fix quite 
+            extensively. Interesting is that all our tests didn't ran into it but Keith runs many 
+            tests on novels with various parpass setups. 
+        */
+        halfword overfull = passive_badness(q) > infinite_bad ? 1 : 0;
+        halfword min      = 0;
+        halfword max      = 0;
+        halfword lines    = 0;
         /*tex
             As there is no shortfall on the last line we can best skip it.
         */
@@ -1276,7 +1293,7 @@ static void tex_aux_add_to_widths(halfword s, int adjust_spacing, int adjust_spa
                 break;
             case kern_node:
                 widths[total_advance_amount] += kern_amount(s);
-                if (adjust_spacing == adjust_spacing_full && node_subtype(s) == font_kern_subtype) {
+                if (adjust_spacing_with_kerns(adjust_spacing) && node_subtype(s) == font_kern_subtype) {
                     halfword n = node_prev(s);
                     if (n && node_type(n) == glyph_node && ! tex_has_glyph_option(node_next(s), glyph_option_no_expansion)) {
                         widths[font_stretch_amount] += tex_kern_stretch(s);
@@ -1334,7 +1351,7 @@ static void tex_aux_sub_from_widths(halfword s, int adjust_spacing, int adjust_s
                 break;
             case kern_node:
                 widths[total_advance_amount] -= kern_amount(s);
-                if (adjust_spacing == adjust_spacing_full && node_subtype(s) == font_kern_subtype) {
+                if (adjust_spacing_with_kerns(adjust_spacing) && node_subtype(s) == font_kern_subtype) {
                     halfword n = node_prev(s);
                     if (n && node_type(n) == glyph_node && ! tex_has_glyph_option(node_next(s), glyph_option_no_expansion)) {
                         widths[font_stretch_amount] -= tex_kern_stretch(s);
@@ -1881,7 +1898,7 @@ halfword tex_default_fitness_classes(void) {
     return n;
 }
 
-static void tex_check_protrusion_shortfall(halfword breakpoint, halfword first, halfword current, scaled *shortfall)
+static void tex_check_protrusion_shortfall(halfword breakpoint, halfword first, halfword current, scaled *shortfall, int mode, scaled factor)
 {
     // if (line_break_dir == dir_righttoleft) {
     //     /*tex Not now, we need to keep more track. */
@@ -1892,6 +1909,12 @@ static void tex_check_protrusion_shortfall(halfword breakpoint, halfword first, 
             other = node_prev(current);
             if lmt_unlikely(node_next(other) != current) {
                 tex_normal_error("linebreak", "the node list is messed up");
+            }
+        } else {
+            /*tex The final break is at the end of the list, where we start before the parfill glue, as in |post_line_break|. */
+            other = tex_tail_of_node_list(left);
+            if (node_type(other) == glue_node && node_subtype(other) == par_fill_right_skip_glue) {
+                other = node_prev(other);
             }
         }
         /*tex
@@ -1911,7 +1934,7 @@ static void tex_check_protrusion_shortfall(halfword breakpoint, halfword first, 
             other = tex_aux_find_protchar_right(left, other);
         }
         if (other && node_type(other) == glyph_node) {
-            *shortfall += tex_char_protrusion(other, right_margin_kern_subtype);
+            *shortfall += tex_char_protrusion(other, right_margin_kern_subtype, mode, factor);
         }
         /*tex now the left margin */
         if (left && node_type(left) == disc_node && disc_post_break_head(left)) {
@@ -1921,7 +1944,7 @@ static void tex_check_protrusion_shortfall(halfword breakpoint, halfword first, 
             other = tex_aux_find_protchar_left(left, 1);
         }
         if (other && node_type(other) == glyph_node) {
-            *shortfall += tex_char_protrusion(other, left_margin_kern_subtype);
+            *shortfall += tex_char_protrusion(other, left_margin_kern_subtype, mode, factor);
         }
     // }
 }
@@ -2499,6 +2522,186 @@ static void tex_aux_trace_special_break(const line_break_properties *properties,
 
 # endif
 
+/*tex
+
+    Experimental. The glue ratio of a line as the line breaker sees it (so after the correction for
+    font expansion), in units of 1/1000: zero is natural spacing, 1000 means that all stretch is
+    used and -1000 that all shrink is used. We clip at -1000 (overfull) and 5000 (way beyond badness
+    10000). The previous line is known from |active_short| and |active_glue| of the active node we
+    come from, which are always set (also without last line fit). As with |adj_demerits| this is
+    an approximation: only the best path into an active node of a given fitness class is kept.
+
+*/
+
+static inline halfword tex_aux_line_ratio(scaled shortfall, scaled glue)
+{
+    if (shortfall == 0) {
+        return 0;
+    } else if (glue <= 0) {
+        return shortfall > 0 ? 5000 : -1000;
+    } else {
+        long long r = ((long long) shortfall * scaling_factor) / glue;
+        return r > 5000 ? 5000 : (r < -1000 ? -1000 : (halfword) r);
+    }
+}
+
+static inline halfword tex_aux_ratio_demerits(halfword factor, scaled shortfall, scaled glue, scaled previous_shortfall, scaled previous_glue)
+{
+    long long d = (long long) tex_aux_line_ratio(shortfall, glue) - (long long) tex_aux_line_ratio(previous_shortfall, previous_glue);
+    long long v = ((long long) factor * d * d + scaling_factor_squared / 2) / scaling_factor_squared;
+    return v > extremely_deplorable ? extremely_deplorable : (halfword) v;
+}
+
+/*tex
+
+    Experimental. When |\hyphendemerits| (or the par pass key) is set, it replaces the special case
+    |\doublehyphendemerits|: entry |k| is added for a line that ends with a discretionary and is
+    the |k|-th such line in a row, the last entry for all lines after that, so |\hyphendemerits 2 0
+    10000| does the same as |\doublehyphendemerits 10000|. Negative values count as zero. We look
+    back via the passive nodes, so this is an approximation, as with the adjacent demerits: we only
+    see the best path into the active node that we come from. Only the entries from the second on
+    depend on that path, so their spread is added to the margin used for pruning.
+
+*/
+
+static inline halfword tex_aux_hyphen_demerits_entry(halfword demerits, halfword k)
+{
+    halfword value = tex_get_specification_penalty(demerits, k);
+    return value < 0 ? 0 : (value > extremely_deplorable ? extremely_deplorable : value);
+}
+
+static inline halfword tex_aux_hyphen_demerits(halfword demerits, halfword active)
+{
+    halfword count = tex_get_specification_count(demerits);
+    halfword run = 1;
+    if (node_type(active) == hyphenated_node) {
+        halfword passive = active_break_node(active);
+        run = 2;
+        while (run < count && passive) {
+            passive = passive_prev_break(passive);
+            if (passive && passive_cur_break(passive) && node_type(passive_cur_break(passive)) == disc_node) {
+                ++run;
+            } else {
+                break;
+            }
+        }
+    }
+    return tex_aux_hyphen_demerits_entry(demerits, run);
+}
+
+static inline halfword tex_aux_hyphen_demerits_spread(halfword demerits)
+{
+    halfword count = tex_get_specification_count(demerits);
+    halfword min = 0;
+    halfword max = 0;
+    for (halfword k = 2; k <= count; k++) {
+        halfword value = tex_aux_hyphen_demerits_entry(demerits, k);
+        if (k == 2 || value < min) {
+            min = value;
+        }
+        if (k == 2 || value > max) {
+            max = value;
+        }
+    }
+    return max - min;
+}
+
+/*tex
+
+    In the modes |adjust_spacing_full_glue| and |adjust_spacing_font_glue| the glyphs (and kerns)
+    share the excess of a line with the glue, in proportion to their stretch (or shrink). With $x$
+    the excess, $G$ the glue stretch and $F$ the font stretch the ratio is $x/(G+F)$, and as the
+    badness is computed against $G$ we scale the shortfall to $x\,G/(G+F)$. Beyond $G+F$ the
+    glyphs are at their limit and the glue takes the rest, which is what the normal code also does.
+    Without glue we keep the normal approach. This is what |hpack| does when it sets the line in
+    these modes.
+
+*/
+
+static inline scaled tex_aux_shared_shortfall(scaled shortfall, scaled stretch, scaled shrink, scaled font_stretch, scaled font_shrink)
+{
+    if (shortfall > 0) {
+        if (font_stretch > 0) {
+            if (stretch <= 0) {
+                return font_stretch > shortfall ? font_stretch / 2 : shortfall - font_stretch;
+            } else if (shortfall < stretch + font_stretch) {
+                return tex_xn_over_d(shortfall, stretch, stretch + font_stretch);
+            } else {
+                return shortfall - font_stretch;
+            }
+        }
+    } else if (shortfall < 0) {
+        if (font_shrink > 0) {
+            if (shrink <= 0) {
+                return font_shrink > -shortfall ? - font_shrink / 2 : shortfall + font_shrink;
+            } else if (-shortfall < shrink + font_shrink) {
+                return - tex_xn_over_d(-shortfall, shrink, shrink + font_shrink);
+            } else {
+                return shortfall + font_shrink;
+            }
+        }
+    }
+    return shortfall;
+}
+
+/*tex
+
+    Experimental. Demerits for the font expansion of a line, on top of what the badness already
+    says. The expansion is computed as |hpack| will set it: the excess divided by the font stretch
+    (plus the glue stretch in the |*_glue| modes, where the two share the excess), at most the
+    limit, so in the units of |adjustspacingstretch|. The emergency stretch is not there when the
+    line is packed, so it is not counted as glue here. Expansion up to the given free amount costs
+    nothing, beyond that we add |factor * (excess / 1%)^2|. The value only depends on the line
+    itself so, unlike the ratio and hyphen demerits, it needs no margin when pruning.
+
+*/
+
+static inline halfword tex_aux_expansion_demerits(const line_break_properties *properties, scaled shortfall, const scaled *widths)
+{
+    halfword limit;
+    halfword free;
+    scaled font;
+    scaled glue;
+    if (widths[total_fi_amount] || widths[total_fil_amount] || widths[total_fill_amount] || widths[total_filll_amount]) {
+        /*tex There is no expansion when the line has infinite stretch. */
+        return 0;
+    } else if (shortfall > 0) {
+        limit = lmt_font_state.adjust_stretch;
+        free = properties->expansion_demerits_stretch;
+        font = widths[font_stretch_amount];
+        glue = widths[total_stretch_amount] - lmt_linebreak_state.extra_background_stretch - lmt_linebreak_state.emergency_amount;
+    } else if (shortfall < 0) {
+        shortfall = -shortfall;
+        limit = lmt_font_state.adjust_shrink;
+        free = properties->expansion_demerits_shrink;
+        font = widths[font_shrink_amount];
+        glue = widths[total_shrink_amount];
+    } else {
+        return 0;
+    }
+    if (limit <= free || font <= 0) {
+        return 0;
+    } else {
+        long long e;
+        long long v;
+        if (glue < 0 || ! adjust_spacing_with_glue(properties->adjust_spacing)) {
+            glue = 0;
+        }
+        /*tex In units of 1/1000 of those of |adjustspacingstretch|, so 10000 is 1\%. */
+        e = ((long long) shortfall * limit * scaling_factor) / ((long long) font + glue);
+        if (e > (long long) limit * scaling_factor) {
+            e = (long long) limit * scaling_factor;
+        }
+        e -= (long long) free * scaling_factor;
+        if (e <= 0) {
+            return 0;
+        }
+        v = (e * e + 5000) / 10000;
+        v = ((long long) properties->expansion_demerits * v + 5000) / 10000;
+        return v > extremely_deplorable ? extremely_deplorable : (halfword) v;
+    }
+}
+
 static scaled tex_aux_try_break(
     const    line_break_properties *properties,
     halfword penalty,
@@ -2525,9 +2728,17 @@ static scaled tex_aux_try_break(
     halfword best_place_line [max_n_of_fitness_values] = { 0 };
     scaled   best_place_short[max_n_of_fitness_values] = { 0 };
     scaled   best_place_glue [max_n_of_fitness_values] = { 0 };
+    /*tex
+        The badness of the line that ends at the best place. We used to store the badness of the
+        most recently tested line but that can be a line from another active node so it is not
+        always the badness of the line that ends up in the paragraph. This situation was reported
+        in one of Keith's Claude sessions where extensive tests were done with various parpasses. 
+    */
+    halfword best_place_badness[max_n_of_fitness_values] = { 0 };
     /*tex badness of test line */
     halfword badness = 0;
-    halfword prev_badness = 0;
+    /*tex the shortfall before the font expansion correction */
+    scaled natural_shortfall = 0;
     /*tex demerits of test line */
     int demerits = 0;
     /*tex glue stretch or shrink of test line, adjustment for last line */
@@ -2696,10 +2907,14 @@ static scaled tex_aux_try_break(
                         before_previous = previous;
                         previous = q;
                     }
-                    if (properties->max_adj_demerits >= awful_bad - lmt_linebreak_state.minimum_demerits) {
-                        lmt_linebreak_state.minimum_demerits = awful_bad - 1;
-                    } else {
-                        lmt_linebreak_state.minimum_demerits += properties->max_adj_demerits;
+                    {
+                        /*tex Experimental: the ratio and hyphen demerits also depend on the path. */
+                        long long margin = (long long) properties->max_adj_demerits + properties->ratio_demerits + tex_aux_hyphen_demerits_spread(properties->hyphen_demerits);
+                        if (margin >= (long long) awful_bad - lmt_linebreak_state.minimum_demerits) {
+                            lmt_linebreak_state.minimum_demerits = awful_bad - 1;
+                        } else {
+                            lmt_linebreak_state.minimum_demerits += (halfword) margin;
+                        }
                     }
                     for (halfword fit_class = default_fitness; fit_class <= tex_max_fitness(properties->fitness_classes); fit_class++) {
                         if (lmt_linebreak_state.minimal_demerits[fit_class] <= lmt_linebreak_state.minimum_demerits) {
@@ -2750,7 +2965,7 @@ static scaled tex_aux_try_break(
                             active_hang_r_index(active) = (quarterword) lmt_linebreak_state.local_hang_r_index;
                             active_total_demerits(active) = lmt_linebreak_state.minimal_demerits[fit_class];
                             /*tex Store additional data in the new active node. */
-                            tex_aux_set_quality(active, passive, best_place_short[fit_class], best_place_glue[fit_class], line_width, prev_badness);
+                            tex_aux_set_quality(active, passive, best_place_short[fit_class], best_place_glue[fit_class], line_width, best_place_badness[fit_class]);
                             /*tex Append the passive node. */
                             node_next(passive) = lmt_linebreak_state.passive;
                             lmt_linebreak_state.passive = passive;
@@ -2914,7 +3129,7 @@ static scaled tex_aux_try_break(
         }
         shortfall -= lmt_linebreak_state.internal_right_box_width;
         if (properties->protrude_chars) {
-            tex_check_protrusion_shortfall(current, first_p, cur_p, &shortfall);
+            tex_check_protrusion_shortfall(current, first_p, cur_p, &shortfall, properties->protrude_chars, properties->protrusion_factor);
         }
         /*tex
             The only reason why we have a shared ratio is that we need to calculate the shortfall
@@ -2922,8 +3137,27 @@ static scaled tex_aux_try_break(
             so ... The division by 2 comes from \PDFTEX\ where it isn't explained but it seems to
             work ok. Removing gives more overfull boxes and a different value gives different
             results.
+            
+            But ... in one of our experiments Keith discussed quality with his Claude and it had some 
+            questions. When we discussed this with Mikael's Claude it did similar anlysis including 
+            the large test files we use. It was puzzled about this division in the perspective of 
+            \LUAMETATEX\ because we use a more dynamic expansion approach. It also had a couple of 
+            suggestions and when Mikael and Hans considered those we ended up with a couple of 
+            (little code) extensions: instead of the suggested triple hyphen demerits we went for 
+            an array. Another suggestion involved including glue in the quality decision but 
+            instead of some extra flag we decided that adding 4 and 5 to |\adjustspacing| made 
+            more sense; these take the glue into account. The third extension concerned emergency 
+            stretch, see the comment that starts with \type {Experimental}. 
+
         */
-        if (shortfall > 0) {
+        natural_shortfall = shortfall;
+        if (adjust_spacing_with_glue(properties->adjust_spacing)) {
+            /*tex The glyphs and the glue share the excess. */
+            shortfall = tex_aux_shared_shortfall(shortfall,
+                current_active_width[total_stretch_amount], current_active_width[total_shrink_amount],
+                current_active_width[font_stretch_amount], current_active_width[font_shrink_amount]
+            );
+        } else if (shortfall > 0) {
             scaled total_stretch = current_active_width[font_stretch_amount];
             if (total_stretch > 0) {
                 if (total_stretch > shortfall) {
@@ -3040,6 +3274,10 @@ static scaled tex_aux_try_break(
                   NOT_FOUND:
                     shortfall = 0;
                 }
+                if (properties->ratio_demerits) {
+                    /*tex Experimental: the finite glue in this line is not stretched at all. */
+                    shortfall = 0;
+                }
                 badness = 0;
                 /*tex Infinite stretch. */
                 fit_class = tex_get_specification_decent(properties->fitness_classes) - 1;
@@ -3114,6 +3352,29 @@ static scaled tex_aux_try_break(
                 current_stays_active = 1;
             }
         }
+        if (properties->emergency_honest && ! artificial_demerits && shortfall > 0 && glue > 0
+            && ! (current_active_width[total_fi_amount]   || current_active_width[total_fil_amount] ||
+                  current_active_width[total_fill_amount] || current_active_width[total_filll_amount])) {
+            /*tex
+                Experimental. The emergency stretch has been used to decide if this line is
+                feasible, but because it is not present in the packed line we rate the line
+                (badness, fitness class and demerits) without (the given part of) it.
+            */
+            scaled fake = lmt_linebreak_state.extra_background_stretch + lmt_linebreak_state.emergency_amount;
+            if (fake > 0) {
+                glue -= tex_xn_over_d_factor(fake, properties->emergency_honest);
+                if (adjust_spacing_with_glue(properties->adjust_spacing) && glue > 0) {
+                    shortfall = tex_aux_shared_shortfall(natural_shortfall, glue, 0, current_active_width[font_stretch_amount], 0);
+                }
+                if (glue <= 0 || (shortfall > large_width_excess && glue < small_stretchability)) {
+                    badness = infinite_bad;
+                    fit_class = default_fitness;
+                } else {
+                    badness = tex_badness(shortfall, glue);
+                    fit_class = tex_normalized_loose_badness(badness, properties->fitness_classes);
+                }
+            }
+        }
         /*tex
 
             Record a new feasible break. When we get to this part of the code, the line from |r| to
@@ -3156,7 +3417,10 @@ static scaled tex_aux_try_break(
                 is already quite penalized and one has to go very tolerant and stretch so then the
                 solution space gets better and the threesome likely goes away.
             */
-            if (break_type == hyphenated_node && node_type(current) == hyphenated_node) {
+            if (break_type == hyphenated_node && cur_p && tex_get_specification_count(properties->hyphen_demerits)) {
+                /*tex Experimental: a list instead of |\doublehyphendemerits|. */
+                demerits += tex_aux_hyphen_demerits(properties->hyphen_demerits, current);
+            } else if (break_type == hyphenated_node && node_type(current) == hyphenated_node) {
                 if (cur_p) {
                     demerits += properties->double_hyphen_demerits;
                 } else {
@@ -3170,8 +3434,15 @@ static scaled tex_aux_try_break(
                 used.
             */
             demerits += tex_get_demerits(properties, distance, fit_current, fit_class);
+            if (properties->ratio_demerits && active_break_node(current) && (cur_p || ! lmt_linebreak_state.do_last_line_fit)) {
+                /*tex Experimental: not for the first line, and the last line has ratio zero. */
+                demerits += tex_aux_ratio_demerits(properties->ratio_demerits, shortfall, glue, active_short(current), active_glue(current));
+            }
+            if (properties->expansion_demerits && properties->adjust_spacing) {
+                /*tex Experimental: see |tex_aux_expansion_demerits|. */
+                demerits += tex_aux_expansion_demerits(properties, natural_shortfall, current_active_width);
+            }
         }
-        prev_badness = badness;
         if lmt_unlikely(properties->tracing_paragraphs > 0) {
          // tex_begin_diagnostic();
             tex_aux_print_feasible_break(cur_p, current, badness, penalty, demerits, artificial_demerits, fit_class, lmt_linebreak_state.printed_node);
@@ -3179,6 +3450,10 @@ static scaled tex_aux_try_break(
         }
         /*tex This is the minimum total demerits from the beginning to |cur_p| via |r|. */
         demerits += active_total_demerits(current);
+        if (properties->emergency_honest && demerits >= awful_bad) {
+            /*tex Experimental: we don't want to loose feasible paths. */
+            demerits = awful_bad - 1;
+        }
         if (demerits <= lmt_linebreak_state.minimal_demerits[fit_class]) {
             lmt_linebreak_state.minimal_demerits[fit_class] = demerits;
             best_place[fit_class] = active_break_node(current);
@@ -3190,6 +3465,7 @@ static scaled tex_aux_try_break(
             */
             best_place_short[fit_class] = shortfall;
             best_place_glue[fit_class] = glue;
+            best_place_badness[fit_class] = badness;
             if (demerits < lmt_linebreak_state.minimum_demerits) {
                 lmt_linebreak_state.minimum_demerits = demerits;
             }
@@ -3413,11 +3689,24 @@ static inline int tex_aux_emergency_skip(halfword s)
     return ! tex_glue_is_zero(s) && glue_stretch_order(s) == normal_glue_order && glue_shrink_order(s) == normal_glue_order;
 }
 
-static scaled tex_check_linebreak_quality(scaled shortfall, scaled *overfull, scaled *underfull, halfword *verdict, halfword *classified)
+/*tex
+    The |best_bet| is an active node. Its break node is the passive node of the last line and from
+    there we walk back over the lines of the chosen solution. (This used to start at that passive
+    node and then read it with the active node accessors, as a consequence of which the data of the
+    last line was not seen and the verdict started out with an unrelated value. The |badness| is the 
+    largest badness of a line in the solution: an overfull line has |infinite_bad + 1|. Contrary to 
+    the |overfull| value this also sees the last line when there are more lines: the shortfall of 
+    the last line is set to zero in |tex_aux_try_break| (last line fit). For a single line we get 
+    its shortfall passed, see the |else| branch below.
+*/
+
+static scaled tex_check_linebreak_quality(scaled shortfall, scaled *overfull, scaled *underfull, halfword *verdict, halfword *classified, halfword *badness)
 {
-    halfword active = active_break_node(lmt_linebreak_state.best_bet);
-    halfword passive = passive_prev_break(active);
+    halfword active = lmt_linebreak_state.best_bet;
+    halfword final_passive = active_break_node(active);
+    halfword passive = passive_prev_break(final_passive);
     int result = 1;
+    *badness = passive_badness(final_passive);
     /* last line ... */
     switch (active_quality(active)) {
         case par_is_overfull:
@@ -3458,6 +3747,9 @@ static scaled tex_check_linebreak_quality(scaled shortfall, scaled *overfull, sc
             if (passive_demerits(passive) > *verdict) {
                 *verdict = passive_demerits(passive);
             }
+            if (passive_badness(passive) > *badness) {
+                *badness = passive_badness(passive);
+            }
             passive = passive_prev_break(passive);
         }
     } else {
@@ -3467,11 +3759,8 @@ static scaled tex_check_linebreak_quality(scaled shortfall, scaled *overfull, sc
             might need an option to disable this branch when we go for par passes only in order
             to be compatible with regular TeX.
         */
-        if (passive_demerits(active) > *verdict) {
-            *verdict = passive_demerits(active);
-            result = 2;
-        }
-        if (-shortfall > *overfull) {
+      // if (-shortfall > *overfull) { /* saves useless pass: */
+         if (*badness > infinite_bad && -shortfall > *overfull) {
             *overfull = -shortfall;
             result = 2;
         }
@@ -4291,6 +4580,23 @@ static int tex_aux_set_sub_pass_parameters(
         properties->math_penalty_factor = tex_get_passes_mathpenaltyfactor(passes, subpass);
     }
     /*tex
+        Experimental:
+    */
+    if (okay & passes_ratiodemerits_okay) {
+        properties->ratio_demerits = tex_get_passes_ratiodemerits(passes, subpass);
+    }
+    if (okay & passes_hyphendemerits_okay) {
+        properties->hyphen_demerits = tex_get_passes_hyphendemerits(passes, subpass);
+    }
+    if (okay & passes_emergencyhonest_okay) {
+        properties->emergency_honest = tex_get_passes_emergencyhonest(passes, subpass);
+    }
+    if (okay & passes_expansiondemerits_okay) {
+        properties->expansion_demerits = tex_get_passes_expansiondemerits(passes, subpass);
+        properties->expansion_demerits_stretch = tex_get_passes_expansionstretch(passes, subpass);
+        properties->expansion_demerits_shrink = tex_get_passes_expansionshrink(passes, subpass);
+    }
+    /*tex
         Kind of neat:
     */
     if (okay & passes_looseness_okay) {
@@ -4377,6 +4683,7 @@ static int tex_aux_set_sub_pass_parameters(
         tex_print_str_len("  --------------------------------\n", 35);
         tex_print_format ("%s threshold              %p\n", is_okay(passes_threshold_okay), tex_get_passes_threshold(passes, subpass));
         tex_print_format ("%s demerits               %i\n", is_okay(passes_demerits_okay), tex_get_passes_demerits(passes, subpass));
+        tex_print_format ("%s badness                %i\n", is_okay(passes_badness_okay), tex_get_passes_badness(passes, subpass));
         tex_print_format ("%s classes                %X\n", is_okay(passes_classes_okay), tex_get_passes_classes(passes, subpass));
         tex_print_str_len("  --------------------------------\n", 35);
         tex_print_format ("%s tolerance              %i\n", is_okay(passes_tolerance_okay), properties->tolerance);
@@ -4424,6 +4731,7 @@ static int tex_aux_set_sub_pass_parameters(
         tex_print_format ("%s emergencypercentage    %i\n", is_okay(passes_emergencypercentage_okay), lmt_linebreak_state.emergency_percentage);
         tex_print_format ("%s emergencyleftextra     %i\n", is_okay(passes_emergencyleftextra_okay), lmt_linebreak_state.emergency_left_extra);
         tex_print_format ("%s emergencyrightextra    %i\n", is_okay(passes_emergencyrightextra_okay), lmt_linebreak_state.emergency_right_extra);
+        tex_print_format ("%s emergencyhonest        %i\n", is_okay(passes_emergencyhonest_okay), properties->emergency_honest);
         tex_print_str_len("  --------------------------------\n", 35);
         tex_print_format ("%s mathpenaltyfactor      %i\n", is_okay(passes_mathpenaltyfactor_okay), properties->math_penalty_factor);
         tex_print_str_len("  --------------------------------\n", 35);
@@ -4438,6 +4746,17 @@ static int tex_aux_set_sub_pass_parameters(
         tex_print_format ("%s finalhyphendemerits    %i\n", is_okay(passes_finalhyphendemerits_okay), properties->final_hyphen_demerits);
         tex_print_format ("%s lefttwindemerits       %i\n", is_okay(passes_lefttwindemerits_okay), properties->left_twin_demerits);
         tex_print_format ("%s righttwindemerits      %i\n", is_okay(passes_righttwindemerits_okay), properties->right_twin_demerits);
+        tex_print_format ("%s hyphendemerits         %i",   is_okay(passes_hyphendemerits_okay), tex_get_specification_count(properties->hyphen_demerits));
+        if (tex_get_specification_count(properties->hyphen_demerits) > 0) {
+            tex_print_str_len(" [", 2);
+            for (halfword c = 1; c <= tex_get_specification_count(properties->hyphen_demerits); c++) {
+                tex_print_format(" %i", tex_get_specification_penalty(properties->hyphen_demerits, c));
+            }
+            tex_print_str_len(" ]", 2);
+        }
+        tex_print_char('\n');
+        tex_print_format ("%s ratiodemerits          %i\n", is_okay(passes_ratiodemerits_okay), properties->ratio_demerits);
+        tex_print_format ("%s expansiondemerits      %i %i %i\n", is_okay(passes_expansiondemerits_okay), properties->expansion_demerits, properties->expansion_demerits_stretch, properties->expansion_demerits_shrink);
         tex_print_str_len("  --------------------------------\n", 35);
         tex_print_format ("%s linepenalty            %i\n", is_okay(passes_linepenalty_okay), properties->line_penalty);
         tex_print_format ("%s extrahyphenpenalty     %i\n", is_okay(passes_extrahyphenpenalty_okay),properties->extra_hyphen_penalty);
@@ -4587,8 +4906,9 @@ static inline int tex_aux_check_sub_pass(line_break_properties *properties, half
     scaled underfull = 0;
     halfword verdict = 0;
     halfword classified = 0;
+    halfword worst = 0;
     int tracing = properties->tracing_paragraphs > 0 || properties->tracing_passes > 0;
-    int result = tex_check_linebreak_quality(shortfall, &overfull, &underfull, &verdict, &classified);
+    int result = tex_check_linebreak_quality(shortfall, &overfull, &underfull, &verdict, &classified, &worst);
     if (result) {
         if lmt_unlikely(tracing && result > 1) {
             tex_print_format(
@@ -4611,6 +4931,7 @@ static inline int tex_aux_check_sub_pass(line_break_properties *properties, half
                     scaled threshold = tex_get_passes_threshold(passes, subpass);
                     halfword demerits = tex_get_passes_demerits(passes, subpass);
                     halfword classes = tex_get_passes_classes(passes, subpass);
+                    halfword badness = tex_get_passes_badness(passes, subpass);
                     /* */
                     int callback = features & passes_callback_set;
                     int success = 0;
@@ -4620,6 +4941,7 @@ static inline int tex_aux_check_sub_pass(line_break_properties *properties, half
                               ? 1
                               : ((okay & passes_threshold_okay ) && (overfull > threshold))
                              || ((okay & passes_demerits_okay  ) && (verdict  > demerits))
+                             || ((okay & passes_badness_okay   ) && (worst    > badness))
                              || ((okay & passes_classes_okay   ) && (classes && (classes & classified) != 0))
                     ;
                     if lmt_unlikely(properties->tracing_passes > 1) {
@@ -4638,6 +4960,11 @@ static inline int tex_aux_check_sub_pass(line_break_properties *properties, half
                                 verdict > demerits, verdict, demerits
                             );
                         }
+                        if (okay & passes_badness_okay) {
+                            tex_print_format("%l[linebreak:   %i : worst    > badness     : %i > %i]\n",
+                                worst > badness, worst, badness
+                            );
+                        }
                         if (classes && (okay & passes_classes_okay)) {
                             tex_print_format("%l[linebreak:   %i : classes  & classified  : %X & %X]\n",
                                  (classes & classified) != 0, classes, classified
@@ -4652,8 +4979,8 @@ static inline int tex_aux_check_sub_pass(line_break_properties *properties, half
                         int id = passes_identifier(passes);
                         tex_begin_diagnostic();
                         if (callback) {
-                            tex_print_format("%l[linebreak: id %i, subpass %i of %i, overfull %p, underfull %p, verdict %i, classified %x, %s]\n",
-                                id, subpass, nofsubpasses, overfull, underfull, verdict, classified, "callback"
+                            tex_print_format("%l[linebreak: id %i, subpass %i of %i, overfull %p, underfull %p, verdict %i, worst %i, classified %x, %s]\n",
+                                id, subpass, nofsubpasses, overfull, underfull, verdict, worst, classified, "callback"
                             );
                         } else {
                             const char *action = retry ? "retry" : "skipped";
@@ -4662,22 +4989,22 @@ static inline int tex_aux_check_sub_pass(line_break_properties *properties, half
                             }
                             if (threshold == max_dimension) {
                                 if (demerits == max_dimension) {
-                                    tex_print_format("%l[linebreak: id %i, subpass %i of %i, overfull %p, underfull %p, verdict %i, classified %x, %s]\n",
-                                        id, subpass, nofsubpasses, overfull, underfull, verdict, classified, action
+                                    tex_print_format("%l[linebreak: id %i, subpass %i of %i, overfull %p, underfull %p, verdict %i, worst %i, classified %x, %s]\n",
+                                        id, subpass, nofsubpasses, overfull, underfull, verdict, worst, classified, action
                                     );
                                 } else {
-                                    tex_print_format("%l[linebreak: id %i, subpass %i of %i, overfull %p, underfull %p, verdict %i, demerits %i, classified %x, %s]\n",
-                                        id, subpass, nofsubpasses, overfull, underfull, verdict, demerits, classified, action
+                                    tex_print_format("%l[linebreak: id %i, subpass %i of %i, overfull %p, underfull %p, verdict %i, worst %i, demerits %i, classified %x, %s]\n",
+                                        id, subpass, nofsubpasses, overfull, underfull, verdict, worst, demerits, classified, action
                                     );
                                 }
                             } else {
                                 if (demerits == max_dimension) {
-                                    tex_print_format("%l[linebreak: id %i, subpass %i of %i, overfull %p, underfull %p, verdict %i, threshold %p, classified %x, %s]\n",
-                                        id, subpass, nofsubpasses, overfull, underfull, verdict, threshold, classified, action
+                                    tex_print_format("%l[linebreak: id %i, subpass %i of %i, overfull %p, underfull %p, verdict %i, worst %i, threshold %p, classified %x, %s]\n",
+                                        id, subpass, nofsubpasses, overfull, underfull, verdict, worst, threshold, classified, action
                                     );
                                 } else {
-                                    tex_print_format("%l[linebreak: id %i, subpass %i of %i, overfull %p, underfull %p, verdict %i, threshold %p, demerits %i, classified %x, %s]\n",
-                                        id, subpass, nofsubpasses, overfull, underfull, verdict, threshold, demerits, classified, action
+                                    tex_print_format("%l[linebreak: id %i, subpass %i of %i, overfull %p, underfull %p, verdict %i, worst %i, threshold %p, demerits %i, classified %x, %s]\n",
+                                        id, subpass, nofsubpasses, overfull, underfull, verdict, worst, threshold, demerits, classified, action
                                     );
                                 }
                             }
@@ -4691,7 +5018,7 @@ static inline int tex_aux_check_sub_pass(line_break_properties *properties, half
                             overfull, underfull, verdict, classified, threshold, demerits, classes
                         );
                     }
-                    if (tracing) {
+                    if lmt_unlikely(tracing) {
                         tex_end_diagnostic();
                     }
                     if (success) {
@@ -5000,7 +5327,7 @@ static inline halfword tex_aux_break_list(const line_break_properties *propertie
                  // case left_correction_kern_subtype:
                  //     break;
                     case font_kern_subtype:
-                        if (properties->adjust_spacing == adjust_spacing_full) {
+                        if (adjust_spacing_with_kerns(properties->adjust_spacing)) {
                             lmt_linebreak_state.active_width[font_stretch_amount] += tex_kern_stretch(current);
                             lmt_linebreak_state.active_width[font_shrink_amount] += tex_kern_shrink(current);
                         }
@@ -5565,17 +5892,17 @@ static int tex_aux_quit_linebreak(const line_break_properties *properties, int p
                     lmt_linebreak_state.best_bet = r;
                     actual_looseness = line_difference;
                     lmt_linebreak_state.fewest_demerits = total_demerits;
-                    if (tracing) {
+                    if lmt_unlikely(tracing) {
                         tex_print_format("%l[looseness: pass %i, line %i, difference %i, demerits %i, %s optimal]", pass, line_number - 1, line_difference, total_demerits, "sub");
                     }
                 } else if (line_difference == actual_looseness && total_demerits < lmt_linebreak_state.fewest_demerits) {
                     lmt_linebreak_state.best_bet = r;
                     lmt_linebreak_state.fewest_demerits = total_demerits;
-                    if (tracing) {
+                    if lmt_unlikely(tracing) {
                         tex_print_format("%l[looseness: pass %i, line %i, difference %i, demerits %i, %s optimal]", pass, line_number - 1, line_difference, total_demerits, "more");
                     }
                 } else {
-                    if (tracing) {
+                    if lmt_unlikely(tracing) {
                         tex_print_format("%l[looseness: pass %i, line %i, difference %i, demerits %i, %s optimal]", pass, line_number - 1, line_difference, total_demerits, "not");
                     }
                 }
@@ -5585,7 +5912,7 @@ static int tex_aux_quit_linebreak(const line_break_properties *properties, int p
         lmt_linebreak_state.actual_looseness = actual_looseness;
         lmt_linebreak_state.best_line = active_line_number(lmt_linebreak_state.best_bet);
         verdict = actual_looseness == properties->looseness;
-        if (tracing) {
+        if lmt_unlikely(tracing) {
             /*tex
                 The finally reported demerits in the tracker lack the linepenalty squared etc. so
                 we cannot really compare these values.
@@ -5814,10 +6141,15 @@ void tex_do_line_break(line_break_properties *properties)
                 } else {
                     switch (subpass) {
                         case -2:
-                            lmt_linebreak_state.threshold = properties->pretolerance;
-                            lmt_linebreak_state.force_check_hyphenation = 0;
-                            subpass = -1;
-                            break;
+                            /*tex As in \TEX\ a negative |\pretolerance| skips the first pass. */
+                            if (properties->pretolerance >= 0) {
+                                lmt_linebreak_state.threshold = properties->pretolerance;
+                                lmt_linebreak_state.force_check_hyphenation = 0;
+                                subpass = -1;
+                                break;
+                            } else {
+                                FALLTHROUGH
+                            }
                         case -1:
                             lmt_linebreak_state.threshold = properties->tolerance;
                             lmt_linebreak_state.force_check_hyphenation = 1;
@@ -6004,7 +6336,14 @@ void tex_do_line_break(line_break_properties *properties)
                 }
             }
         }
-        if (subpass <= passes_first_final(passes)) {
+        /*tex
+            When the |\pretolerance| run (now at |-1|) failed we still have to do the |\tolerance|
+            run, so like after a successful run we don't advance here. Advancing to |0| would skip
+            the |-1| step that sets the tolerance and the next runs would use the pretolerance.
+        */
+        if (pass == linebreak_specification_pass && subpass < 0) {
+            /*tex Next we do the |\tolerance| run. */
+        } else if (subpass <= passes_first_final(passes)) {
             ++subpass;
         }
       HERE:
@@ -6060,7 +6399,8 @@ void tex_do_line_break(line_break_properties *properties)
             scaled underfull = 0;
             halfword verdict = 0;
             halfword classified = 0;
-            tex_check_linebreak_quality(0, &overfull, &underfull, &verdict, &classified);
+            halfword worst = 0;
+            tex_check_linebreak_quality(0, &overfull, &underfull, &verdict, &classified, &worst);
             tex_aux_quality_callback(callback_id, first,
                 passes ? passes_identifier(passes) : 0, pass, subpass, subpasses, state,
                 overfull, underfull, verdict, classified
@@ -6194,7 +6534,7 @@ static halfword checked_penalty(long long p)
 
 static void tex_aux_trace_penalty(const char *what, int line, int index, long long penalty, long long total)
 {
-    if (tracing_penalties_par > 0) {
+    if lmt_unlikely(tracing_penalties_par > 0) {
         tex_print_format("%<%l[linebreak: %s penalty, line %i, index %i, delta %i, total %i]%>", what, line, index, checked_penalty(penalty), checked_penalty(total));
     }
 }
@@ -6496,7 +6836,7 @@ static void tex_aux_post_line_break(const line_break_properties *properties, hal
             q = r;
         }
         if (q != temp_head && properties->protrude_chars) {
-            if (line_break_dir == dir_righttoleft && properties->protrude_chars == protrude_chars_advanced) {
+            if (line_break_dir == dir_righttoleft && (properties->protrude_chars & protrude_chars_advanced)) {
                 halfword p = q;
                 halfword l = null;
                 /*tex Backtrack over the last zero glues and dirs. */
@@ -6553,7 +6893,7 @@ static void tex_aux_post_line_break(const line_break_properties *properties, hal
               DONE2:
                 /*tex Time for action. */
                 if (l && p) {
-                    scaled w = tex_char_protrusion(l, right_margin_kern_subtype);
+                    scaled   w = tex_char_protrusion(l, right_margin_kern_subtype, properties->protrude_chars, properties->protrusion_factor);
                     halfword k = tex_new_kern_node(-w, right_margin_kern_subtype);
                     tex_attach_attribute_list_copy(k, l);
                     tex_couple_nodes(p, k);
@@ -6571,7 +6911,7 @@ static void tex_aux_post_line_break(const line_break_properties *properties, hal
                 }
                 ptmp = p;
                 p = tex_aux_find_protchar_right(node_next(temp_head), p);
-                w = tex_char_protrusion(p, right_margin_kern_subtype);
+                w = tex_char_protrusion(p, right_margin_kern_subtype, properties->protrude_chars, properties->protrusion_factor);
                 if (w && lmt_packaging_state.last_rightmost_char) {
                     /*tex we have found a marginal kern, append it after |ptmp| */
                     halfword k = tex_new_kern_node(-w, right_margin_kern_subtype);
@@ -6625,9 +6965,9 @@ static void tex_aux_post_line_break(const line_break_properties *properties, hal
             At this point |q| is the leftmost node; all discardable nodes have been discarded.
         */
         if (properties->protrude_chars) {
-            if (line_break_dir == dir_righttoleft && properties->protrude_chars == protrude_chars_advanced) {
+            if (line_break_dir == dir_righttoleft && (properties->protrude_chars & protrude_chars_advanced)) {
                 halfword p = tex_aux_find_protchar_left(q, 0);
-                scaled w = tex_char_protrusion(p, left_margin_kern_subtype);
+                scaled   w = tex_char_protrusion(p, left_margin_kern_subtype, properties->protrude_chars, properties->protrusion_factor);
                 if (w && lmt_packaging_state.last_leftmost_char) {
                     halfword k = tex_new_kern_node(-w, left_margin_kern_subtype);
                     tex_attach_attribute_list_copy(k, p);
@@ -6636,7 +6976,7 @@ static void tex_aux_post_line_break(const line_break_properties *properties, hal
                 }
             } else {
                 halfword p = tex_aux_find_protchar_left(q, 0);
-                scaled w = tex_char_protrusion(p, left_margin_kern_subtype);
+                scaled   w = tex_char_protrusion(p, left_margin_kern_subtype, properties->protrude_chars, properties->protrusion_factor);
                 if (w && lmt_packaging_state.last_leftmost_char) {
                     halfword k = tex_new_kern_node(-w, left_margin_kern_subtype);
                     tex_attach_attribute_list_copy(k, p);

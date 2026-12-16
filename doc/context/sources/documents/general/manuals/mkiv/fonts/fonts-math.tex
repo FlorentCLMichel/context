@@ -1,5 +1,12 @@
 % language=us runpath=texruns:manuals/fonts
 
+% author    : Hans Hagen (and others when mentioned below)
+% copyright : PRAGMA ADE & ConTeXt Development Team
+% license   : Creative Commons Attribution ShareAlike 4.0 International
+% origin    : the ConTeXt distribution
+% comment   : see mreadme.pdf for detail
+% comment   : this also applies to embedded (typeset) files
+
 % todo:
 
 % \starttext
@@ -1011,6 +1018,8 @@ The results are collected here:
 
 \stopsection
 
+\ifcase \contextlmtxmode
+
 \startsection[title=Italics and limits]
 
 An \OPENTYPE\ font treats italic correction differently from traditional fonts.
@@ -1060,6 +1069,8 @@ The defaults come out as:
 \stoplinecorrection
 
 \stopsection
+
+\fi
 
 \startsection[title=Kerning]
 

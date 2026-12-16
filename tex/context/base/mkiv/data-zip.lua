@@ -33,6 +33,17 @@ local stoptiming   = resolvers.stoptiming
 
 local urlquery     = url.query
 
+local ipairs       = ipairs -- returns iterator
+
+local zipfiles     = utilities.zipfiles
+
+local openzip      = zipfiles.open
+local closezip     = zipfiles.close
+local validfile    = zipfiles.found
+local wholefile    = zipfiles.unzip
+local listzip      = zipfiles.list
+local traversezip  = function(zfile) return ipairs(listzip(zfile)) end
+
 zip                   = zip or { }
 local zip             = zip
 
@@ -42,81 +53,27 @@ zip.archives          = archives
 local registeredfiles = zip.registeredfiles or { }
 zip.registeredfiles   = registeredfiles
 
-local zipfiles        = utilities.zipfiles
+local streams           = utilities.streams
+local openstream        = streams.openstring
+local readstring        = streams.readstring
+local streamsize        = streams.size
+local setmetatableindex = table.setmetatableindex
 
-local openzip, closezip, validfile, wholefile, filehandle, traversezip
-
-if zipfiles then
-
-    local ipairs = ipairs
-
-    openzip   = zipfiles.open
-    closezip  = zipfiles.close
-    validfile = zipfiles.found
-    wholefile = zipfiles.unzip
-
-    local listzip = zipfiles.list
-
-    traversezip = function(zfile)
-        return ipairs(listzip(zfile))
+local metatable = { -- irrelevant as the streams provide the methods .. a leftover?
+    close = streams.close,
+    read  = function(stream,n)
+        readstring(stream,n == "*a" and streamsize(stream) or n) -- no return ?
     end
+}
 
-    local streams     = utilities.streams
-    local openstream  = streams.open
-    local readstring  = streams.readstring
-    local streamsize  = streams.size
-
-    local metatable = { -- irrelevant as the streams proivide the methods .. a leftover?
-        close = streams.close,
-        read  = function(stream,n)
-            readstring(stream,n == "*a" and streamsize(stream) or n) -- no return ?
-        end
-    }
-
-    filehandle = function(zfile,queryname)
-        local data = wholefile(zfile,queryname)
-        if data then
-            local stream = openstream(data)
-            if stream then
-                return setmetatableindex(stream,metatable)
-            end
+local filehandle = function(zfile,queryname)
+    local data = wholefile(zfile,queryname)
+    if data then
+        local stream = openstream(data)
+        if stream then
+            return setmetatableindex(stream,metatable)
         end
     end
-
-else
-
-    openzip  = zip.open
-    closezip = zip.close
-
-    validfile = function(zfile,queryname)
-        local dfile = zfile:open(queryname)
-        if dfile then
-            dfile:close()
-            return true
-        end
-        return false
-    end
-
-    traversezip = function(zfile)
-        return z:files()
-    end
-
-    wholefile = function(zfile,queryname)
-        local dfile = zfile:open(queryname)
-        if dfile then
-            local s = dfile:read("*all")
-            dfile:close()
-            return s
-        end
-    end
-
-    filehandle = function(zfile,queryname)
-        local dfile = zfile:open(queryname)
-        if dfile then
-            return dfile
-        end
-    end
-
 end
 
 local function validzip(str) -- todo: use url splitter

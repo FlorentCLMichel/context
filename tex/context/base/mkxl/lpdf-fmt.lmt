@@ -6,7 +6,37 @@ if not modules then modules = { } end modules ['lpdf-fmt'] = {
     license   = "see context related readme files",
 }
 
--- Thanks to Luigi and Steffen for testing.
+--[[
+
+    Intent and color profiles:
+
+    Thanks to Luigi and Steffen for testing. At some point Pablo had some input.
+    However, in 2026 Hraban ran into problems with the /X standards and there is
+    no way to check that as there are no free tools. Because the code here
+    evolved from the early days we let Claude test the profiles against the
+    standard(s) and available verifiers. This resulted in a bit more strict
+    testing, expecting more from the user, playing safe and assuming that the
+    wiki will tell users where to get profiles that can not be distributed.
+    Especially the combination of intents, internal and external profiles needed
+    some fixes. We cannot automate more that we do now. This is a free tool and
+    we don't have the means to buy commercial tools. So, we asked Claude to check
+    what the standard(s) need:
+
+    PDF/A-1        embedded, ICC v2 only (veraPDF tests version < 3)
+    PDF/A-2/3      embedded, class prtr or mntr; no DestOutputProfileRef, not
+                   even in a GTS_PDFX intent (rule 6.2.3-3)
+    PDF/A-4        embedded, at most one PDF/A intent; DestOutputProfileRef
+                   forbidden everywhere (6.2.3-3)
+    PDF/X-1a       printer (prtr) CMYK profile embedded, or nothing when the
+                   identifier is a registered name (+ RegistryName
+                   http://www.color.org)
+    PDF/X-3        as X-1a for CMYK-only content; the profile must be embedded
+                   once there is RGB/Lab/ICC-based content
+    PDF/X-4/5g/5n  embedded prtr profile
+    PDF/X-4p/5pg   embedded, or DestOutputProfileRef
+    PDF/UA         no requirements
+
+]]--
 
 -- context --directives="backend.format=PDF/X-1a:2001" --trackers=backend.format yourfile
 
@@ -45,6 +75,7 @@ local settings_to_array        = utilities.parsers.settings_to_array
 local settings_to_hash         = utilities.parsers.settings_to_hash
 
 --[[
+
     Comments by Peter:
 
     output intent       : only one profile per color space (and device class)
@@ -65,6 +96,7 @@ local settings_to_hash         = utilities.parsers.settings_to_hash
     can't decide which one to use. But it is no problem to use several default color
     space profiles for the same color space as it's just a different color
     transformation. The relation between picture and profile is clear.
+
 ]]--
 
 local channels = {
@@ -105,14 +137,15 @@ local formats = utilities.storage.allocate {
         cmyk         = true,
         rgb          = true,
         spot         = true,
-        calibrated   = true,  -- rgb colors, not used
+        calibrated   = true,  -- icc based (default) color spaces
         cielab       = true,  -- unknown
         nchannel     = true,  -- unknown
         internal     = true,  -- controls profile inclusion
-        external     = true,  -- controls profile inclusion
-        intents      = true,
+        external     = true,  -- refer to the profile of a registered intent ('p' in name)
+        intents      = true,  -- embed the profile of a registered intent (not in pdf/x-1a)
         prepress     = true,  -- unknown
         layers       = true,  -- todo: block at lua level
+        autostate    = true,  -- the AS of the layer configuration, not in PDF/A-2, PDF/A-3 and PDF/UA-2
         transparency = true,  -- todo: block at lua level
         jbig2        = true,  -- todo: block at lua level (dropped anyway)
         jpeg2000     = true,  -- todo: block at lua level (dropped anyway)
@@ -131,6 +164,22 @@ local formats = utilities.storage.allocate {
     data = pdfformats,
 }
 
+-- A standard only permits the features that it mentions, so these are off unless
+-- they are set in the imp file.
+
+local restricted = setmetatableindex( {
+    rgb          = false,
+    calibrated   = false,
+    cielab       = false,
+    nchannel     = false,
+    external     = false,
+    intents      = false,
+    prepress     = false,
+    layers       = false,
+    transparency = false,
+    jpeg2000     = false,
+}, formats.default)
+
 setmetatableindex(pdfformats,function(t,k)
     k = lower(k)
     k = gsub(k,"^pdf","")
@@ -145,7 +194,7 @@ setmetatableindex(pdfformats,function(t,k)
                 v = v.features
             end
             if v then
-                setmetatableindex(v,formats.default)
+                setmetatableindex(v,restricted)
             else
                 v = false
             end
@@ -219,7 +268,7 @@ local function loadprofile(name,filename)
             if suffix == "xml" then
                 local xmldata = xml.load(filename) -- no need for caching it
                 if xmldata then
-                    profile = xml.filter(xmldata,formatted('xml://profiles/profile/(info|filename)[lower(text())=="%s"]/../table()',lname))
+                    profile = xml.filter(xmldata,formatted('xml://profiles/profile/(info|filename|id)[lower(text())=="%s"]/../table()',lname))
                 end
             elseif suffix == "lua" then
                 local luadata = loadfile(filename)
@@ -254,6 +303,27 @@ local function loadprofile(name,filename)
     report_backend("profile specification %a not found in %a",name,concat(filenames, ", "))
 end
 
+local function getprofile(name,filename)
+    local profile = loadprofile(name,filename)
+    if not profile and file.suffix(name) == "icc" then
+        -- so we have no description but the profile itself knows its color space
+        local icc = colors.iccprofile(name)
+        if icc then
+            profile = {
+                filename   = name,
+                id         = "Custom",
+                info       = file.nameonly(name),
+                colorspace = icc.header.colorspace,
+            }
+            loadedprofiles[name] = profile
+            if trace_format then
+                report_backend("forcing internal profiles %a",name)
+            end
+        end
+    end
+    return profile
+end
+
 local function profilename(filename)
     return lower(file.basename(filename))
 end
@@ -275,7 +345,9 @@ local function urls(url)
     end
 end
 
-local function includeprofile(s)
+-- We assume that users read the messages which probably is too optimistic.
+
+local function includeprofile(s,intent)
     local filename   = s.filename   or ""
     local colorspace = s.colorspace or ""
     local colorspace = lower(colorspace)
@@ -286,34 +358,45 @@ local function includeprofile(s)
         local tag     = profilename(filename)
         local profile = internalprofiles[tag] or externalprofiles[tag]
         if not profile then
-            -- We check if the profile has an id other than "custom". If so, we
-            -- don't embed it but create a reference.
-            local id = s.id
-            if id and lower(id) ~= "custom" then
-                local name = s.info or s.filename or ""
-                local d = pdfdictionary {
-                    ProfileName = name ~= "" and name or nil,
-                    ProfileCS   = colorspace,
-                    URLs        = urls(s.url or ""),
-                }
-                profile = pdfflushobject(d)
-                externalprofiles[tag] = profile
-             -- defaultprofiles[channel] = profile
+            -- An output intent with a registered id (see color.org) needs no profile in
+            -- pdf/x-1a and refers to it in pdf/x-4p and pdf/x-5pg. Default profiles and
+            -- custom intents are always embedded.
+            local registered = intent and lower(s.id or "custom") ~= "custom"
+            if registered and not formatspecification.intents then
+                return
             end
-        end
-        if not profile then
-            local fullname   = locatefile(filename)
+            local fullname = locatefile(filename)
             if fullname == "" then
                 fullname = locatefile("colo-imp-" .. filename)
             end
             if fullname == "" then
-                report_backend("error, couldn't locate profile %a",filename)
+                -- we don't ship (big) printer profiles so users have to fetch them
+                local url = s.url or ""
+                if url == "" then
+                    report_backend("error, couldn't locate profile %a",filename)
+                else
+                    report_backend("error, couldn't locate profile %a, see %a",filename,url)
+                end
             elseif not channel then
                 report_backend("error, couldn't resolve channel entry for colorspace %a",colorspace)
+            elseif registered and formatspecification.external then
+                local header = colors.iccprofile(fullname).header
+                local name   = s.info or filename
+                local d = pdfdictionary {
+                    ProfileName = name,
+                    ProfileCS   = formatted("%-4s",header.colorspace),
+                    ICCVersion  = pdfverbose { "<", formatted("%08X",header.version), ">" },
+                    CheckSum    = pdfverbose { "<", file.checksum(fullname), ">" }, -- md5 of the file
+                    URLs        = urls(s.url or ""),
+                }
+                profile = pdfflushobject(d)
+                externalprofiles[tag] = profile
+                if trace_format then
+                    report_backend("referring to %a color profile %a",colorspace,fullname)
+                end
             else
-                profile = pdfflushstreamfileobject(fullname,pdfdictionary{ N = channel },false) -- uncompressed
-                internalprofiles[tag]    = profile
-                defaultprofiles[channel] = profile
+                profile = pdfflushstreamfileobject(fullname,pdfdictionary{ N = channel })
+                internalprofiles[tag] = profile
                 if trace_format then
                     report_backend("including %a color profile from %a",colorspace,fullname)
                 end
@@ -335,7 +418,7 @@ local function processprofile(s,spec) -- specification
         report_backend("error in default profile specification: %s",serialize(s,false))
     elseif not loadeddefaults[colorspace] then
         local tag = profilename(filename)
-        local n   = internalprofiles[tag] or externalprofiles[tag]
+        local n   = internalprofiles[tag] -- a reference is no icc stream
         if n == true then -- not internalized
             report_backend("no default profile %a for colorspace %a",filename,colorspace)
         elseif n then
@@ -343,9 +426,11 @@ local function processprofile(s,spec) -- specification
                 pdfconstant("ICCBased"),
                 pdfreference(n),
             }
+            local r = pdfflushobject(a)
              -- used in page /Resources, so this must be inserted at runtime
-            lpdf.adddocumentcolorspace(prefixes[colorspace],pdfreference(pdfflushobject(a)))
+            lpdf.adddocumentcolorspace(prefixes[colorspace],pdfreference(r))
             loadeddefaults[colorspace] = true
+            defaultprofiles[channels[colorspace]] = r -- the color space, also used when compacting
             report_backend("setting %a as default %a color space",filename,colorspace)
         else
             report_backend("no default profile %a for colorspace %a",filename,colorspace)
@@ -365,46 +450,51 @@ end
 -- sRGB v4 Preference
 -- PSOuncoated_v3_FOGRA52.icc  (european)
 
+-- The small profiles that we ship, pdf 1.4 and lower only know icc v2 profiles:
+
+local smallprofiles = {
+    [2] = { rgb = "sRGB-v2-magic.icc", gray = "sGrey-v2-magic.icc", cmyk = "CGATS001Compat-v2-micro.icc" },
+    [4] = { rgb = "sRGB-v4.icc",       gray = "sGrey-v4.icc",       cmyk = "CGATS001Compat-v2-micro.icc" },
+}
+
 local loadedintents = { }
 local intents       = pdfarray()
 
 local function processoutputintent(s,spec)
-    local url             = s.url or ""
     local filename        = s.filename or ""
     local name            = s.info or filename
     local id              = s.id or ""
     local outputcondition = s.outputcondition or ""
-    local info            = s.info or ""
     if name == "" or id == "" then
         report_backend("error in output intent specification: %s",serialize(s,false))
     elseif not loadedintents[name] then
-        local tag      = profilename(filename)
-        local internal = internalprofiles[tag]
-        local external = externalprofiles[tag]
+        local tag        = profilename(filename)
+        local internal   = internalprofiles[tag]
+        local external   = externalprofiles[tag]
+        local registered = lower(id) ~= "custom"
         --
         -- The OutputConditionIdentifier is mandate and can be an officially registered
-        -- one. When we have an unofficial one, we need to provide DestOutputProfile
-        -- but DestOutputProfileRef i soptional and can best be omitted.
+        -- one, in which case the RegistryName tells where. When we have an unofficial
+        -- one, we need to provide DestOutputProfile and Info.
         --
         -- We can use <id>Custom</id> as indicator for a to be embedded profile and
         -- thereby play safe. In that case <info>whatever</info> also makes sense.
         --
-        if internal or external then
+        if internal or external or registered then
             local d = {
                 Type                      = pdfconstant("OutputIntent"),
                 -- mandate
                 S                         = pdfconstant(spec.intent or "GTS_PDFX"),
                 OutputConditionIdentifier = id,
+                Info                      = name,
+                -- optional
+                RegistryName              = registered and "http://www.color.org" or nil,
+                OutputCondition           = outputcondition ~= "" and outputcondition or nil,
             }
             if internal then
-                -- optional
-                d.RegistryName      = url
-                d.OutputCondition   = outputcondition
-                d.Info              = info
-                -- needed
-                d.DestOutputProfile = pdfreference(internal)
-            else
-                -- an external one mandates a known id to be used
+                d.DestOutputProfile    = pdfreference(internal)
+            elseif external then
+                d.DestOutputProfileRef = pdfreference(external)
             end
             intents[#intents+1] = pdfreference(pdfflushobject(pdfdictionary(d)))
          -- if trace_format then
@@ -421,33 +511,20 @@ end
 
 -- In order to get a bit more reliable validation we made some choices. A mix of
 -- internal and external profiles gives a mess so we can best only handle embeded
--- ones and just include the smallest possible set. Users who deal with real complex
+-- ones (registered pdf/x intents aside) and just include the smallest possible set. Users who deal with real complex
 -- icc profiles (likely cmyk) will embed these anyway. For a previous implementation
 -- one can look in the archives (ok mkiv). We kind of assume PDF/A-4 to be used.
 
-local function handleiccprofile(message,spec,name,filename,dowithprofile)
+local function handleiccprofile(message,spec,name,filename,dowithprofile,intent)
     -- name is an intent or profile list
     if name and name ~= "" then
         local list = settings_to_array(name)
         for i=1,#list do
             local name    = list[i]
-            local profile = loadprofile(name,filename)
+            local profile = getprofile(name,filename)
             if trace_format then
                 report_backend("handling %s %a",message,name)
             end
-            --
-            if not profile and file.suffix(name) == "icc" then
-                -- so we have no description ... we can create a bogus entry:
-                profile = {
-                    filename   = name,
-                    id         = "Custom",
-                    colorspace = find(lower(name),"rgb") and "RGB" or "CMYK",
-                }
-                if trace_format then
-                    report_backend("forcing internal profiles %a",name)
-                end
-            end
-            --
             if profile then
                 if formatspecification.cmyk then
                     profile.colorspace = profile.colorspace or "CMYK"
@@ -457,7 +534,7 @@ local function handleiccprofile(message,spec,name,filename,dowithprofile)
                 if trace_format then
                     report_backend("handling internal profiles cf. %a",name)
                 end
-                includeprofile(profile)
+                includeprofile(profile,intent)
                 dowithprofile(profile,spec)
             elseif trace_format then
                 report_backend("unknown profile %a",name)
@@ -495,25 +572,49 @@ function codeinjections.setformat(s)
             else
                 codeinjections.setxmpfile(xmpfile)
             end
-            if profile == "" then
-                if intent == variables.default or intent == variables.rgb then
-                    intent  = "sRGB-v4.icc"
-                    profile = "sRGB-v4.icc,CGATS001Compat-v2-micro.icc,sGrey-v4.icc"
-                elseif intent == variables.cmyk then
-                    intent  = "CGATS001Compat-v2-micro.icc"
-                    profile = "sRGB-v4.icc,CGATS001Compat-v2-micro.icc"
+            local pdfx  = spec.intent == "GTS_PDFX"
+            local small = smallprofiles[spec.version < 1.5 and 2 or 4]
+            local given = profile ~= ""
+            local list  = settings_to_array(intent)
+            if #list > 1 then
+                -- pdf/x needs exactly one and pdf/a only permits more when they share the profile
+                intent = list[1]
+                report_backend("only one output intent permitted, using %a",intent)
+            end
+            if given and not spec.calibrated then
+                -- pdf/x-1a: no default profiles but the first one can still be the intent
+                report_backend("no icc based color spaces permitted in %a",formatname)
+                if intent == variables.default or intent == variables.rgb or intent == variables.cmyk then
+                    intent = settings_to_array(profile)[1]
+                end
+                profile = ""
+            end
+            if intent == variables.default or intent == variables.rgb or intent == variables.cmyk then
+                if given or pdfx then
+                    -- these are non existent, so we take the first profile (if any)
+                    intent = ""
                 else
-                    -- safeguard, let's see how that works out
-                    profile = intent
-                 -- report_backend("no profile set, taking from intent")
-                 -- goto SKIP
+                    if intent == variables.cmyk then
+                        report_backend("no small cmyk output intent available, using rgb")
+                    end
+                    intent = small.rgb
+                end
+            end
+            if not given then
+                -- In pdf/x the output intent defines device cmyk and gray, and in pdf/a we
+                -- don't tag cmyk when the intent already is cmyk.
+                local p = intent ~= "" and getprofile(intent,filename)
+                if pdfx then
+                    profile = spec.calibrated and small.rgb or ""
+                elseif intent == "" or intent == small.rgb then
+                    profile = small.rgb .. "," .. small.cmyk .. "," .. small.gray
+                elseif p and lower(p.colorspace or "") == "cmyk" then
+                    profile = small.rgb
+                else
+                    profile = intent .. "," .. small.cmyk
                 end
                 report_backend("using color intent %a",intent)
                 report_backend("using icc profiles %a",profile)
-              ::SKIP::
-            elseif intent == variables.default or intent == variables.rgb or intent == variables.cmyk then
-                -- these are non existent
-                intent = ""
             end
             if not level then
                 level = 3 -- good compromise, default anyway
@@ -604,10 +705,13 @@ function codeinjections.setformat(s)
          -- end
             --
             local first = handleiccprofile("color profile",spec,profile,filename,processprofile)
-            if intent == "" then
+            if intent == "" and given then
                 intent = first
             end
-            handleiccprofile("output intent",spec,intent,filename,processoutputintent)
+            if intent == "" and pdfx then
+                report_backend("error, %a needs an output intent, like a registered printing condition",formatname)
+            end
+            handleiccprofile("output intent",spec,intent,filename,processoutputintent,true)
             --
             if trace_variables then
                 for k, v in sortedhash(formats.default) do

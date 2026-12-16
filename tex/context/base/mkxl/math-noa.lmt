@@ -27,10 +27,11 @@ if not modules then modules = { } end modules ['math-noa'] = {
 
 -- nota bene: uunderdelimiter uoverdelimiter etc are radicals (we have 5 types)
 
+-- a pity that we hit this 200 limit ... todo: split this file
+
 local next, tonumber = next, tonumber
-local gmatch, match = string.gmatch, string.match
 local insert, remove, concat, sortedhash, copy, sort = table.insert, table.remove, table.concat, table.sortedhash, table.copy, table.sort
-local div, round = math.div, math.round
+-- local div, round = math.div, math.round
 
 local fonts              = fonts
 local nodes              = nodes
@@ -66,7 +67,6 @@ local report_normalizing = logreporter("mathematics","normalizing")
 local report_collapsing  = logreporter("mathematics","collapsing")
 local report_goodies     = logreporter("mathematics","goodies")
 
-local a_mathrendering    <const> = privateattribute("mathrendering")
 local a_exportstatus     <const> = privateattribute("exportstatus")
 
 local nuts               = nodes.nuts
@@ -858,6 +858,8 @@ end
 
 do
 
+    local a_mathrendering  <const> = privateattribute("mathrendering")
+
     local render     = newprocesstable()
     local rendersets = mathematics.renderings.numbers or { } -- store
 
@@ -1424,17 +1426,33 @@ do
     local trace_random      = false  registertracker("math.random",     function(v) trace_random     = v end)
     local report_alternates = logreporter("mathematics","alternates")
 
+    local gmatch = string.gmatch
+    local match  = string.match
+
     local last = 0
 
     local known = setmetatableindex(function(t,k)
         local v = 0 | 2^last
         t[k] = v
-        if last < 30 then
+     -- if last < 30 then
+        if last < 60 then
             last = last + 1
         else
-            report_alternates("too many alternate features")
+            -- if we need to, we can hash by table .. bah
+            report_alternates("too many alternate features, last %a shared",k)
         end
         return v
+    end)
+
+    local bits = { }
+    local hash = { }
+    local last = 0
+
+    setmetatableindex(hash,function(t,k)
+        last = last + 1
+        bits[last] = k
+        hash[k] = last
+        return last
     end)
 
     local defaults = {
@@ -1634,8 +1652,11 @@ do
                 end
             end
         end
-        if attribute > 0 and current and current > 0 then
-            return current | attribute
+        if attribute > 0 then
+            if current and current > 0 then
+                attribute = bits[current] | attribute
+            end
+            return hash[attribute]
         else
             return attribute
         end
@@ -1710,6 +1731,7 @@ do
     alternate[mathchar_code] = function(pointer,what,n,parent) -- slow
         local a = getattr(pointer,a_mathalternate)
         if a and a > 0 then
+a = bits[a] or 0 -- or quit
             setattr(pointer,a_mathalternate,0)
             local fontid    = getfont(pointer)
             local resources = fontresources[fontid]
@@ -2554,6 +2576,8 @@ do
 end
 
 do
+
+    local round = round
 
     local traversehlist = nuts.traversers.hlist
 

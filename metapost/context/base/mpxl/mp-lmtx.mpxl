@@ -1437,6 +1437,14 @@ presetparameters "shade" [
  %  center      = a | { a, b }
  %  direction   = "up" | "down" | "left" | "right" | { a, b }
 
+ %  alternative = "coons" | "tensor" | "triangles" | "lattice" : the path is the mesh
+ %  paths       = { p, q, ... } : the elements of a mesh (patches, triangles or rows)
+ %  colors      = { a, b, c, ... } : one per vertex, or the two of the map when we have values
+ %  values      = { a, b, c, ... } : one per vertex, mapped onto the colors within the domain
+ %  alternative = "function" : x and y run from 0 upto 1 over the box of the path
+ %  function    = "expression in x and y" (mapped like values)
+ %  resolution  = n
+
 ] ;
 
 % TODO: pass colors as strings
@@ -1453,7 +1461,18 @@ vardef lmt_do_shade =
 
         alternative := getparameter "alternative" ;
 
-        mfun_with_shade_method_analyze(getparameter "path") ;
+        save mesh ; boolean mesh ;
+        mesh := (alternative = "coons") or (alternative = "tensor")
+             or (alternative = "triangles") or (alternative = "lattice") ;
+
+        if mesh and hasparameter "paths" :
+            % a compound path doesn't survive as parameter, so the elements come one by one
+            mfun_with_shade_method_analyze (
+                for i=1 upto getparametercount "paths" : (getparameter "paths" i) && endfor cycle
+            ) ;
+        else :
+            mfun_with_shade_method_analyze(getparameter "path") ;
+        fi
 
         domain_min := 0 ;
         domain_max := 1 ;
@@ -1499,8 +1518,9 @@ vardef lmt_do_shade =
         fi
         if hasparameter "origin" :
             if pair getparameter "origin" :
+                % both centers, as withshadeorigin (center moves only the first one)
                 center_a := getparameter "origin" ;
-                center_b := center_b ;
+                center_b := center_a ;
             else :
                 center_a := getparameter "origin" 1 ;
                 center_b := getparameter "origin" 2 ;
@@ -1545,7 +1565,7 @@ vardef lmt_do_shade =
             save cx, cy ;
             if numeric getparameter "center" :
                 cx := getparameter "center" ;
-                cx := cy ;
+                cy := cx ;
           % elseif pair getparameter "center" :
           %     cx := xpart getparameter "center" ;
           %     cy := ypart getparameter "center" ;
@@ -1562,6 +1582,17 @@ vardef lmt_do_shade =
             center_a := point (getparameter "vector" 1) of mfun_shade_path ;
             center_b := point (getparameter "vector" 2) of mfun_shade_path ;
         fi
+        if (alternative = "circular") and not hasparameter "radius" :
+            % The end circle has to cover the shape as seen from its own center, also when that
+            % has moved (direction, vector, origin): when it doesn't contain the first center the
+            % shade becomes a cone and the shape gets a corner there.
+            radius_b := max (
+                abs(llcorner mfun_shade_path - center_b),
+                abs(lrcorner mfun_shade_path - center_b),
+                abs(urcorner mfun_shade_path - center_b),
+                abs(ulcorner mfun_shade_path - center_b)
+            ) ;
+        fi
         fill mfun_shade_path
             withprescript "sh_domain=" & decimal domain_min & " " & decimal domain_max
             withprescript "sh_transform=yes"
@@ -1571,12 +1602,37 @@ vardef lmt_do_shade =
             withprescript "sh_first=" & ddecimal point 0 of mfun_shade_path % used for support scaling
             withprescript "sh_set_x=" & ddecimal (mfun_shade_nx,mfun_shade_lx) %
             withprescript "sh_set_y=" & ddecimal (mfun_shade_ny,mfun_shade_ly) %
+            withprescript "sh_frame=" & mfun_shade_frame
             if alternative = "linear" :
                 withprescript "sh_type=linear"
              %  withprescript "sh_factor=1"
                 withprescript "sh_factor=" & decimal factor
                 withprescript "sh_center_a=" & ddecimal center_a
                 withprescript "sh_center_b=" & ddecimal center_b
+            elseif mesh or (alternative = "function") :
+                % the centers are the corners of the box of a function
+                withprescript "sh_type=" & alternative
+                withprescript "sh_center_a=" & ddecimal center_a
+                withprescript "sh_center_b=" & ddecimal center_b
+                if hasparameter "function" :
+                    withshadefunction getparameter "function"
+                fi
+                if hasparameter "resolution" :
+                    withshaderesolution getparameter "resolution"
+                fi
+                if hasparameter "values" :
+                    withshadevalues (
+                        for i=1 upto getparametercount "values" :
+                            if i > 1 : , fi getparameter "values" i
+                        endfor
+                    )
+                elseif mesh and hasparameter "colors" :
+                    withshadecolorlist (
+                        for i=1 upto getparametercount "colors" :
+                            if i > 1 : , fi getparameter "colors" i
+                        endfor
+                    )
+                fi
             else :
                 withprescript "sh_type=circular"
               % withprescript "sh_factor=1.2"
@@ -1586,7 +1642,11 @@ vardef lmt_do_shade =
                 withprescript "sh_radius_a=" & decimal radius_a
                 withprescript "sh_radius_b=" & decimal radius_b
             fi ;
-        if getparameter "trace" :
+        if not getparameter "trace" :
+            % nothing to show
+        elseif mesh :
+            drawpathonly mfun_shade_path ;
+        else :
             draw fullcircle scaled 1mm shifted center_a ;
             draw fullsquare scaled 2mm shifted center_b ;
             draw textext.top("\strut\ttx center a") ysized LineHeight shifted center_a shifted (0, 2mm) ;
@@ -1594,8 +1654,9 @@ vardef lmt_do_shade =
             if alternative = "circular" :
 %                 draw fullcircle scaled (         radius_a * 2) shifted  center_a dashed evenly ;
 %                 draw fullcircle scaled (factor * radius_b * 2) shifted -center_b dashed evenly ;
-                draw fullcircle scaled (         radius_a) shifted  center_a dashed evenly ;
-                draw fullcircle scaled (factor * radius_b) shifted -center_b dashed evenly ;
+                % the backend multiplies both radii by the factor
+                draw fullcircle scaled (2 * factor * radius_a) shifted center_a dashed evenly ;
+                draw fullcircle scaled (2 * factor * radius_b) shifted center_b dashed evenly ;
             fi
         fi
         popparameters ;
@@ -2204,7 +2265,19 @@ vardef svggray(expr s) =
     s
 enddef ;
 
+% A gradient in fractions of the bounding box (the default units) is laid out in the unit square,
+% transformed there, and then stretched to the box; the converter gives the coordinates flipped,
+% as the shapes, so the square runs from y = -1 upto 0 and its top left corner goes to the top
+% left corner of the box. Only the shade is mapped, not the path.
+
+def withsvgshadematrix expr t =
+    withprescript "sh_matrix=" & mfun_shade_matrix_do
+        (t xyscaled (mfun_shade_width, mfun_shade_height) shifted ulcorner mfun_shade_bbox)
+enddef ;
+
 permanent svgforcecmyk, svgcolor, svgcmyk, svggray ;
+
+permanent withsvgshadematrix ;
 
 presetparameters "svg" [
     filename = "",
@@ -3644,4 +3717,108 @@ def lmt_filter = applyparameters "filter" "lmt_do_filter" enddef ;
 def lmt_do_filter =
     lmt_load_mlib_bmp ;
     lua.mp.lmt_bytemap_filter() ;
+enddef ;
+
+% new
+
+presetparameters "render" [
+    slot          = 4,
+    text          = "?",
+    target_height = 150,
+    target_width  = 0,
+    padding       = 10,
+    grid          = 4,
+    steps         = 12,
+    flip_y        = true,
+    use_width     = true,
+    invert        = false,
+    xoffset       = 0,
+    yoffset       = 0,
+  % offset        = origin,
+    tight         = false,
+  % process       = ""
+] ;
+
+def lmt_render = applyparameters "render" "lmt_do_render" enddef ;
+
+vardef lmt_do_render =
+    lua.mp.lmt_render_glyph()
+enddef ;
+
+% For me ...
+
+% draw
+%     lmt_context [
+%         slot            = 4,
+%         mask            = 5,
+%       % process         = "heatmask",
+%         backgroundcolor = "darkred"
+%     ]
+%     scaled 2
+% ;
+
+presetparameters "context" [
+    slot            = 4,
+    mask            = 0,
+    process         = "", % random heatmap ... MP.foo
+    backgroundcolor = "",
+    yoffset         = 0,
+] ;
+
+def lmt_context = applyparameters "context" "lmt_do_context" enddef ;
+
+def lmt_do_context =
+    image (
+        save slot, mask, back, proc, yoff ; string back, proc ;
+        slot := getparameter "context" "slot" ;
+        mask := getparameter "context" "mask" ;
+        back := getparameter "context" "backgroundcolor" ;
+        proc := getparameter "context" "process" ;
+        yoff := getparameter "context" "yoffset" ;
+        if back = "" :
+            mask := 0;
+        fi
+            if FontNameContains("dejavu" )     : yoff := -500 ;
+        elseif FontNameContains("pagella")     : yoff := -250 ;
+        elseif FontNameContains("pennstander") : yoff := -450 ;
+        elseif FontNameContains("lmroman")     : yoff := -340 ; fi
+                    lmt_render [
+            target_height = 300,
+            slot      = slot,
+          % text      = "&",
+            tight     = true,
+          % invert    = true,
+            %
+            mask      = mask,
+            process   = proc,
+            criterium = 200,
+            default   = 255,
+            %
+            sequence  = {
+                [ glyph = "C" ],
+                [ glyph = "o" ],
+                [ glyph = "n" ],
+                [ glyph = "T" ],
+                [ glyph = "E", yoffset = yoff ],
+                [ glyph = "X" ],
+                [ glyph = "t" ]
+            %   [ glyph = " ", is_space = true ],
+            %   [ glyph = "2" ],
+            %   [ glyph = "0" ],
+            %   [ glyph = "2" ],
+            %   [ glyph = "7" ],
+            },
+        ] ;
+        if back = "" :
+            draw
+                bytemap slot
+            ;
+        else :
+            draw
+                bytemap     slot
+                withmaskmap mask
+            ;
+            addbackground withcolor back ;
+        fi
+    )
 enddef ;

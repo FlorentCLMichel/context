@@ -1,5 +1,12 @@
 % language=us runpath=texruns:manuals/luametatex
 
+% author    : Hans Hagen (and others when mentioned below)
+% copyright : PRAGMA ADE & ConTeXt Development Team
+% license   : Creative Commons Attribution ShareAlike 4.0 International
+% origin    : the ConTeXt distribution
+% comment   : see mreadme.pdf for details
+% comment   : this also applies to embedded (typeset) files
+
 % \startluacode
 %     local n = callback.names()
 %     local cv = callback.getcontractvalues()
@@ -862,7 +869,9 @@ end
 \stoptyping
 
 Setting this callback to \type {false} will prevent the internal discretionary
-insertion pass.
+insertion pass. There is no checking on \type {head} and \type {tail} being
+changed or invalidated because normally one works inside words. We might at
+some point decide to return a new head and tail, in which case we will inject.
 
 \stopsubsection
 

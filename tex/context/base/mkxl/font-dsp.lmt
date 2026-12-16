@@ -432,6 +432,23 @@ end
 
 local applyavar2
 
+-- A named instance can come with axis values that go on top of it: captionblack,wght=700
+-- (font-otl combines them this way, like css applies font-variation-settings after a
+-- named instance). So we have a name, an axis specification, or both.
+
+local function splitinstance(spec)
+    local name, axis = string.match(spec,"^([^,=]+),(.+)$")
+    if name then
+        return name, axis
+    elseif string.find(spec,"=",1,true) then
+        return nil, spec
+    else
+        return spec, nil
+    end
+end
+
+helpers.splitinstance = splitinstance
+
 local function getfactors(data,instancespec)
     if instancespec == true then
         -- take default
@@ -447,6 +464,7 @@ local function getfactors(data,instancespec)
     local segments  = variabledata.segments
     if instances and axis then
         local values
+        local user
         local factors
         if instancespec == true then
             -- first instance:
@@ -461,29 +479,31 @@ local function getfactors(data,instancespec)
             end
 
         else
-            for i=1,#instances do
-                local instance = instances[i]
-                if cleanname(instance.subfamily) == instancespec then
-                    values = instance.values
-                    break
+            local name, spec = splitinstance(instancespec)
+            if name then
+                for i=1,#instances do
+                    local instance = instances[i]
+                    if cleanname(instance.subfamily) == name then
+                        values = instance.values
+                        break
+                    end
                 end
             end
+            user = spec and axistofactors(hash[spec] or spec)
         end
-        if values then
+        if values or user then
+            -- user values (by axis name or tag) win, then the instance, then the default
             factors = { }
             for i=1,#axis do
                 local a = axis[i]
-                factors[i] = getaxisscale(segments and segments[i],a.minimum,a.default,a.maximum,values[i].value)
-            end
-        else
-            local values = axistofactors(hash[instancespec] or instancespec)
-            if values then
-                factors = { }
-                for i=1,#axis do
-                    local a = axis[i]
-                    local d = a.default
-                    factors[i] = getaxisscale(segments and segments[i],a.minimum,d,a.maximum,values[a.name or a.tag] or values[a.tag] or d)
+                local v = user and user[a.name]
+                if type(v) ~= "number" then
+                    v = user and user[a.tag]
                 end
+                if type(v) ~= "number" then
+                    v = values and values[i].value or a.default
+                end
+                factors[i] = getaxisscale(segments and segments[i],a.minimum,a.default,a.maximum,v)
             end
         end
         if factors then
@@ -2018,16 +2038,16 @@ do
                         maxsize = designsize
                     end
                     if designsize >= minsize and designsize <= maxsize then
-                        return minsize, maxsize, designsize
+                        return minsize, maxsize, designsize, fontstyleid
                     end
                 end
             end
-            local minsize, maxsize, designsize = check(tableoffset+feature.offset+feature.parameters)
+            local minsize, maxsize, designsize, fontstyleid = check(tableoffset+feature.offset+feature.parameters)
             if not designsize then
                 -- some old adobe fonts have: tableoffset+feature.parameters and we could
                 -- use some heuristic but why bother ... this extra check will be removed
                 -- some day and/or when we run into an issue
-                minsize, maxsize, designsize = check(tableoffset+feature.parameters)
+                minsize, maxsize, designsize, fontstyleid = check(tableoffset+feature.parameters)
                 if designsize then
                     report("bad size feature in %a, falling back to wrong offset",fontdata.filename or "?")
                 else
@@ -2035,9 +2055,10 @@ do
                 end
             end
             if designsize then
-                fontdata.minsize    = minsize
-                fontdata.maxsize    = maxsize
-                fontdata.designsize = designsize
+                fontdata.minsize     = minsize
+                fontdata.maxsize     = maxsize
+                fontdata.designsize  = designsize
+                fontdata.fontstyleid = fontstyleid
             end
         end
     end

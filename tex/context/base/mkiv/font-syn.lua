@@ -599,13 +599,14 @@ local function check_name(data,result,filename,modification,suffix,subfont)
     fullname   = fullname   or fontname
     familyname = familyname or fontname
     -- we do these sparse -- todo: check table type or change names in ff loader
-    local units      = result.units       or 1000 -- can be zero too
-    local designsize = result.designsize  or 0
-    local minsize    = result.minsize     or 0
-    local maxsize    = result.maxsize     or 0
-    local angle      = result.italicangle or 0
-    local pfmwidth   = result.pfmwidth    or 0
-    local pfmweight  = result.pfmweight   or 0
+    local units       = result.units       or 1000 -- can be zero too
+    local designsize  = result.designsize  or 0
+    local minsize     = result.minsize     or 0
+    local maxsize     = result.maxsize     or 0
+    local fontstyleid = result.fontstyleid or 0
+    local angle       = result.italicangle or 0
+    local pfmwidth    = result.pfmwidth    or 0
+    local pfmweight   = result.pfmweight   or 0
     --
     local instancenames = result.instancenames
     --
@@ -634,6 +635,7 @@ local function check_name(data,result,filename,modification,suffix,subfont)
         angle          = angle        ~=    0 and angle        or nil,
         minsize        = minsize      ~=    0 and minsize      or nil,
         maxsize        = maxsize      ~=    0 and maxsize      or nil,
+        fontstyleid    = fontstyleid  ~=    0 and fontstyleid  or nil,
         designsize     = designsize   ~=    0 and designsize   or nil,
         modification   = modification ~=    0 and modification or nil,
         instancenames  = instancenames or nil,

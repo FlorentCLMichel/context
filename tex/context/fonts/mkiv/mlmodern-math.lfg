@@ -137,7 +137,7 @@ return {
                 presets.eulertocalligraphic  { },
                 presets.xitsarabic           { rscale  = 0.80 },
                 presets.fallbacks            { },
-                presets.moveitalics          { correct = true, letters = true },
+                presets.moveitalics          { correct = true, corners = "balanced", pairs = true },
                 presets.moveitalics          { correct = true, list = mathematics.tweaks.subsets.letterlike },
                 presets.moveintegrals        { factor = 1.4, icfactor = 0.8 }, -- the icfactor is due to the very slanted integral.
                 presets.wipeanchors          { },
@@ -374,54 +374,54 @@ return {
                     list  = {
                         [0x0002F] = { topleft = -0.2, bottomright = -0.2 }, -- solidus
                         --
-                        [0x1D49C] = { bottomright = -0.05, }, -- script A
-                        [0x1D49D] = { bottomright = -0.05, }, -- script B
-                        [0x1D49E] = { bottomright = -0.25, }, -- script C
-                        [0x1D49F] = { bottomright = -0.11, }, -- script D
-                        [0x1D4A0] = { bottomright = -0.18, }, -- script E
-                        [0x1D4A1] = { bottomright = -0.30, }, -- script F
-                        [0x1D4A2] = { bottomright = -0.11, }, -- script G
-                        [0x1D4A3] = { bottomright = -0.18, }, -- script H
-                        [0x1D4A4] = { bottomright = -0.25, }, -- script I
-                        [0x1D4A5] = { bottomright = -0.25, }, -- script J
-                        [0x1D4A6] = { bottomright = -0.11, }, -- script K
-                        [0x1D4A7] = { bottomright = -0.05, }, -- script L
-                        [0x1D4A8] = { bottomright = -0.11, }, -- script M
-                        [0x1D4A9] = { bottomright = -0.18, }, -- script N
-                        [0x1D4AA] = { bottomright = -0.05, }, -- script O
-                        [0x1D4AB] = { bottomright = -0.25, }, -- script P
-                        [0x1D4AC] = { bottomright = -0.05, }, -- script Q
-                        [0x1D4AD] = { bottomright = -0.05, }, -- script R
-                        [0x1D4AE] = { bottomright = -0.11, }, -- script S
-                        [0x1D4AF] = { bottomright = -0.33, }, -- script T
-                        [0x1D4B0] = { bottomright = -0.11, }, -- script U
-                        [0x1D4B1] = { bottomright = -0.25, }, -- script V
-                        [0x1D4B2] = { bottomright = -0.25, }, -- script W
-                        [0x1D4B3] = { bottomright = -0.11, }, -- script X
-                        [0x1D4B4] = { bottomright = -0.18, }, -- script Y
-                        [0x1D4B5] = { bottomright = -0.05, }, -- script Z
+--                      [0x1D49C] = { bottomright = -0.05, }, -- script A
+--                      [0x1D49D] = { bottomright = -0.05, }, -- script B
+--                      [0x1D49E] = { bottomright = -0.25, }, -- script C
+--                      [0x1D49F] = { bottomright = -0.11, }, -- script D
+--                      [0x1D4A0] = { bottomright = -0.18, }, -- script E
+--                      [0x1D4A1] = { bottomright = -0.30, }, -- script F
+--                      [0x1D4A2] = { bottomright = -0.11, }, -- script G
+--                      [0x1D4A3] = { bottomright = -0.18, }, -- script H
+--                      [0x1D4A4] = { bottomright = -0.25, }, -- script I
+--                      [0x1D4A5] = { bottomright = -0.25, }, -- script J
+--                      [0x1D4A6] = { bottomright = -0.11, }, -- script K
+--                      [0x1D4A7] = { bottomright = -0.05, }, -- script L
+--                      [0x1D4A8] = { bottomright = -0.11, }, -- script M
+--                      [0x1D4A9] = { bottomright = -0.18, }, -- script N
+--                      [0x1D4AA] = { bottomright = -0.05, }, -- script O
+--                      [0x1D4AB] = { bottomright = -0.25, }, -- script P
+--                      [0x1D4AC] = { bottomright = -0.05, }, -- script Q
+--                      [0x1D4AD] = { bottomright = -0.05, }, -- script R
+--                      [0x1D4AE] = { bottomright = -0.11, }, -- script S
+--                      [0x1D4AF] = { bottomright = -0.33, }, -- script T
+--                      [0x1D4B0] = { bottomright = -0.11, }, -- script U
+--                      [0x1D4B1] = { bottomright = -0.25, }, -- script V
+--                      [0x1D4B2] = { bottomright = -0.25, }, -- script W
+--                      [0x1D4B3] = { bottomright = -0.11, }, -- script X
+--                      [0x1D4B4] = { bottomright = -0.18, }, -- script Y
+--                      [0x1D4B5] = { bottomright = -0.05, }, -- script Z
                         --
-                        [0x00393] = { bottomright = -0.20, }, -- upright Gamma
-                        [0x02207] = { bottomright = -0.20, }, -- nabla
-                        [0x1D6C1] = { bottomright = -0.20, }, -- bold nabla
-                        [0x1D6FB] = { bottomright = -0.25, }, -- italic nabla
-                        [0x1D735] = { bottomright = -0.25, }, -- bold italic nabla
+--                      [0x00393] = { bottomright = -0.20, }, -- upright Gamma
+--                      [0x02207] = { bottomright = -0.20, }, -- nabla
+--                      [0x1D6C1] = { bottomright = -0.20, }, -- bold nabla
+--                      [0x1D6FB] = { bottomright = -0.25, }, -- italic nabla
+--                      [0x1D735] = { bottomright = -0.25, }, -- bold italic nabla
                         --
                         [0x0222B] = { bottomright = -0.30, }, -- integral
                         --
-                        ["0x7D.parts.top"]      = { topright = -0.25                      }, -- right brace top
-                        ["0x7D.parts.bottom"]   = {                   bottomright = -0.25 }, -- right brace bottom
-                        ["0x7D.variants.*"]     = { topright = -0.25, bottomright = -0.25 }, -- right brace variants
-                        ["0x29.parts.top"]      = { topright = -0.3,                      }, -- right parenthesis top
-                        ["0x29.parts.bottom"]   = {                   bottomright = -0.3  }, -- right parenthesis bottom
-                        ["0x29.variants.*"]     = { topright = -0.15, bottomright = -0.15 }, -- right parenthesis variants
+--                      ["0x7D.parts.top"]      = { topright = -0.25                      }, -- right brace top
+--                      ["0x7D.parts.bottom"]   = {                   bottomright = -0.25 }, -- right brace bottom
+--                      ["0x7D.variants.*"]     = { topright = -0.25, bottomright = -0.25 }, -- right brace variants
+--                      ["0x29.parts.top"]      = { topright = -0.3,                      }, -- right parenthesis top
+--                      ["0x29.parts.bottom"]   = {                   bottomright = -0.3  }, -- right parenthesis bottom
+--                      ["0x29.variants.*"]     = { topright = -0.15, bottomright = -0.15 }, -- right parenthesis variants
                         ["0x221A.parts.top"]    = { topright =  0.2,                      }, -- right radical top
                         ["0x221A.parts.bottom"] = {                   bottomright =  0.2  }, -- right radical bottom
                         ["0x221A.variants.*"]   = { topright =  0.2,  bottomright =  0.2  }, -- right radical variants
-                        [0x27E9]                = { topright = -0.2,  bottomright = -0.2  }, -- angles
-                        ["0x27E9.variants.*"]   = { topright = -0.3,  bottomright = -0.3  },
-                        [0x27EB]                = { topright = -0.2,  bottomright = -0.2  },
-                        ["0x27EB.variants.*"]   = { topright = -0.3,  bottomright = -0.3  },
+--                      [0x27E9]                = { topright = -0.2,  bottomright = -0.2  }, -- angles
+--                      ["0x27E9.variants.*"]   = { topright = -0.3,  bottomright = -0.3  },
+--                      [0x27EB]                = { topright = -0.2,  bottomright = -0.2  },
+--                      ["0x27EB.variants.*"]   = { topright = -0.3,  bottomright = -0.3  },
                     },
                 },
                 {

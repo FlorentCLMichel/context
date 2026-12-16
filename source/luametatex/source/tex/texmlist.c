@@ -281,6 +281,16 @@ static void tex_aux_prepend_hkern_to_box_list(halfword q, scaled delta, halfword
 
 */
 
+/*tex
+    The corners that meet a script can use their whole side, see |tex_aux_math_kern_band|: the
+    corner of the nucleus, the corner of the script, or both.
+*/
+
+typedef enum math_whole_codes {
+    math_whole_kernel = 0x1,
+    math_whole_script = 0x2,
+} math_whole_codes;
+
 typedef struct scriptdata {
     halfword node;
     halfword fnt;
@@ -290,6 +300,7 @@ typedef struct scriptdata {
     scaled   slack;
     int      shifted;
     int      whatever;
+    int      whole;    /*tex the corners that use their whole side, see |math_whole_codes| */
 } scriptdata;
 
 typedef struct delimiterextremes {
@@ -310,36 +321,36 @@ typedef enum limits_modes {
 static inline void tex_math_wipe_kerns(kernset *kerns) {
     if (kerns) {
      // memset(kerns, 0, sizeof(kernset) / sizeof(int));
-        kerns->topright = 0;
-        kerns->topleft = 0;
+        kerns->topright    = 0;
+        kerns->topleft     = 0;
         kerns->bottomright = 0;
-        kerns->bottomleft = 0;
-        kerns->height = 0;
-        kerns->depth = 0;
-        kerns->toptotal = 0;
+        kerns->bottomleft  = 0;
+        kerns->height      = 0;
+        kerns->depth       = 0;
+        kerns->toptotal    = 0;
         kerns->bottomtotal = 0;
-        kerns->dimensions = 0;
-        kerns->font = null_font;
-        kerns->character = 0;
-        kerns->padding = 0;
+        kerns->dimensions  = 0;
+        kerns->font        = null_font;
+        kerns->character   = 0;
+        kerns->padding     = 0;
     }
 }
 
 static inline void tex_math_copy_kerns(kernset *kerns, kernset *parent) {
     if (kerns && parent) {
      // memcpy(kerns, parent, sizeof(kernset));
-        kerns->topright = parent->topright;
-        kerns->topleft = parent->topleft;
+        kerns->topright    = parent->topright;
+        kerns->topleft     = parent->topleft;
         kerns->bottomright = parent->bottomright;
-        kerns->bottomleft = parent->bottomleft;
-        kerns->height = parent->height;
-        kerns->depth = parent->depth;
-        kerns->toptotal = parent->toptotal;
+        kerns->bottomleft  = parent->bottomleft;
+        kerns->height      = parent->height;
+        kerns->depth       = parent->depth;
+        kerns->toptotal    = parent->toptotal;
         kerns->bottomtotal = parent->bottomtotal;
-        kerns->dimensions = parent->dimensions;
-        kerns->font = parent->font;
-        kerns->character = parent->character;
-        kerns->padding = parent->padding;
+        kerns->dimensions  = parent->dimensions;
+        kerns->font        = parent->font;
+        kerns->character   = parent->character;
+        kerns->padding     = parent->padding;
     }
 }
 
@@ -837,7 +848,7 @@ halfword tex_new_math_glyph(halfword fnt, halfword chr)
 
 static void tex_aux_trace_kerns(halfword kern, const char *what, const char *detail)
 {
-    if (tracing_math_par >= 2) {
+    if lmt_unlikely(tracing_math_par >= 2) {
         tex_print_format("%<%l[math: %s, %s, amount %p]%>", what, detail, kern);
     }
 }
@@ -1773,7 +1784,7 @@ halfword tex_make_extensible(halfword fnt, halfword chr, scaled target, scaled m
             scaled delta = target - max_natural;
             /*tex Don't stretch more than |s_max|. */
             if (delta > max_shrink) {
-                if (tracing_math_par >= 1) {
+                if lmt_unlikely(tracing_math_par >= 1) {
                     tex_print_format(
                         "%<%l[math: extensible clipped, target %p, natural %p, shrink %p, clip %p]%>",
                         target, max_natural, max_shrink, delta - max_shrink
@@ -2493,7 +2504,7 @@ void tex_run_mlist_to_hlist(halfword mlist, halfword penalties, halfword style, 
         math_begin_class_par = unset_noad_class;
         math_end_class_par = unset_noad_class;
         /* not on the stack ... yet */
-        if (tracing_math_par >= 1) {
+        if lmt_unlikely(tracing_math_par >= 1) {
             tex_begin_diagnostic();
             tex_print_levels();
             switch (style) {
@@ -2599,7 +2610,7 @@ void tex_run_mlist_to_hlist(halfword mlist, halfword penalties, halfword style, 
                     } else {
                         node_next(temp_head) = box;
                     }
-                    if (tracing_math_par >= 2) {
+                    if lmt_unlikely(tracing_math_par >= 2) {
                         tex_print_format(
                             "%<%l[math: boxing inline, threshold %p, width %p, height %p, depth %p]%>",
                             glue_amount(math_threshold_par), // todo: stretch and shrink
@@ -2616,7 +2627,7 @@ void tex_run_mlist_to_hlist(halfword mlist, halfword penalties, halfword style, 
                 while (current) {
                     /*tex Maybe |math_discretionary_code| but I need to check the impact on \CONTEXT\ first. */
                     if (node_type(current) == glyph_node && tex_has_glyph_option(current, glyph_option_math_discretionary)) {
-                        if (tracing_math_par >= 2) {
+                        if lmt_unlikely(tracing_math_par >= 2) {
                             tex_print_format("%<%l[math: promoting glyph with character %U to discretionary]%>", glyph_character(current));
                         }
                         current = tex_glyph_to_discretionary(current, mathematics_discretionary_code, tex_has_glyph_option(current, glyph_option_math_italics_too));
@@ -2688,17 +2699,18 @@ static halfword tex_aux_clean_box(halfword n, int main_style, int style, quarter
   FOUND:
     if (kerns && list) {
         halfword tail = tex_tail_of_node_list(list);
+        halfword size = tex_aux_set_style_to_size(main_style);
         if (node_type(list) == glyph_node) {
             halfword fnt = glyph_font(list);
             halfword chr = glyph_character(list);
-            kerns->topleft = tex_aux_math_x_size_scaled(fnt, tex_char_top_left_kern_from_font(fnt, chr), main_style);
-            kerns->bottomleft = tex_aux_math_x_size_scaled(fnt, tex_char_bottom_left_kern_from_font(fnt, chr), main_style);
+            kerns->topleft    = tex_aux_math_x_size_scaled(fnt, tex_char_top_left_kern_from_font(fnt, chr), size);
+            kerns->bottomleft = tex_aux_math_x_size_scaled(fnt, tex_char_bottom_left_kern_from_font(fnt, chr), size);
         }
         if (node_type(tail) == glyph_node) {
             halfword fnt = glyph_font(tail);
             halfword chr = glyph_character(tail);
-            kerns->topright = tex_aux_math_x_size_scaled(fnt, tex_char_top_right_kern_from_font(fnt, chr), main_style);
-            kerns->bottomright = tex_aux_math_x_size_scaled(fnt, tex_char_bottom_right_kern_from_font(fnt, chr), main_style);
+            kerns->topright    = tex_aux_math_x_size_scaled(fnt, tex_char_top_right_kern_from_font(fnt, chr), size);
+            kerns->bottomright = tex_aux_math_x_size_scaled(fnt, tex_char_bottom_right_kern_from_font(fnt, chr), size);
         }
     }
     if (! list || node_type(list) == glyph_node) {
@@ -3017,44 +3029,44 @@ static void tex_aux_set_radical_kerns(delimiterextremes *extremes, kernset *kern
 {
     if (kerns && extremes->tfont) {
         if (tex_math_has_class_option(radical_noad_subtype, carry_over_left_top_kern_class_option)) {
-            kerns->topleft = tex_aux_math_x_size_scaled(extremes->tfont, tex_char_top_left_kern_from_font(extremes->tfont, extremes->tchar), size);
+            kerns->topleft     = tex_aux_math_x_size_scaled(extremes->tfont, tex_char_top_left_kern_from_font    (extremes->tfont, extremes->tchar), size);
         }
         if (tex_math_has_class_option(radical_noad_subtype, carry_over_left_bottom_kern_class_option)) {
-            kerns->bottomleft = tex_aux_math_x_size_scaled(extremes->bfont, tex_char_bottom_left_kern_from_font(extremes->bfont, extremes->bchar), size);
+            kerns->bottomleft  = tex_aux_math_x_size_scaled(extremes->bfont, tex_char_bottom_left_kern_from_font (extremes->bfont, extremes->bchar), size);
         }
         if (tex_math_has_class_option(radical_noad_subtype, carry_over_right_top_kern_class_option)) {
-            kerns->topright = tex_aux_math_x_size_scaled(extremes->tfont, tex_char_top_right_kern_from_font(extremes->tfont, extremes->tchar), size);
+            kerns->topright    = tex_aux_math_x_size_scaled(extremes->tfont, tex_char_top_right_kern_from_font   (extremes->tfont, extremes->tchar), size);
         }
         if (tex_math_has_class_option(radical_noad_subtype, carry_over_right_bottom_kern_class_option)) {
             kerns->bottomright = tex_aux_math_x_size_scaled(extremes->bfont, tex_char_bottom_right_kern_from_font(extremes->bfont, extremes->bchar), size);
         }
         if (tex_math_has_class_option(radical_noad_subtype, prefer_delimiter_dimensions_class_option)) {
-            kerns->height = extremes->height;
-            kerns->depth = extremes->depth;
-            kerns->dimensions = 1;
-            kerns->font = extremes->tfont;
+            kerns->height      = extremes->height;
+            kerns->depth       = extremes->depth;
+            kerns->dimensions  = 1;
+            kerns->font        = extremes->tfont;
         }
     }
 }
 
 static void tex_aux_make_root_radical(halfword target, int style, int size, kernset *kerns)
 {
-    halfword nucleus = noad_new_hlist(target);
-    scaled clearance = tex_get_math_y_parameter_checked(style, math_parameter_radical_vgap);
-    scaled theta = tex_get_math_y_parameter(style, math_parameter_radical_rule);
-    scaled kern = tex_get_math_y_parameter_checked(style, math_parameter_radical_kern);
-    halfword leftdelimiter = radical_left_delimiter(target);
-    halfword rightdelimiter = radical_right_delimiter(target);
-    halfword topdelimiter = radical_top_delimiter(target);
-    halfword delimiter = leftdelimiter ? leftdelimiter : rightdelimiter;
-    halfword companion = leftdelimiter ? rightdelimiter : null;
-    halfword radical = null;
-    halfword fam = delimiter ? delimiter_small_family(delimiter) : 0;
-    delimiterextremes extremes = { .tfont = null_font, .tchar = 0, .bfont = null_font, .bchar = 0, .height = 0, .depth = 0 };
-    scaled innerx = INT_MIN;
-    scaled innery = INT_MIN;
-    int norule = has_noad_option_norule(target);
-    halfword mergedattr = tex_merge_attribute_list(delimiter ? node_attr(delimiter) : null, noad_extra_attr(target));
+    halfword          nucleus        = noad_new_hlist(target);
+    scaled            clearance      = tex_get_math_y_parameter_checked(style, math_parameter_radical_vgap);
+    scaled            theta          = tex_get_math_y_parameter(style, math_parameter_radical_rule);
+    scaled            kern           = tex_get_math_y_parameter_checked(style, math_parameter_radical_kern);
+    halfword          leftdelimiter  = radical_left_delimiter(target);
+    halfword          rightdelimiter = radical_right_delimiter(target);
+    halfword          topdelimiter   = radical_top_delimiter(target);
+    halfword          delimiter      = leftdelimiter ? leftdelimiter : rightdelimiter;
+    halfword          companion      = leftdelimiter ? rightdelimiter : null;
+    halfword          radical        = null;
+    halfword          fam            = delimiter ? delimiter_small_family(delimiter) : 0;
+    delimiterextremes extremes       = { .tfont = null_font, .tchar = 0, .bfont = null_font, .bchar = 0, .height = 0, .depth = 0 };
+    scaled            innerx         = INT_MIN;
+    scaled            innery         = INT_MIN;
+    int               norule         = has_noad_option_norule(target);
+    halfword          mergedattr     = tex_merge_attribute_list(delimiter ? node_attr(delimiter) : null, noad_extra_attr(target));
     noad_new_hlist(target) = null;
     /*tex
         We can take the rule width from the fam/style of the delimiter or use the most recent math
@@ -3079,10 +3091,10 @@ static void tex_aux_make_root_radical(halfword target, int style, int size, kern
                 halfword fnt = tex_fam_fnt(fam, size);
                 if (chr && fnt != null_font) {
                     halfword callback = noad_callback(target);
-                    scaled axis = tex_aux_math_axis(size);
-                    scaled exheight = tex_aux_math_exheight(size);
-                    scaled emwidth = tex_aux_math_emwidth(size);
-                    scaled width = box_width(nucleus)
+                    scaled   axis     = tex_aux_math_axis(size);
+                    scaled   exheight = tex_aux_math_exheight(size);
+                    scaled   emwidth  = tex_aux_math_emwidth(size);
+                    scaled   width    = box_width(nucleus)
                         + tex_get_math_x_parameter_default(style, math_parameter_radical_extensible_before, 0)
                         + tex_get_math_x_parameter_default(style, math_parameter_radical_extensible_after, 0);
                     halfword result = tex_made_extensible(target, fnt, chr, size, width, targetsize, 0, theta, axis, exheight, emwidth, 0, callback);
@@ -3300,16 +3312,16 @@ static halfword tex_aux_radical_delimiter_cb(halfword target, halfword delimiter
         halfword fnt = tex_fam_fnt(fam, size);
         if (chr && fnt != null_font) {
             halfword callback = noad_callback(target);
-            scaled axis = tex_aux_math_axis(size);
-            scaled exheight = tex_aux_math_exheight(size);
-            scaled emwidth = tex_aux_math_emwidth(size);
-            scaled width = box_width(noad_nucleus(target))
+            scaled   axis     = tex_aux_math_axis(size);
+            scaled   exheight = tex_aux_math_exheight(size);
+            scaled   emwidth  = tex_aux_math_emwidth(size);
+            scaled   width   = box_width(noad_nucleus(target))
                 + tex_get_math_x_parameter_default(style, math_parameter_radical_extensible_before, 0)
                 + tex_get_math_x_parameter_default(style, math_parameter_radical_extensible_after, 0);
             halfword result = tex_made_extensible(target, fnt, chr, size, width, targetsize, 0, linewidth, axis, exheight, emwidth, 0, callback);
             if (result) {
                 /*tex The original delimiter is no longer needed after the callback replacement. */
-                halfword original = delimiter;
+                halfword original    = delimiter;
                 halfword replacement = register_extensible(fnt, chr, size, result, mergedattr, 0);
                 tex_flush_node(original);
                 delimiter = replacement;
@@ -3330,19 +3342,19 @@ static halfword tex_aux_radical_delimiter_cb(halfword target, halfword delimiter
 
 static void tex_aux_make_delimited_radical(halfword target, int style, int size, kernset *kerns)
 {
-    halfword nucleus = noad_new_hlist(target);
- /* scaled clearance = tex_get_math_y_parameter_checked(style, math_parameter_radical_vgap); */
-    halfword leftdelimiter = radical_left_delimiter(target);
-    halfword rightdelimiter = radical_right_delimiter(target);
-    halfword delimiter = leftdelimiter ? leftdelimiter : rightdelimiter;
-    halfword companion = leftdelimiter ? rightdelimiter : null;
-    halfword radical = null;
-    scaled depth = has_noad_option_exact(target) ? radical_depth(target) : (box_depth(nucleus) + radical_depth(target));
-    scaled height = has_noad_option_exact(target) ? radical_height(target) : (box_height(nucleus) + radical_height(target));
-    scaled targetsize = height + depth;
-    scaled linewidth = tex_get_math_y_parameter(style, math_parameter_radical_rule);
-    delimiterextremes extremes = { .tfont = null_font, .tchar = 0, .bfont = null_font, .bchar = 0, .height = 0, .depth = 0 };
-    halfword mergedattr = tex_merge_attribute_list(delimiter ? node_attr(delimiter) : null, noad_extra_attr(target));
+    halfword          nucleus        = noad_new_hlist(target);
+ /* scaled            clearance      = tex_get_math_y_parameter_checked(style, math_parameter_radical_vgap); */
+    halfword          leftdelimiter  = radical_left_delimiter(target);
+    halfword          rightdelimiter = radical_right_delimiter(target);
+    halfword          delimiter      = leftdelimiter ? leftdelimiter : rightdelimiter;
+    halfword          companion      = leftdelimiter ? rightdelimiter : null;
+    halfword          radical        = null;
+    scaled            depth          = has_noad_option_exact(target) ? radical_depth(target) : (box_depth(nucleus) + radical_depth(target));
+    scaled            height         = has_noad_option_exact(target) ? radical_height(target) : (box_height(nucleus) + radical_height(target));
+    scaled            targetsize     = height + depth;
+    scaled            linewidth      = tex_get_math_y_parameter(style, math_parameter_radical_rule);
+    delimiterextremes extremes       = { .tfont = null_font, .tchar = 0, .bfont = null_font, .bchar = 0, .height = 0, .depth = 0 };
+    halfword          mergedattr     = tex_merge_attribute_list(delimiter ? node_attr(delimiter) : null, noad_extra_attr(target));
     noad_new_hlist(target) = null;
     size += radical_size(target);
     if (size < text_size) {
@@ -3366,10 +3378,10 @@ static void tex_aux_make_delimited_radical(halfword target, int style, int size,
  //      halfword fnt = tex_fam_fnt(fam, size);
  //      if (chr && fnt != null_font) {
  //          halfword callback = noad_callback(target);
- //          scaled axis = tex_aux_math_axis(size);
- //          scaled exheight = tex_aux_math_exheight(size);
- //          scaled emwidth = tex_aux_math_emwidth(size);
- //          scaled width = box_width(nucleus)
+ //          scaled   axis     = tex_aux_math_axis(size);
+ //          scaled   exheight = tex_aux_math_exheight(size);
+ //          scaled   emwidth  = tex_aux_math_emwidth(size);
+ //          scaled   width    = box_width(nucleus)
  //              + tex_get_math_x_parameter_default(style, math_parameter_radical_extensible_before, 0);
  //              + tex_get_math_x_parameter_default(style, math_parameter_radical_extensible_after, 0);
  //          halfword result = tex_made_extensible(target, fnt, chr, size, width, targetsize, 0, theta, axis, exheight, emwidth, 0, callback);
@@ -3389,7 +3401,7 @@ static void tex_aux_make_delimited_radical(halfword target, int style, int size,
             delete_attribute_reference(mergedattr);
         }
         mergedattr = tex_merge_attribute_list(node_attr(companion), noad_extra_attr(target));
-        companion = tex_aux_make_delimiter(target, companion, size, targetsize, 0, style, 2, NULL, NULL, 0, has_noad_option_nooverflow(target), &extremes, depth, mergedattr, 0, 1);
+        companion  = tex_aux_make_delimiter(target, companion, size, targetsize, 0, style, 2, NULL, NULL, 0, has_noad_option_nooverflow(target), &extremes, depth, mergedattr, 0, 1);
     }
     tex_aux_set_radical_kerns(&extremes, kerns, size);
     radical = tex_aux_link_radical(nucleus, delimiter, companion, rightdelimiter);
@@ -3405,8 +3417,8 @@ static void tex_aux_make_delimited_radical(halfword target, int style, int size,
 
 static halfword tex_aux_wrapup_over_under_delimiter(halfword target, halfword x, halfword y, scaled shift_up, scaled shift_down, quarterword st)
 {
-    halfword box = tex_new_null_box_node(vlist_node, st);
-    scaled delta = (shift_up - box_depth(x)) - (box_height(y) - shift_down);
+    halfword box   = tex_new_null_box_node(vlist_node, st);
+    scaled   delta = (shift_up - box_depth(x)) - (box_height(y) - shift_down);
     box_height(box) = shift_up + box_height(x);
     box_depth(box) = box_depth(y) + shift_down;
     tex_attach_attribute_list_copy(box, target);
@@ -3481,22 +3493,20 @@ static inline scaled tex_aux_get_radical_width(halfword target, halfword p)
 
 static void tex_aux_make_over_delimiter(halfword target, int style, int size)
 {
-    halfword result = null;
-    scaled delta = 0;
-    int stack = 0;
-    scaled shift = tex_get_math_y_parameter_checked(style, math_parameter_over_delimiter_bgap);
-    scaled clearance = tex_get_math_y_parameter_checked(style, math_parameter_over_delimiter_vgap);
-    halfword content = tex_aux_clean_box(noad_nucleus(target), tex_math_style_variant(style, math_parameter_over_delimiter_variant), style, math_nucleus_list, 0, NULL);
-    scaled width = tex_aux_get_radical_width(target, content);
+    halfword result         = null;
+    scaled   delta          = 0;
+    int      stack          = 0;
+    scaled   shift          = tex_get_math_y_parameter_checked(style, math_parameter_over_delimiter_bgap);
+    scaled   clearance      = tex_get_math_y_parameter_checked(style, math_parameter_over_delimiter_vgap);
+    halfword content        = tex_aux_clean_box(noad_nucleus(target), tex_math_style_variant(style, math_parameter_over_delimiter_variant), style, math_nucleus_list, 0, NULL);
+    scaled   width          = tex_aux_get_radical_width(target, content);
     halfword over_delimiter = fraction_left_delimiter(target);
-    halfword mergedattr = tex_merge_attribute_list(over_delimiter ? node_attr(over_delimiter) : null, noad_extra_attr(target));
-    scaled linewidth = tex_get_math_y_parameter(style, math_parameter_radical_rule);
-
-    halfword delimiter = tex_aux_radical_delimiter_cb(target, over_delimiter, style, size, mergedattr, linewidth, width);
+    halfword mergedattr     = tex_merge_attribute_list(over_delimiter ? node_attr(over_delimiter) : null, noad_extra_attr(target));
+    scaled   linewidth      = tex_get_math_y_parameter(style, math_parameter_radical_rule);
+    halfword delimiter      = tex_aux_radical_delimiter_cb(target, over_delimiter, style, size, mergedattr, linewidth, width);
     if (! delimiter) {
         delimiter = tex_aux_make_delimiter(target, over_delimiter, size, width, 1, style, 1, &stack, NULL, 0, has_noad_option_nooverflow(target), NULL, 0, mergedattr, 0, 1);
     }
-
     fraction_left_delimiter(target) = null;
     delimiter = tex_aux_check_radical(target, stack, delimiter, content);
     tex_aux_fixup_radical_width(target, content, delimiter);
@@ -3520,18 +3530,17 @@ static void tex_aux_make_over_delimiter(halfword target, int style, int size)
 
 static void tex_aux_make_under_delimiter(halfword target, int style, int size)
 {
-    halfword result = null;
-    scaled delta = 0;
-    int stack = 0;
-    scaled shift = tex_get_math_y_parameter_checked(style, math_parameter_under_delimiter_bgap);
-    scaled clearance = tex_get_math_y_parameter_checked(style, math_parameter_under_delimiter_vgap);
-    halfword content = tex_aux_clean_box(noad_nucleus(target), tex_math_style_variant(style, math_parameter_under_delimiter_variant), style, math_nucleus_list, 0, NULL);
-    scaled width = tex_aux_get_radical_width(target, content);
+    halfword result          = null;
+    scaled   delta           = 0;
+    int      stack           = 0;
+    scaled   shift           = tex_get_math_y_parameter_checked(style, math_parameter_under_delimiter_bgap);
+    scaled   clearance       = tex_get_math_y_parameter_checked(style, math_parameter_under_delimiter_vgap);
+    halfword content         = tex_aux_clean_box(noad_nucleus(target), tex_math_style_variant(style, math_parameter_under_delimiter_variant), style, math_nucleus_list, 0, NULL);
+    scaled   width           = tex_aux_get_radical_width(target, content);
     halfword under_delimiter = fraction_left_delimiter(target);
-    halfword mergedattr = tex_merge_attribute_list(under_delimiter ? node_attr(under_delimiter) : null, noad_extra_attr(target));
-    scaled linewidth = tex_get_math_y_parameter(style, math_parameter_radical_rule);
-
-    halfword delimiter = tex_aux_radical_delimiter_cb(target, under_delimiter, style, size, mergedattr, linewidth, width);
+    halfword mergedattr      = tex_merge_attribute_list(under_delimiter ? node_attr(under_delimiter) : null, noad_extra_attr(target));
+    scaled   linewidth       = tex_get_math_y_parameter(style, math_parameter_radical_rule);
+    halfword delimiter       = tex_aux_radical_delimiter_cb(target, under_delimiter, style, size, mergedattr, linewidth, width);
     if (! delimiter) {
         delimiter = tex_aux_make_delimiter(target, under_delimiter, size, width, 1, style, 1, &stack, NULL, 0, has_noad_option_nooverflow(target), NULL, 0, mergedattr, 0, 1);
     }
@@ -3559,26 +3568,23 @@ static void tex_aux_make_under_delimiter(halfword target, int style, int size)
 static void tex_aux_make_delimiter_over(halfword target, int style, int size)
 {
     halfword result;
-    scaled actual;
+    scaled   actual;
     halfword delimiter;
-    int stack = 0;
-    scaled shift = tex_get_math_y_parameter_checked(style, math_parameter_over_delimiter_bgap);
-    scaled clearance = tex_get_math_y_parameter_checked(style, math_parameter_over_delimiter_vgap);
-    halfword content = tex_aux_clean_box(noad_nucleus(target), tex_math_style_variant(style, math_parameter_delimiter_over_variant), style, math_nucleus_list, 0, NULL);
-    scaled width = tex_aux_get_radical_width(target, content);
+    int      stack          = 0;
+    scaled   shift          = tex_get_math_y_parameter_checked(style, math_parameter_over_delimiter_bgap);
+    scaled   clearance      = tex_get_math_y_parameter_checked(style, math_parameter_over_delimiter_vgap);
+    halfword content        = tex_aux_clean_box(noad_nucleus(target), tex_math_style_variant(style, math_parameter_delimiter_over_variant), style, math_nucleus_list, 0, NULL);
+    scaled   width          = tex_aux_get_radical_width(target, content);
     halfword over_delimiter = fraction_left_delimiter(target);
-    halfword mergedattr = tex_merge_attribute_list(over_delimiter ? node_attr(over_delimiter) : null, noad_extra_attr(target));
-    scaled linewidth = tex_get_math_y_parameter(style, math_parameter_radical_rule);
-
+    halfword mergedattr     = tex_merge_attribute_list(over_delimiter ? node_attr(over_delimiter) : null, noad_extra_attr(target));
+    scaled   linewidth      = tex_get_math_y_parameter(style, math_parameter_radical_rule);
     if (size != script_script_size) {
         size += 1;
     }
-
     delimiter = tex_aux_radical_delimiter_cb(target, over_delimiter, style, size, mergedattr, linewidth, width);
     if (! delimiter) {
         delimiter = tex_aux_make_delimiter(target, over_delimiter, size, width, 1, style, 1, &stack, NULL, 0, has_noad_option_nooverflow(target), NULL, 0, mergedattr, 0, 1);
     }
-
     fraction_left_delimiter(target) = null;
     delimiter = tex_aux_check_radical(target, stack, delimiter, content);
     tex_aux_fixup_radical_width(target, delimiter, content);
@@ -3604,26 +3610,23 @@ static void tex_aux_make_delimiter_over(halfword target, int style, int size)
 static void tex_aux_make_delimiter_under(halfword target, int style, int size)
 {
     halfword result;
-    scaled actual;
+    scaled   actual;
     halfword delimiter;
-    int stack = 0;
-    scaled shift = tex_get_math_y_parameter_checked(style, math_parameter_under_delimiter_bgap);
-    scaled clearance = tex_get_math_y_parameter_checked(style, math_parameter_under_delimiter_vgap);
-    halfword content = tex_aux_clean_box(noad_nucleus(target), tex_math_style_variant(style, math_parameter_delimiter_under_variant), style, math_nucleus_list, 0, NULL);
-    scaled width = tex_aux_get_radical_width(target, content);
+    int      stack           = 0;
+    scaled   shift           = tex_get_math_y_parameter_checked(style, math_parameter_under_delimiter_bgap);
+    scaled   clearance       = tex_get_math_y_parameter_checked(style, math_parameter_under_delimiter_vgap);
+    halfword content         = tex_aux_clean_box(noad_nucleus(target), tex_math_style_variant(style, math_parameter_delimiter_under_variant), style, math_nucleus_list, 0, NULL);
+    scaled   width           = tex_aux_get_radical_width(target, content);
     halfword under_delimiter = fraction_left_delimiter(target);
-    halfword mergedattr = tex_merge_attribute_list(under_delimiter ? node_attr(under_delimiter) : null, noad_extra_attr(target));
-    scaled linewidth = tex_get_math_y_parameter(style, math_parameter_radical_rule);
-
+    halfword mergedattr      = tex_merge_attribute_list(under_delimiter ? node_attr(under_delimiter) : null, noad_extra_attr(target));
+    scaled   linewidth       = tex_get_math_y_parameter(style, math_parameter_radical_rule);
     if (size != script_script_size) {
         size += 1;
     }
-
     delimiter = tex_aux_radical_delimiter_cb(target, under_delimiter, style, size, mergedattr, linewidth, width);
     if (! delimiter) {
         delimiter = tex_aux_make_delimiter(target, under_delimiter, size, width, 1, style, 1, &stack, NULL, 0, has_noad_option_nooverflow(target), NULL, 0, mergedattr, 0, 1);
     }
-
     fraction_left_delimiter(target) = null;
     delimiter = tex_aux_check_radical(target, stack, delimiter, content);
     tex_aux_fixup_radical_width(target, content, delimiter);
@@ -3739,7 +3742,7 @@ static int tex_aux_compute_accent_skew(halfword target, int flags, scaled *skew,
                 } else {
                     *skew = 0;
                 }
-                if (tracing_math_par >= 2) {
+                if lmt_unlikely(tracing_math_par >= 2) {
                     tex_print_format("%<%l[math: accent skew, font %i, chr %x, skew %p, absolute %i]%>", fnt, chr, *skew, absolute);
                 }
                 break;
@@ -3786,7 +3789,7 @@ static int tex_aux_compute_accent_skew(halfword target, int flags, scaled *skew,
                             break;
                     }
                 }
-                if (tracing_math_par >= 2) {
+                if lmt_unlikely(tracing_math_par >= 2) {
                     tex_print_format("%<%l[math: accent skew, absolute %i]%>", absolute);
                 }
                 break;
@@ -4006,7 +4009,7 @@ static void tex_aux_do_make_math_accent(halfword target, halfword source, halfwo
                     }
                     tex_flush_node(accent);
                     accent = tex_aux_char_box(accentfnt, flatchr, mergedattr, NULL, glyph_math_accent_subtype, usedwidth, style, keep ? 0 : has_noad_option_shrink(target), keep ? 0 : has_noad_option_stretch(target), &isscaled);
-                    if (tracing_math_par >= 2) {
+                    if lmt_unlikely(tracing_math_par >= 2) {
                         tex_print_format("%<%l[math: flattening accent, old %x, new %x]%>", accentchr, flatchr);
                     }
                     accentchr = flatchr;
@@ -4231,8 +4234,8 @@ static void tex_aux_make_accent(halfword target, int style, int size, kernset *k
     if (accent_bottom_character(target)) {
         if (tex_aux_fetch(accent_bottom_character(target), "bottom accent", &fnt, &chr)) {
             tex_aux_do_make_math_accent(target, accent_bottom_character(target), fnt, chr, bot_accent_code | (botstretch ? stretch_accent_code : 0), style, size, &(kerns->bottomtotal),
-                tex_math_has_class_option(accent_noad_subtype, left_bottom_kern_class_option)  ? &(kerns->topleft)  : NULL,
-                tex_math_has_class_option(accent_noad_subtype, right_bottom_kern_class_option) ? &(kerns->topright) : NULL
+                tex_math_has_class_option(accent_noad_subtype, left_top_kern_class_option)  ? &(kerns->topleft)  : NULL,
+                tex_math_has_class_option(accent_noad_subtype, right_top_kern_class_option) ? &(kerns->topright) : NULL
             );
         }
         tex_flush_node(accent_bottom_character(target));
@@ -5521,6 +5524,38 @@ static halfword tex_aux_analyze_script(halfword init, scriptdata *data)
 }
 
 /*tex
+    In a prescript it is the last character that faces the nucleus, so in a list we look at the
+    last one, ignoring trailing kerns and glue, but only when it has no scripts itself.
+*/
+
+static halfword tex_aux_analyze_prescript(halfword init, scriptdata *data)
+{
+    if (init) {
+        switch (node_type(init)) {
+            case math_char_node:
+                return tex_aux_analyze_script(init, data);
+            case sub_mlist_node:
+                if (tex_aux_math_engine_control(null, math_control_analyze_script_nucleus_list)) {
+                    halfword last = null;
+                    for (halfword current = math_kernel_list(init); current; current = node_next(current)) {
+                        if (node_type(current) != kern_node && node_type(current) != glue_node) {
+                            last = current;
+                        }
+                    }
+                    if (last && node_type(last) == simple_noad && ! noad_has_scripts(last)) {
+                        last = noad_nucleus(last);
+                        if (node_type(last) == math_char_node && tex_aux_fetch(last, "prescript list", &(data->fnt), &(data->chr))) {
+                            return last;
+                        }
+                    }
+                }
+                break;
+        }
+    }
+    return null;
+}
+
+/*tex
 
     These prescripts are kind of special. For instance, should top and bottom scripts be aligned?
     When there is are two top or two bottom, should we then just use the maxima? Watch out, the
@@ -5718,6 +5753,112 @@ static scaled tex_aux_find_math_kern_simple(halfword f, int c, int cmd, int *fou
     }
 }
 
+/*tex
+    A corner can use the larger of the two kerns on its side, the whole side.
+*/
+
+static inline scaled tex_aux_math_side_kern_at(halfword fnt, int chr, int side, int other, int value, int whole)
+{
+    scaled krn = tex_aux_math_kern_at(fnt, chr, side, value, 0);
+    if (whole) {
+        scaled alt = tex_aux_math_kern_at(fnt, chr, other, value, 0);
+        if (alt > krn) {
+            krn = alt;
+        }
+    }
+    return krn;
+}
+
+/*tex
+
+    A prescript gets the corner kern of the nucleus that it faces and, when it is a single
+    character, also its own corner that faces the nucleus, as postscripts do: the bottom left of
+    the nucleus and the top right of a presubscript, the top left of the nucleus and the bottom
+    right of a presuperscript. We use the simple kerns here, each scaled to its own size.
+
+*/
+
+static scaled tex_aux_find_math_pre_kern(halfword kernel, scriptdata *script, int side, int scriptside, int otherside)
+{
+    halfword fnt = glyph_font(kernel);
+    scaled   krn = tex_aux_math_x_size_scaled(fnt, tex_aux_math_kern_at(fnt, glyph_character(kernel), side, 0, 1), lmt_math_state.size);
+    if (script->node &&
+        tex_aux_math_engine_control(fnt, math_control_staircase_kern) &&
+        tex_aux_math_engine_control(script->fnt, math_control_staircase_kern) &&
+        tex_char_exists(script->fnt, script->chr)) {
+        halfword scriptsize = lmt_math_state.size < 2 ? lmt_math_state.size + 1 : lmt_math_state.size;
+        krn += tex_aux_math_x_size_scaled(script->fnt, tex_aux_math_side_kern_at(script->fnt, script->chr, scriptside, otherside, 0, script->whole & math_whole_script), scriptsize);
+    }
+    return krn;
+}
+
+/*tex
+
+    The corners are measured for the rows where the other glyph normally is, their band: the top
+    left one from the lowest bottom of a superscript up, the top right one from halfway between
+    that and the normal bottom of a superscript, the bottom right one up to the highest top of a
+    subscript, the bottom left one up to the x-height. These heights are math parameters, like
+    |\Umathtopleftkernbottom| (|TopLeftKernBottom| in a font), and when they are undefined we
+    use the ones just mentioned. When the other glyph reaches beyond that band, the corner that
+    it meets uses the whole side instead: the larger of its two kerns on that side. So does the
+    top left corner of a subscript whose nucleus reaches below it, the top right corner of a
+    presubscript whose nucleus reaches below it, the bottom right corner of a presuperscript and
+    the bottom left corner of a superscript whose nucleus reaches above it, and the top right
+    corner of a nucleus whose superscript reaches below it. The heights are those of the style of
+    the glyph that has the corner (uncramped for the default of the top right one, as measured);
+    for prescripts the shift is not yet known and the parameter stands for it, which is safe as
+    the real shift is not smaller.
+
+*/
+
+static inline scaled tex_aux_math_kern_band(int style, int parameter)
+{
+    scaled value = tex_get_math_y_parameter(style, parameter);
+    if (value != undefined_math_parameter) {
+        return value;
+    } else {
+        switch (parameter) {
+            case math_parameter_top_left_kern_bottom:
+                return tex_get_math_y_parameter_default(style, math_parameter_superscript_bottom_min, 0);
+            case math_parameter_top_right_kern_bottom:
+                style -= style % 2;
+                return (tex_get_math_y_parameter_default(style, math_parameter_superscript_shift_up, 0)
+                      + tex_get_math_y_parameter_default(style, math_parameter_superscript_bottom_min, 0)) / 2;
+            case math_parameter_bottom_left_kern_top:
+                return tex_get_math_y_parameter_default(style, math_parameter_accent_base_height, 0);
+            case math_parameter_bottom_right_kern_top:
+                return tex_get_math_y_parameter_default(style, math_parameter_subscript_top_max, 0);
+            default:
+                return 0;
+        }
+    }
+}
+
+static inline int tex_aux_math_reaches_below(scaledwhd kernelsize, scaled shift, int style, int parameter)
+{
+    int substyle = tex_math_style_variant(style, math_parameter_subscript_variant);
+    return kernelsize.dp > shift - tex_aux_math_kern_band(substyle, parameter);
+}
+
+static inline int tex_aux_math_reaches_above(scaledwhd kernelsize, scaled shift, int style, int parameter)
+{
+    int supstyle = tex_math_style_variant(style, math_parameter_superscript_variant);
+    return kernelsize.ht > shift + tex_aux_math_kern_band(supstyle, parameter);
+}
+
+static inline int tex_aux_math_script_reaches_below(halfword box, scaled shift, int style)
+{
+    return shift - box_depth(box) < tex_aux_math_kern_band(style, math_parameter_top_right_kern_bottom);
+}
+
+static inline int tex_aux_math_sup_whole(scaledwhd kernelsize, halfword box, scaled shift, int style)
+{
+    return (tex_aux_math_script_reaches_below(box, shift, style) ? math_whole_kernel : 0)
+         | (tex_aux_math_reaches_above(kernelsize, shift, style, math_parameter_bottom_left_kern_top) ? math_whole_script : 0);
+}
+
+/*
+
 static inline scaled tex_aux_max_left_kern_value(scaled *kerns, int n)
 {
     if (kerns && n > 0) {
@@ -5764,8 +5905,6 @@ static scaled tex_aux_math_left_kern(halfword fnt, int chr)
         return 0;
     }
 }
-
-/*
 
 static inline scaled tex_aux_max_right_kern_value(scaled *kerns, int n)
 {
@@ -5814,7 +5953,7 @@ static scaled tex_aux_math_right_kern(halfword fnt, int chr)
 }
 */
 
-static scaled tex_aux_find_math_kern(halfword l_f, int l_c, halfword r_f, int r_c, int cmd, scaled shift, int *found)
+static scaled tex_aux_find_math_kern(halfword l_f, int l_c, halfword r_f, int r_c, int cmd, scaled shift, int whole, int *found)
 {
     if (tex_aux_math_engine_control(l_f, math_control_staircase_kern) &&
         tex_aux_math_engine_control(r_f, math_control_staircase_kern) &&
@@ -5834,13 +5973,13 @@ static scaled tex_aux_find_math_kern(halfword l_f, int l_c, halfword r_f, int r_
                 {
                     scaled corr_height_top = tex_char_height_from_font(l_f, l_c);
                     scaled corr_height_bot = -tex_char_depth_from_font(r_f, r_c) + shift;
-                    krn_l = tex_aux_math_kern_at(l_f, l_c, top_right_kern, corr_height_top, 0);
-                    krn_r = tex_aux_math_kern_at(r_f, r_c, bottom_left_kern, corr_height_top, 0);
+                    krn_l = tex_aux_math_side_kern_at(l_f, l_c, top_right_kern, bottom_right_kern, corr_height_top, whole & math_whole_kernel);
+                    krn_r = tex_aux_math_side_kern_at(r_f, r_c, bottom_left_kern, top_left_kern, corr_height_top, whole & math_whole_script);
                     krn_l = tex_aux_math_x_size_scaled(l_f, krn_l, kernelsize);
                     krn_r = tex_aux_math_x_size_scaled(r_f, krn_r, scriptsize);
                     krn = krn_l + krn_r;
-                    krn_l = tex_aux_math_kern_at(l_f, l_c, top_right_kern, corr_height_bot, 0);
-                    krn_r = tex_aux_math_kern_at(r_f, r_c, bottom_left_kern, corr_height_bot, 0);
+                    krn_l = tex_aux_math_side_kern_at(l_f, l_c, top_right_kern, bottom_right_kern, corr_height_bot, whole & math_whole_kernel);
+                    krn_r = tex_aux_math_side_kern_at(r_f, r_c, bottom_left_kern, top_left_kern, corr_height_bot, whole & math_whole_script);
                     krn_l = tex_aux_math_x_size_scaled(l_f, krn_l, kernelsize);
                     krn_r = tex_aux_math_x_size_scaled(r_f, krn_r, scriptsize);
                 }
@@ -5851,12 +5990,12 @@ static scaled tex_aux_find_math_kern(halfword l_f, int l_c, halfword r_f, int r_
                     scaled corr_height_top = tex_char_height_from_font(r_f, r_c) - shift;
                     scaled corr_height_bot = -tex_char_depth_from_font(l_f, l_c);
                     krn_l = tex_aux_math_kern_at(l_f, l_c, bottom_right_kern, corr_height_top, 0);
-                    krn_r = tex_aux_math_kern_at(r_f, r_c, top_left_kern, corr_height_top, 0);
+                    krn_r = tex_aux_math_side_kern_at(r_f, r_c, top_left_kern, bottom_left_kern, corr_height_top, whole & math_whole_script);
                     krn_l = tex_aux_math_x_size_scaled(l_f, krn_l, kernelsize);
                     krn_r = tex_aux_math_x_size_scaled(r_f, krn_r, scriptsize);
                     krn = krn_l + krn_r;
                     krn_l = tex_aux_math_kern_at(l_f, l_c, bottom_right_kern, corr_height_bot, 0);
-                    krn_r = tex_aux_math_kern_at(r_f, r_c, top_left_kern, corr_height_bot, 0);
+                    krn_r = tex_aux_math_side_kern_at(r_f, r_c, top_left_kern, bottom_left_kern, corr_height_bot, whole & math_whole_script);
                     krn_l = tex_aux_math_x_size_scaled(l_f, krn_l, kernelsize);
                     krn_r = tex_aux_math_x_size_scaled(r_f, krn_r, scriptsize);
                 }
@@ -5929,7 +6068,7 @@ static int tex_aux_get_sup_kern(halfword kernel, scriptdata *sup, scaled shift_u
         }
     }
     if (sup->node) {
-        *supkern = tex_aux_find_math_kern(glyph_font(kernel), glyph_character(kernel), sup->fnt, sup->chr, superscript_cmd, shift_up, &found);
+        *supkern = tex_aux_find_math_kern(glyph_font(kernel), glyph_character(kernel), sup->fnt, sup->chr, superscript_cmd, shift_up, sup->whole, &found);
         if (*supkern == MATH_KERN_NOT_FOUND) {
             *supkern = supshift;
         } else {
@@ -5965,14 +6104,14 @@ static int tex_aux_get_sub_kern(halfword kernel, scriptdata *sub, scaled shift_d
     }
     /* */
     *subkern = MATH_KERN_NOT_FOUND;
-    if (sub->whatever) {
+    if (sub->whatever && node_type(kernel) == glyph_node) {
         *subkern = tex_aux_find_math_kern_simple(glyph_font(kernel), glyph_character(kernel), subscript_cmd, &found);
         if (found) {
             return found;
         }
     }
-    if (sub->node) {
-        *subkern = tex_aux_find_math_kern(glyph_font(kernel), glyph_character(kernel), sub->fnt, sub->chr, subscript_cmd, shift_down, &found);
+    if (sub->node && node_type(kernel) == glyph_node) {
+        *subkern = tex_aux_find_math_kern(glyph_font(kernel), glyph_character(kernel), sub->fnt, sub->chr, subscript_cmd, shift_down, sub->whole, &found);
         if (*subkern == MATH_KERN_NOT_FOUND) {
             *subkern = subshift;
         } else {
@@ -5983,11 +6122,17 @@ static int tex_aux_get_sub_kern(halfword kernel, scriptdata *sub, scaled shift_d
         }
         return found;
     }
-    if (kerns && kerns->bottomright) {
+    if (kerns && (kerns->bottomright || sub->node)) {
         if (kerns->bottomright == MATH_KERN_NOT_FOUND) {
             *subkern = subshift;
         } else {
             *subkern = kerns->bottomright;
+            if (sub->node && tex_aux_math_engine_control(sub->fnt, math_control_staircase_kern)) {
+                /*tex Under a top accent the subscript also gets its own corner, see |tex_aux_make_scripts|. */
+                halfword scriptsize = lmt_math_state.size < 2 ? lmt_math_state.size + 1 : lmt_math_state.size;
+                scaled height = tex_char_height_from_font(sub->fnt, sub->chr) - shift_down;
+                *subkern += tex_aux_math_x_size_scaled(sub->fnt, tex_aux_math_side_kern_at(sub->fnt, sub->chr, top_left_kern, bottom_left_kern, height, sub->whole & math_whole_script), scriptsize);
+            }
             tex_aux_trace_kerns(*subkern, "subscript kern", "kernset bottom right");
             *subkern += subshift;
         }
@@ -6122,12 +6267,13 @@ static void tex_aux_make_scripts(halfword target, halfword kernel, scaled italic
     scaled shift_down = 0;
     scaled prime_up = 0;
     /* memset: */
-    scriptdata postsubdata = { .node = null, .fnt = null_font, .chr = 0, .box = null, .kern = 0, .slack = 0, .shifted = 0, .whatever = 0 };
-    scriptdata postsupdata = { .node = null, .fnt = null_font, .chr = 0, .box = null, .kern = 0, .slack = 0, .shifted = 0, .whatever = 0 };
-    scriptdata presubdata  = { .node = null, .fnt = null_font, .chr = 0, .box = null, .kern = 0, .slack = 0, .shifted = 0, .whatever = 0 };
-    scriptdata presupdata  = { .node = null, .fnt = null_font, .chr = 0, .box = null, .kern = 0, .slack = 0, .shifted = 0, .whatever = 0 };
-    scriptdata primedata   = { .node = null, .fnt = null_font, .chr = 0, .box = null, .kern = 0, .slack = 0, .shifted = 0, .whatever = 0 };
-    scaled maxleftkern = 0;
+    scriptdata postsubdata = { .node = null, .fnt = null_font, .chr = 0, .box = null, .kern = 0, .slack = 0, .shifted = 0, .whatever = 0, .whole = 0 };
+    scriptdata postsupdata = { .node = null, .fnt = null_font, .chr = 0, .box = null, .kern = 0, .slack = 0, .shifted = 0, .whatever = 0, .whole = 0 };
+    scriptdata presubdata  = { .node = null, .fnt = null_font, .chr = 0, .box = null, .kern = 0, .slack = 0, .shifted = 0, .whatever = 0, .whole = 0 };
+    scriptdata presupdata  = { .node = null, .fnt = null_font, .chr = 0, .box = null, .kern = 0, .slack = 0, .shifted = 0, .whatever = 0, .whole = 0 };
+    scriptdata primedata   = { .node = null, .fnt = null_font, .chr = 0, .box = null, .kern = 0, .slack = 0, .shifted = 0, .whatever = 0, .whole = 0 };
+    scaled presubkern = 0;
+    scaled presupkern = 0;
  // scaled maxrightkern = 0;
     scaled leftslack = 0;
     scaled rightslack = 0;
@@ -6223,14 +6369,34 @@ static void tex_aux_make_scripts(halfword target, halfword kernel, scaled italic
             postsubdata.node = tex_aux_analyze_script(noad_subscr(target), &postsubdata);
             postsupdata.node = tex_aux_analyze_script(noad_supscr(target), &postsupdata);
             primedata.node = tex_aux_analyze_script(noad_prime(target), &primedata);
-            maxleftkern = tex_aux_math_left_kern(glyph_font(kernel), glyph_character(kernel));
+            presubdata.node = tex_aux_analyze_prescript(noad_subprescr(target), &presubdata);
+            presupdata.node = tex_aux_analyze_prescript(noad_supprescr(target), &presupdata);
+            presubdata.whole = tex_aux_math_reaches_below(kernelsize, tex_get_math_y_parameter_default(style, math_parameter_subscript_shift_down, 0), style, math_parameter_top_right_kern_bottom) ? math_whole_script : 0;
+            presupdata.whole = tex_aux_math_reaches_above(kernelsize, tex_get_math_y_parameter_default(style, math_parameter_superscript_shift_up, 0), style, math_parameter_bottom_right_kern_top) ? math_whole_script : 0;
+            presubkern = noad_subprescr(target) ? tex_aux_find_math_pre_kern(kernel, &presubdata, bottom_left_kern, top_right_kern, bottom_right_kern) : 0;
+            presupkern = noad_supprescr(target) ? tex_aux_find_math_pre_kern(kernel, &presupdata, top_left_kern, bottom_right_kern, top_right_kern) : 0;
          // maxrightkern = tex_aux_math_right_kern(glyph_font(kernel), glyph_character(kernel));
-            maxleftkern = tex_aux_math_x_size_scaled(glyph_font(kernel), maxleftkern, lmt_math_state.size);
+            if (has_noad_option_aligned_pre_scripts(target) && noad_subprescr(target) && noad_supprescr(target)) {
+                /*tex Aligned prescripts share the larger kern, so that both stay clear of the nucleus. */
+                if (presubkern > presupkern) {
+                    presupkern = presubkern;
+                } else {
+                    presubkern = presupkern;
+                }
+            }
             prime_up = 0;
             shift_up = 0;
             shift_down = 0;
             break;
         default:
+            /*tex
+                A top accent passes on the bottom corners of its base, so a subscript then also
+                gets its own corner, as without the accent. A superscript can meet the accent.
+            */
+            if (node_type(target) == accent_noad && kerns && kerns->toptotal && ! kerns->bottomtotal &&
+                tex_math_has_class_option(accent_noad_subtype, right_bottom_kern_class_option)) {
+                postsubdata.node = tex_aux_analyze_script(noad_subscr(target), &postsubdata);
+            }
             if (has_noad_option_single(target) || tex_aux_singled(target, kernelsize, style, single)) {
                 prime_up = 0;
                 shift_up = 0;
@@ -6400,8 +6566,8 @@ static void tex_aux_make_scripts(halfword target, halfword kernel, scaled italic
         presupdata.slack = tex_get_math_x_parameter_checked(style, math_parameter_extra_superprescript_space);
         presupdata.slack += tex_round_xn_over_d(tex_get_math_x_parameter_default(style, math_parameter_space_before_script, 0), script_space_before_factor_par, scaling_factor);
         presupdata.box = tex_aux_clean_box(noad_supprescr(target), (has_noad_option_nosupprescript(target) ? style : tex_math_style_variant(style, math_parameter_superscript_variant)), style, math_sup_list, 0, NULL);
-        if (maxleftkern) {
-            tex_aux_append_hkern_to_box_list(presupdata.box, maxleftkern, math_shape_kern_subtype, "max left shape");
+        if (presupkern) {
+            tex_aux_append_hkern_to_box_list(presupdata.box, presupkern, math_shape_kern_subtype, "pre sup shape");
         }
         if (extra) {
             box_height(presupdata.box) += extra;
@@ -6419,8 +6585,8 @@ static void tex_aux_make_scripts(halfword target, halfword kernel, scaled italic
         presubdata.slack = tex_get_math_x_parameter_checked(style, math_parameter_extra_subprescript_space);
         presubdata.slack += tex_round_xn_over_d(tex_get_math_x_parameter_default(style, math_parameter_space_before_script, 0), script_space_before_factor_par, scaling_factor);
         presubdata.box = tex_aux_clean_box(noad_subprescr(target), (has_noad_option_nosubprescript(target) ? style : tex_math_style_variant(style, math_parameter_subscript_variant)), style, math_sub_list, 0, NULL);
-        if (maxleftkern) {
-            tex_aux_append_hkern_to_box_list(presubdata.box, maxleftkern, math_shape_kern_subtype, "max left shape");
+        if (presubkern) {
+            tex_aux_append_hkern_to_box_list(presubdata.box, presubkern, math_shape_kern_subtype, "pre sub shape");
         }
         if (extra) {
             box_depth(presubdata.box) += extra;
@@ -6530,7 +6696,9 @@ static void tex_aux_make_scripts(halfword target, halfword kernel, scaled italic
             tex_aux_get_math_sup_shifts(target, postsupdata.box, style, &shift_up); /* maybe only in else branch */
             if (postsubdata.box) {
                 tex_aux_get_math_sup_sub_shifts(target, postsupdata.box, postsubdata.box, style, &shift_up, &shift_down);
+                postsupdata.whole = tex_aux_math_sup_whole(kernelsize, postsupdata.box, shift_up, style);
                 tex_aux_get_sup_kern(kernel, &postsupdata, shift_up, supshift, &supkern, kerns, discard);
+                postsubdata.whole = tex_aux_math_reaches_below(kernelsize, shift_down, style, math_parameter_top_left_kern_bottom) ? math_whole_script : 0;
                 tex_aux_get_sub_kern(kernel, &postsubdata, shift_down, subshift, &subkern, kerns, discard);
                 if (primestate == prime_at_begin_location) {
                     primekern += supkern ;
@@ -6567,6 +6735,7 @@ static void tex_aux_make_scripts(halfword target, halfword kernel, scaled italic
                     box_shift_amount(result) = shift_down;
                 }
             } else {
+                postsupdata.whole = tex_aux_math_sup_whole(kernelsize, postsupdata.box, shift_up, style);
                 tex_aux_get_sup_kern(kernel, &postsupdata, shift_up, supshift, &supkern, kerns, discard);
                 if (primestate == prime_at_begin_location) {
                     primekern += supkern ;
@@ -6582,6 +6751,7 @@ static void tex_aux_make_scripts(halfword target, halfword kernel, scaled italic
             }
         } else {
            tex_aux_get_math_sub_shifts(target, postsubdata.box, style, &shift_down);
+           postsubdata.whole = tex_aux_math_reaches_below(kernelsize, shift_down, style, math_parameter_top_left_kern_bottom) ? math_whole_script : 0;
            tex_aux_get_sub_kern(kernel, &postsubdata, shift_down, subshift, &subkern, kerns, discard);
            if (primestate == prime_at_begin_location) {
                subkern = 0;
@@ -6716,7 +6886,7 @@ static void tex_aux_make_scripts(halfword target, halfword kernel, scaled italic
     if (math_slack_mode_par > 0) { /* brrr what with multiple scripts .... */
         noad_left_slack(target) = leftslack;
         noad_right_slack(target) = rightslack;
-        if (tracing_math_par >= 2) {
+        if lmt_unlikely(tracing_math_par >= 2) {
             tex_print_format("%<%l[math: script slack, left %p, right %p]%>", leftslack, rightslack);
         }
     }
@@ -6901,11 +7071,11 @@ static halfword tex_aux_make_left_right(halfword target, int style, scaled max_d
                 kerns.bottomright = tex_aux_math_x_size_scaled(extremes->bfont, tex_char_bottom_right_kern_from_font(extremes->bfont, extremes->bchar), size);
             }
             if (tex_math_has_class_option(fenced_noad_subtype, prefer_delimiter_dimensions_class_option)) {
-                kerns.height = extremes->height;
-                kerns.depth = extremes->depth;
+                kerns.height     = extremes->height;
+                kerns.depth      = extremes->depth;
                 kerns.dimensions = 1;
-                kerns.font = extremes->tfont;
-                kerns.character = extremes->tchar;
+                kerns.font       = extremes->tfont;
+                kerns.character  = extremes->tchar;
             }
         }
         /* returns italic, so maybe noad_italic(target) = ... */
@@ -6988,7 +7158,7 @@ static halfword tex_aux_math_spacing_glue(halfword ltype, halfword rtype, halfwo
                         break;
                     case dimension_val_level:
                         x = tex_aux_math_dimension(x, inter_math_skip_glue, c);
-                        if (tracing_math_par >= 2) {
+                        if lmt_unlikely(tracing_math_par >= 2) {
                             tex_print_format(
                                 "%<%l[math: inter atom kern, left %n, right %n, resolved %i, amount %p]%>",
                                 ltype, rtype, s, glue_amount(x)
@@ -6998,7 +7168,7 @@ static halfword tex_aux_math_spacing_glue(halfword ltype, halfword rtype, halfwo
                     case glue_val_level:
                         if (! tex_glue_is_zero(x)) {
                             x = tex_aux_math_glue(x, inter_math_skip_glue, c);
-                            if (tracing_math_par >= 2) {
+                            if lmt_unlikely(tracing_math_par >= 2) {
                                 tex_print_format(
                                     "%<%l[math: inter atom glue, left %n, right %n, resolved %i, amount %P]%>",
                                     ltype, rtype, s, glue_amount(x), glue_stretch(x), 0, 0, 0, 0, glue_shrink(x)
@@ -7010,7 +7180,7 @@ static halfword tex_aux_math_spacing_glue(halfword ltype, halfword rtype, halfwo
                     case muglue_val_level:
                         if (! tex_math_glue_is_zero(x)) {
                             x = tex_aux_math_muglue(x, inter_math_skip_glue, mmu, c, style);
-                            if (tracing_math_par >= 2) {
+                            if lmt_unlikely(tracing_math_par >= 2) {
                                 tex_print_format(
                                     "%<%l[math: inter atom (mu) glue, left %n, right %n, resolved %i, amount %P]%>",
                                     ltype, rtype, s, glue_amount(x), glue_stretch(x), 0, 0, 0, 0, glue_shrink(x)
@@ -7020,7 +7190,7 @@ static halfword tex_aux_math_spacing_glue(halfword ltype, halfword rtype, halfwo
                         }
                         goto NONE;
                     default:
-                        if (tracing_math_par >= 2) {
+                        if lmt_unlikely(tracing_math_par >= 2) {
                             tex_print_format(
                                 "%<%l[math: inter atom (mu) glue, left %n, right %n, resolved %i, unset]%>",
                                 ltype, rtype, s
@@ -7066,7 +7236,7 @@ static halfword tex_aux_math_spacing_glue(halfword ltype, halfword rtype, halfwo
                     goto FOUND;
                 }
                 /*tex Now we're lost. */
-                if (tracing_math_par >= 2) {
+                if lmt_unlikely(tracing_math_par >= 2) {
                     tex_print_format(
                         "%<%l[math: inter atom fallback, left %n, right %n, left parent %n, right parent %n, not resolved]%>",
                         ltype, rtype, lparent, rparent
@@ -7074,7 +7244,7 @@ static halfword tex_aux_math_spacing_glue(halfword ltype, halfword rtype, halfwo
                 }
                 goto NONE;
              FOUND:
-                if (tracing_math_par >= 2) {
+                if lmt_unlikely(tracing_math_par >= 2) {
                     tex_print_format(
                         "%<%l[math: inter atom fallback, left %n, right %n, left parent %n, right parent %n, resolved %i]%>",
                         ltype, rtype, lparent, rparent, s
@@ -7446,7 +7616,7 @@ static int tex_aux_make_fenced(halfword current, halfword current_style, halfwor
                 noad_nucleus(n) = noad_supscr(current);
                 math_kernel_list(top) = n;
                 noad_supscr(current) = null;
-                if (tracing_math_par >= 2) {
+                if lmt_unlikely(tracing_math_par >= 2) {
                     tex_print_format("%<%l[math: promoting supscript to top delimiter]%>");
                 }
             }
@@ -7457,7 +7627,7 @@ static int tex_aux_make_fenced(halfword current, halfword current_style, halfwor
                 noad_nucleus(n) = noad_subscr(current);
                 math_kernel_list(bottom) = n;
                 noad_subscr(current) = null;
-                if (tracing_math_par >= 2) {
+                if lmt_unlikely(tracing_math_par >= 2) {
                     tex_print_format("%<%l[math: promoting subscript to bottom delimiter]%>");
                 }
             }
@@ -7683,7 +7853,7 @@ static halfword tex_aux_check_source(halfword current, halfword list, int repack
                 break;
             default:
                 if (repack) {
-                    if (tracing_math_par >= 2) {
+                    if lmt_unlikely(tracing_math_par >= 2) {
                         tex_print_format("%<%l[math: packing due to source field %i]%>", noad_source(current));
                     }
                     list = tex_hpack(list, 0, packing_additional, direction_unknown, holding_none_option, box_limit_none, null, null);
@@ -7782,7 +7952,7 @@ static void tex_mlist_to_hlist_preroll_radicals(mliststate *state)
     scaled depth = 0;
     tex_aux_set_current_math_size(current_style);
     tex_aux_set_current_math_scale(state->scale, 0);
-    if (tracing_math_par >= 2) {
+    if lmt_unlikely(tracing_math_par >= 2) {
         tex_aux_show_math_list("[math: radical sizing pass, level %i]", state->mlist);
     }
     while (current) {
@@ -7867,7 +8037,7 @@ static void tex_mlist_to_hlist_preroll_dimensions(mliststate *state)
     tex_aux_set_current_math_scale(state->scale, 0);
  // current_mu = tex_get_math_quad_size_scaled(lmt_math_state.size);
     current_mu = tex_get_math_quad_size_unscaled(lmt_math_state.size);
-    if (tracing_math_par >= 2) {
+    if lmt_unlikely(tracing_math_par >= 2) {
         tex_aux_show_math_list("[math: preroll dimensions pass, level %i]", state->mlist);
     }
     while (current) {
@@ -8266,7 +8436,7 @@ static void tex_mlist_to_hlist_preroll_continuation(mliststate *state)
     halfword current = state->mlist;
     halfword first = null;
     halfword last = null;
-    if (tracing_math_par >= 2) {
+    if lmt_unlikely(tracing_math_par >= 2) {
         tex_aux_show_math_list("[math: continuation pass, level %i]", state->mlist);
     }
     while (current) {
@@ -8321,7 +8491,7 @@ static void tex_mlist_to_hlist_size_fences(mliststate *state)
     scaled depth = 0;
     tex_aux_set_current_math_size(current_style);
     tex_aux_set_current_math_scale(state->scale, 0);
-    if (tracing_math_par >= 2) {
+    if lmt_unlikely(tracing_math_par >= 2) {
         tex_aux_show_math_list("[math: fence sizing pass, level %i]", state->mlist);
     }
     /* first pass */
@@ -8395,7 +8565,7 @@ static void tex_mlist_to_hlist_finalize_list(mliststate *state)
     if (math_penalties_mode_par) {
         state->penalties = 1; /* move to caller ? */
     }
-    if (tracing_math_par >= 2) {
+    if lmt_unlikely(tracing_math_par >= 2) {
         tex_aux_show_math_list("[math: finalize pass, level %i]", state->mlist);
     }
   RESTART:
@@ -8686,7 +8856,7 @@ static void tex_mlist_to_hlist_finalize_list(mliststate *state)
                     current_subtype = value & 0xFF;
                 }
             }
-            if (tracing_math_par >= 2) {
+            if lmt_unlikely(tracing_math_par >= 2) {
                 if (old_recent != recent_subtype || old_current != current_subtype) {
                     tex_print_format(
                         "%<%l[math: atom ruling, recent %n, current %n, new recent %n, new current %n]%>",
@@ -8716,7 +8886,7 @@ static void tex_mlist_to_hlist_finalize_list(mliststate *state)
                 tex_attach_attribute_list_copy(kern, current);
                 tex_couple_nodes(p, kern);
                 p = kern;
-                if (tracing_math_par >= 2) {
+                if lmt_unlikely(tracing_math_par >= 2) {
                     tex_print_format("%<%l[math: state driven left shape kern %p]%>", plus);
                 }
             }
@@ -8740,7 +8910,7 @@ static void tex_mlist_to_hlist_finalize_list(mliststate *state)
                 } else {
                     glue_amount(glue) += recent_right_slack;
                 }
-                if (tracing_math_par >= 2) {
+                if lmt_unlikely(tracing_math_par >= 2) {
                     tex_print_format("%<%l[math: migrating right slack %p]%>", recent_right_slack);
                 }
                 recent_right_slack = 0;
@@ -8753,7 +8923,7 @@ static void tex_mlist_to_hlist_finalize_list(mliststate *state)
                     tex_attach_attribute_list_copy(kern, current);
                     tex_couple_nodes(p, kern);
                     p = kern;
-                    if (tracing_math_par >= 2) {
+                    if lmt_unlikely(tracing_math_par >= 2) {
                         tex_print_format("%<%l[math: state driven right shape kern %p]%>", plus);
                     }
                 }
@@ -8804,7 +8974,7 @@ static void tex_mlist_to_hlist_finalize_list(mliststate *state)
                     tex_attach_attribute_list_copy(penalty, current);
                     tex_couple_nodes(p, penalty);
                     p = penalty;
-                    if (tracing_math_par >= 2) {
+                    if lmt_unlikely(tracing_math_par >= 2) {
                         tex_print_format("%<%l[math: pre penalty, left %n, right %n, amount %i]%>", recent_subtype, current_subtype, penalty_amount(penalty));
                     }
                 }
@@ -8813,7 +8983,7 @@ static void tex_mlist_to_hlist_finalize_list(mliststate *state)
                 if (node_type(p) == kern_node && node_subtype(p) == italic_kern_subtype) {
                     halfword prv = node_prev(p);
                     if (prv) {
-                        if (tracing_math_par >= 2) {
+                        if lmt_unlikely(tracing_math_par >= 2) {
                             tex_print_format("%<%l[math: removing italic correction %p between %i and %i]%>", kern_amount(p), recent_subtype, current_subtype);
                         }
                         tex_flush_node(p);
@@ -8906,7 +9076,7 @@ static void tex_mlist_to_hlist_finalize_list(mliststate *state)
                     tex_attach_attribute_list_copy(penalty, current);
                     tex_couple_nodes(p, penalty);
                     p = penalty;
-                    if (tracing_math_par >= 2) {
+                    if lmt_unlikely(tracing_math_par >= 2) {
                         tex_print_format("%<%l[math: post penalty, left %n, right %n, amount %i]%>", recent_subtype, current_subtype, penalty_amount(penalty));
                     }
                 }
@@ -8937,7 +9107,7 @@ static void tex_mlist_to_hlist_finalize_list(mliststate *state)
             tex_attach_attribute_list_copy(kern, head);
             tex_couple_nodes(kern, head);
             node_next(temp_head) = kern;
-            if (tracing_math_par >= 2) {
+            if lmt_unlikely(tracing_math_par >= 2) {
                 tex_print_format("%<%l[math: nilling recent left slack %p]%>", recent_left_slack);
             }
         }
@@ -8948,7 +9118,7 @@ static void tex_mlist_to_hlist_finalize_list(mliststate *state)
             tex_attach_attribute_list_copy(kern, p);
             tex_couple_nodes(p, kern);
             p = kern;
-            if (tracing_math_par >= 2) {
+            if lmt_unlikely(tracing_math_par >= 2) {
                 tex_print_format("%<%l[math: nilling recent right slack %p]%>", recent_right_slack);
             }
         }
@@ -8962,7 +9132,7 @@ static void tex_mlist_to_hlist_finalize_list(mliststate *state)
       WIPE:
         tex_aux_wipe_noad(recent);
     }
-    if (tracing_math_par >= 3) {
+    if lmt_unlikely(tracing_math_par >= 3) {
         tex_aux_show_math_list("[math: result, level %i]", node_next(temp_head));
     }
 }
@@ -8986,7 +9156,7 @@ static void tex_mlist_to_hlist_prepare(mliststate *state)
     if (state->mlist) {
         halfword current = state->mlist;
         halfword first = null;
-        if (tracing_math_par >= 2) {
+        if lmt_unlikely(tracing_math_par >= 2) {
             tex_aux_show_math_list("[math: prescript reordering pass, level %i]", state->mlist);
         }
         while (current) {

@@ -1,0 +1,98 @@
+if not modules then modules = { } end modules ['hand-imp-identify'] = {
+    version   = 1.001,
+    comment   = "companion to font-ini.mkiv and hand-ini.mkiv",
+    author    = "Hans Hagen, PRAGMA-ADE, Hasselt NL",
+    copyright = "PRAGMA ADE / ConTeXt Development Team",
+    license   = "see context related readme files"
+}
+
+-- The identifiers of expansion and protrusion: the options that font-pek.lmt measures
+-- with. The reference glyph is the zero and the band reaches up to the height of the band
+-- glyph (x); other scripts can name their own, with a reference that fills that band.
+--
+-- We need to bump the version when the measuring changes, so that cached vectors
+-- are renewed!
+
+-- expansion --
+
+local identifiers = fonts.expansions.identifiers
+
+-- Visibility presets: the value of the reference glyph sets the level, the other glyphs
+-- spread around it. Balanced is the best of all worlds. A sliver of two pixels (0.016 em) is
+-- no gap, which frees forks like Y from the floor (step 5).
+
+identifiers.balanced = {
+    version       = 2,
+    reference     = 0x006E, -- n
+    band          = 0x0078, -- x
+    expansion     = 0.70,   -- of the reference glyph
+    compression   = 0.70,
+    min_exp       = 0.50,
+    max_exp       = 1,      -- not 1.0: the cache compares the serialized preset
+    min_comp      = 0.50,
+    max_comp      = 1,
+    sliver        = 2,      -- pixels
+    ink_threshold = 0.50,
+    target_height = 160,
+    padding       = 0,
+    grid          = 4,
+    steps         = 12,
+    invert        = true,
+}
+
+identifiers.moderate = table.merged(identifiers.balanced, {
+    expansion   = 0.50,
+    compression = 0.50,
+    min_exp     = 0.30,
+    min_comp    = 0.30,
+})
+
+identifiers.extreme = table.merged(identifiers.balanced, {
+    expansion   = 0.90,
+    compression = 0.90,
+    min_exp     = 0.70,
+    min_comp    = 0.70,
+})
+
+-- The first identify measured each glyph on its own; balanced is the norm now, and
+-- identify another name for it.
+
+identifiers.identify = identifiers.balanced
+
+-- protrusions --
+
+local identifiers = fonts.protrusions.identifiers
+
+-- Margin presets: the white of the reference glyph is the zero, reach is how far beyond it
+-- ink still makes the edge, blank how much beyond it a row without ink counts, the limit
+-- bounds that and the factor sets the level (in the callback, so the presets share one
+-- measurement). Tuned on 20 faces (step 5): the blank keeps dashes, quotes and the ellipsis
+-- below the limit, and 240 pixels keep the values within about 0.005 em of those at 500.
+-- The italic values come on top for a font with an italic angle.
+
+identifiers.balanced = {
+    version       = 3,
+    reference     = 0x006E, -- n
+    band          = 0x0078, -- x
+    reach         = 0.04,   -- em
+    blank         = 0.25,   -- em
+    factor        = 0.75,
+    limit         = 0.30,   -- em, either way
+    ink_threshold = 0.50,
+    target_height = 240,
+    padding       = 0,
+    grid          = 4,
+    steps         = 12,
+    invert        = true,
+    italic        = { top = true },
+}
+
+identifiers.moderate = table.merged(identifiers.balanced, {
+    factor = 0.50,
+})
+
+identifiers.extreme = table.merged(identifiers.balanced, {
+    factor = 1,
+})
+
+identifiers.identify = identifiers.balanced

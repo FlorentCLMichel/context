@@ -15710,6 +15710,9 @@ return {
    ["en"]="export",
    ["fr"]="exporter",
   },
+  ["expand"]={
+   ["en"]="expand",
+  },
   ["external"]={
    ["cs"]="externi",
    ["de"]="extern",
@@ -16090,6 +16093,9 @@ return {
    ["pe"]="پیش‌قسمت",
    ["ro"]="prolog",
   },
+  ["full"]={
+   ["en"]="full",
+  },
   ["fullhz"]={
    ["cs"]="fullhz",
    ["de"]="fullhz",
@@ -16109,6 +16115,9 @@ return {
    ["nl"]="globaal",
    ["pe"]="سراسری",
    ["ro"]="global",
+  },
+  ["glue"]={
+   ["en"]="glue",
   },
   ["graphic"]={
    ["cs"]="graf",
@@ -18107,6 +18116,9 @@ return {
    ["pe"]="حفاظت‌شده",
    ["ro"]="protejat",
   },
+  ["protrude"]={
+   ["en"]="protrude",
+  },
   ["quadruple"]={
    ["cs"]="ctyrnasobny",
    ["de"]="viertel",
@@ -19461,6 +19473,9 @@ return {
   },
   ["granular"]={
    ["en"]="granular",
+  },
+  ["optical"]={
+   ["en"]="optical",
   },
   ["tolerant"]={
    ["cs"]="tolerantni",

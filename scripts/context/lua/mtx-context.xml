@@ -156,7 +156,7 @@
                     <short>never initializes synctex (for production runs)</short>
                 </flag>
                 <flag name="synctex">
-                    <short>run with synctex enabled (better use \setupsynctex[state=start])</short>
+                    <short>run with synctex enabled (better use \\setupsynctex[state=start])</short>
                 </flag>
             </subcategory>
             <subcategory>
@@ -217,6 +217,9 @@
                 </flag>
                 <flag name="timing">
                     <short>generate timing and statistics overview</short>
+                </flag>
+                <flag name="linebreaks">
+                    <short>analyze quality of linebreaks (par passes)</short>
                 </flag>
                 <flag name="keeptuc">
                     <short>keep previous tuc files (jobname-tuc-[run].tmp)</short>

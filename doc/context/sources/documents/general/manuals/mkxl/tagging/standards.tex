@@ -1,5 +1,12 @@
 % language=us runpath=texruns:manuals/tagging
 
+% author    : Hans Hagen (and others when mentioned below)
+% copyright : PRAGMA ADE & ConTeXt Development Team
+% license   : Creative Commons Attribution ShareAlike 4.0 International
+% origin    : the ConTeXt distribution
+% comment   : see mreadme.pdf for details
+% comment   : this also applies to embedded (typeset) files
+
 \usemodule
   [abbreviations-logos,scite,math-verbatim,system-pdf]
 
@@ -170,7 +177,7 @@ solution is not hard:
 The complete list of standards that are supported is given at the end. Not all
 parameters in a definition are used (any longer) but we keep them as indicators
 of what is involved. Of course these definitions and variable names are \CONTEXT\
-specific. The standards are defined in the \type {type-fmt-imp-*.lmt} files
+specific. The standards are defined in the \type {lpdf-fmt-imp-*.lmt} files
 (before they were in a single file).
 
 When setting up the backend, the only keys that really matter here are \type
@@ -218,15 +225,33 @@ complaining loudly.
                         \type {intent=sRGB-v4.icc} \NC \NR
 \NC \type {rgb}     \NC \type {profile={sRGB-v4.icc,sGrey-v4.icc,CGATS001Compat-v2-micro.icc}} \par
                         \type {intent=sRGB-v4.icc} \NC \NR
-\NC \type {cmyk}    \NC \type {profile={sRGB-v4.icc,sGrey-v4.icc}}                             \par
-                        \type {intent=CGATS001Compat-v2-micro.icc} \NC \NR
+\NC \type {cmyk}    \NC the same as \type {rgb}, because the small \CMYK\ profile can't be
+                        an output intent \NC \NR
 \stoptabulate
 
+When you set a \CMYK\ intent yourself, like \type {intent=FOGRA39}, only \type
+{sRGB-v4.icc} is added because the intent already covers \CMYK\ and gray. When the
+\PDF\ version is 1.4 or lower, as in \type {PDF/A-1}, \type {PDF/X-1a} and \type
+{PDF/X-3}, the version~2 profiles \type {sRGB-v2-magic.icc} and \type
+{sGrey-v2-magic.icc} are used instead. A \PDF/X file needs a printing condition,
+like \type {intent=FOGRA39}, so there is no default intent, and \type {PDF/X-1a}
+gets no profiles at all.
+
 The file \type {colorprofiles.xml} is used to get some properties of profiles if
-needed. The ones used above come from \hyphenatedurl
+needed. You can refer to a profile by its file name, its info or its identifier,
+like \type {FOGRA51}. The small ones used above come from \hyphenatedurl
 {https://github.com/saucecontrol/Compact-ICC-Profiles} and are as small as
 possible: \quotation {better something small that nothing at all} has been the
-motto here.
+motto here. We also ship a free \type {FOGRA39} profile (some 120K) so that \type
+{intent=FOGRA39} works out of the box.
+
+Other printer profiles you have to fetch yourself, because they are big or because
+we're not allowed to distribute them, like \type {PSOcoated_v3.icc} for \type
+{FOGRA51}. The database has the \URL\ and it is also reported when a profile can't
+be found; you can put the file in the directory of your document. A \type
+{PDF/X-1a} file only needs the name of a registered intent like \type {FOGRA51},
+and in \type {PDF/X-4p} and \type {PDF/X-5pg} the profile is referred to instead
+of embedded, but we still need the file for its checksum.
 
 If you're somehow forced to support tagging, we suggest that you read the \type
 {tagging.pdf} manual on that. In that case the standards are \type {PDF/UA-1} and

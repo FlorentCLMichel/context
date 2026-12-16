@@ -88,6 +88,7 @@ local function loadgoodies(filename) -- maybe a merge is better
                 report_goodies("goodie file %a is loaded",fullname)
             end
             goodies.name = goodies.name or "no name"
+            goodies.fullname = fullname -- the corner kerns cache checks its time and size
             for i=1,#list do
                 local g = list[i]
                 if trace_goodies then

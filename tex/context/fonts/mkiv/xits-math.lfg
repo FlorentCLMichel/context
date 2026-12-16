@@ -68,7 +68,7 @@ return {
                 presets.eulertocalligraphic  { rscale  = 0.95 },
                 presets.xitsarabic           { rscale  = 0.88 },
                 presets.fallbacks            { },
-                presets.moveitalics          { correct = true },
+                presets.moveitalics          { correct = true, corners = "balanced", pairs = true },
                 presets.moveitalics          { correct = true, letters = true },
                 presets.moveintegrals        { factor = 1.4 },
                 presets.wipeitalics          { },

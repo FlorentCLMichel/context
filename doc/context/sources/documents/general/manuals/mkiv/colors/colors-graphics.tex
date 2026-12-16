@@ -1,6 +1,13 @@
 
 % language=us runpath=texruns:manuals/colors
 
+% author    : Hans Hagen (and others when mentioned below)
+% copyright : PRAGMA ADE & ConTeXt Development Team
+% license   : Creative Commons Attribution ShareAlike 4.0 International
+% origin    : the ConTeXt distribution
+% comment   : see mreadme.pdf for detail
+% comment   : this also applies to embedded (typeset) files
+
 \startcomponent colors-basics
 
 \environment colors-environment
@@ -208,13 +215,16 @@ specific converter will add a color profile to the image. You can set the
 profiles with:
 
 \starttyping
-\enabledirectives[graphics.conversion.rgbprofile=srgb.icc]
-\enabledirectives[graphics.conversion.cmykprofile=isocoated_v2_eci.icc]
+\enabledirectives[graphics.conversion.rgbprofile=srgb-v4.icc]
+\enabledirectives[graphics.conversion.cmykprofile=fogra39l_coated.icc]
 \stoptyping
 
-and these happens to be the defaults. You have to make sure that the files are
-present, preferable in \type{t:/texmf/colors/icc/context}. If you add profiles
-you need to make sure that \type {colorprofiles.lua} is updated accordingly.
+and these happen to be the defaults, which we ship. When you use other profiles,
+like \type {PSOcoated_v3.icc}, you have to make sure that the files are present,
+preferable in \type{t:/texmf/colors/icc/context}. The file \type
+{colorprofiles.xml} lists the well known ones and where to get them. The
+conversion itself is done by GraphicsMagick (\type {gm}), so that program has to
+be installed.
 
 Just for completeness, in our situation, we also have set:
 

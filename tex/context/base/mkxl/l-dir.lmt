@@ -294,6 +294,7 @@ local function glob(str,t,dirstoo)
         else
             local root, path, base = lpegmatch(pattern,str) -- we could use the file splitter
             if root and path and base then
+             -- some day ...../*/..... one level
                 local recurse = find(base,"**",1,true) -- find(base,"%*%*")
                 local start   = root .. path
                 local result  = lpegmatch(filter,start .. base)

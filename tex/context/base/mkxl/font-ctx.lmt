@@ -1156,7 +1156,10 @@ do  -- else too many locals
         return v
     end)
 
-    local obey_designsize = false
+    -- A font that asks for design sizes (designsize=auto) also gets them in compact mode,
+    -- the experiment can turn that off.
+
+    local obey_designsize = true
 
     experiments.register("fonts.compact.obeydesignsize",function(v)
         obey_designsize = v
@@ -1271,6 +1274,10 @@ do  -- else too many locals
             -- new (todo: inheritancemode)
             local designsize = fontdesignsize ~= "" and fontdesignsize or classdesignsize or ""
             local designname = designsizefilename(name,designsize,size,obey_designsize)
+            if designsize == "auto" then
+                -- design size variants (font-dsz) start from the name that was asked for
+                specification.designname = name
+            end
             if designname and designname ~= "" then
                 if trace_defining or trace_designsize then
                     report_defining("remapping name %a, specification %a, size %a, designsize %a",name,designsize,size,designname)
@@ -1283,6 +1290,8 @@ do  -- else too many locals
                 name = o_name
                 sub = o_sub
             end
+            -- the size of the text the font is used for (compact mode scales one font)
+            local usedsize = compact and size or textsize
             if compact then
                 size = 655360
             end
@@ -1390,6 +1399,14 @@ do  -- else too many locals
             --
 --             local tfmdata = definers.read(specification,size) -- id not yet known (size in spec?)
             local tfmdata, extend, squeeze, slant, weight = definers.read(specification,size,nil,compact) -- id not yet known (size in spec?)
+            if fonts.designsizes then
+                -- a variable math font gets the design of its text size (font-dsz), in
+                -- compact mode the math font is defined as any font (fontface 0)
+                local designed = fonts.designsizes.mathspecification(specification,tfmdata,usedsize)
+                if designed then
+                    tfmdata, extend, squeeze, slant, weight = definers.read(designed,size,nil,compact)
+                end
+            end
             local lastfontid = 0
             local tfmtype    = type(tfmdata)
             if compact then
@@ -1420,6 +1437,11 @@ do  -- else too many locals
                     -- we use char0 as signal; cf the spec pdf can handle this (no char in slot)
                     characters[0] = nil
                     tfmdata.original = specification.specification
+                    -- the engine only handles design sizes for fonts that have them (font-dsz)
+                    local designsizes = fonts.designsizes
+                    if designsizes then
+                        tfmdata.usedesignsizes = designsizes.usable(tfmdata)
+                    end
                     local id = definefont(tfmdata,properties.id)
                     csnames[id] = specification.cs
                     properties.id = id -- already set
@@ -1791,16 +1813,18 @@ function constructors.hashinstance(specification,force,compact)
         size = round(size)
     end
     specification.size = size
-    if fallbacks then
-        hash = hash .. ' @ ' .. size .. ' @ ' .. fallbacks
-    else
-        local scalemode = specification.scalemode
-        local special   = scalemode and specialscale[scalemode]
-        if special then
-            hash = hash .. ' @ ' .. size .. ' @ ' .. special
-        else
-            hash = hash .. ' @ ' .. size
-        end
+    local scalemode = specification.scalemode
+    local special   = scalemode and specialscale[scalemode]
+    hash = formatted("%s @ %i @ %s @ %s",
+        hash,
+        size,
+        fallbacks or "",
+        special or ""
+    )
+    local designname = specification.designname
+    if designname then
+        -- with and without designsize=auto are different fonts (font-dsz)
+        hash = hash .. " @ " .. designname
     end
     return hash, extend, squeeze, slant, weight, auto
 end

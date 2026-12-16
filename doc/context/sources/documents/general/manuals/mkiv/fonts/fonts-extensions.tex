@@ -1,5 +1,12 @@
 % language=us runpath=texruns:manuals/fonts
 
+% author    : Hans Hagen (and others when mentioned below)
+% copyright : PRAGMA ADE & ConTeXt Development Team
+% license   : Creative Commons Attribution ShareAlike 4.0 International
+% origin    : the ConTeXt distribution
+% comment   : see mreadme.pdf for detail
+% comment   : this also applies to embedded (typeset) files
+
 \startcomponent fonts-extensions
 
 \environment fonts-environment
@@ -557,6 +564,27 @@ has these characters which is why it shows up in the verbose part of the table.
 
 \stopsection
 
+\startsection[title=Intermezzo]
+
+\start \em
+
+    End 2026 Hans Hagen, Keith McKay and Mikael Sundqvist tried to maximize the
+    benefits of so called par passes. First we extended the existing expansion
+    mechanism a bit and then we looked at the fonts. In order to get better
+    expansion and protrusion vectors I did some tests, made a prototype and then
+    we decided to that implementing a replacement for the quality vectors
+    mentioned below made sense. For various experiments, tests, code suggestions,
+    exploring variants we used Gemini (prototyping), Codex (double checking) but
+    mostly Claude (advanced reasoning etc). Given the somewhat complex approach
+    we asked Claude to write the subjects below that introduce \quote
+    {identified} protrusion and expansion. The project is summarized in a wrapup
+    with visuals. We keep the old vectors but in \MKXL\ the new approach is now
+    the way to go.
+
+\stop
+
+\stopsection
+
 \startsection[title=Protrusion]
 
 Protrusion is a feature that \LUATEX\ inherits from \PDFTEX. It is sometimes
@@ -650,6 +678,80 @@ fonts.protrusions.vectors.myown = table.merged (
     \showprotrusionvector[name=quality]
 \stopsubsubject
 
+\startsubsubject[title=identified protrusion]
+
+In \LMTX\ the values can also be measured from the glyphs of the font itself, so
+that we don't depend on a vector that was made for the fonts of long ago. Each
+glyph is rendered in a small bitmap and per row of pixels, from the baseline up
+to the x|-|height, the white between the edge of its box and its first ink is
+taken on both sides. The mean white of a side is compared with that of the
+\quote {n}: a glyph with more white protrudes, one with less is pulled in a
+little. A row without ink counts as white, but only up to some amount, and ink
+far from the edge, like the stem of a \quote {T}, counts as if it were nearer,
+because it doesn't make the margin.
+
+This way every glyph gets a value, also accented characters, punctuation and
+other scripts, and the values follow the shapes of the font: its weight, its
+width and its italic. The measuring happens once per font, the first time it is
+used, and the result is kept in the cache. There are three presets: \type
+{moderate}, \type {balanced} and \type {extreme}. They share the measurement and
+only differ in the factor that is applied: 0.5, 0.75 and~1.
+
+\starttyping
+\definefontfeature[default][default][protrusion=balanced]
+\setupalign[protrude]
+\stoptyping
+
+The keyword \type {protrude} is the same as \type {hanging} but accumulates with
+\type {protrude:left}, \type {protrude:right} and \type {protrude:full}, where
+the last one makes brackets, quotes, stops and commas hang completely. The
+amount is a document setting:
+
+\starttyping
+\setupprotrusion[factor=1.5]
+\setprotrusion
+\stoptyping
+
+This sets \type {\protrusionfactor} to 1500, so that all amounts become one and
+a half times larger; complete hanging is not affected. The parameters of \type
+{balanced} are:
+
+\starttabulate[|T|T|p|]
+\NC reference \NC 0x006E \NC the glyph whose white is the zero, here \quote {n} \NC \NR
+\NC band      \NC 0x0078 \NC the glyph whose height is the top of the band, here \quote {x} \NC \NR
+\NC reach     \NC 0.04   \NC a row with ink counts at most this much more white (in em) than the reference \NC \NR
+\NC blank     \NC 0.25   \NC a row without ink counts at most this much more white (in em) than the reference \NC \NR
+\NC limit     \NC 0.30   \NC the measured amount (in em) is limited to this, either way \NC \NR
+\NC factor    \NC 0.75   \NC the share of the measured amount that is applied \NC \NR
+\NC italic    \NC        \NC options that come on top when the font has an italic angle: \type {top} lets the band reach above the x|-|height as long as rows have ink \NC \NR
+\stoptabulate
+
+The other parameters concern the rendering and are best left alone; \type
+{version} is bumped when the measuring changes, so that cached values get
+renewed. A variant is easy to define, here one where punctuation protrudes less
+because rows without ink count for less:
+
+\startbuffer
+\startluacode
+fonts.protrusions.identifiers.myown = table.merged (
+    fonts.protrusions.identifiers.balanced,
+    {
+        blank = 0.15,
+    }
+)
+\stopluacode
+\stopbuffer
+
+\typebuffer \getbuffer
+
+The measurement is cached per font and per set of options, where the factor
+doesn't count. For a script without an \quote {n} or \quote {x} other glyphs can
+be chosen, but the reference has to fill the band, otherwise every glyph gets
+compared with mostly empty rows. With \type {\showmakeup[marginkern]} you can
+see what ends up in the margin.
+
+\stopsubsubject
+
 \startsubsubject[title=examples of protrusion]
 
 Next we show the quality protrusion. For this we use \type {tufte.tex} as
@@ -738,7 +840,7 @@ As with protrusion, the solution space is larger but so are the constraints. But
 contrary to protrusion here the look and feel of the whole line can be made
 better but at the cost of much more runtime and larger (\PDF) files.
 
-\startsubsubject[title=protrusion classes]
+\startsubsubject[title=expansion classes]
 
 The amount of expansion depends in the shape of the character. Vertical strokes
 are more sensitive for expansion then horizontal ones. So an \quote {o} can
@@ -759,6 +861,51 @@ upto 8~instances plus the regular sized one.
 We only have one vector: \type {quality}:
 
 \showexpansionvector[name=quality]
+
+\stopsubsubject
+
+\startsubsubject[title=identified expansion]
+
+Here too the values can be measured from the font itself. The question is which
+glyphs show it most when all glyphs in a line are stretched or shrunk by the
+same small factor. A wide glyph shows more than a narrow one, a round one more
+than a straight one, and a horizontal stroke, as in a dash, hardly shows at all.
+Narrow white inside a glyph closes up first when it shrinks, so the narrowest
+white inside the glyph (in the middle half of the x|-|height) also counts. Compared
+with the \quote {n}, a glyph that shows more gets less stretch and shrink and
+one that shows less gets more. Again every glyph gets a value and the result is
+cached.
+
+\starttyping
+\definefontfeature[default][default][expansion=balanced]
+\setupalign[expand]
+\stoptyping
+
+The keyword \type {expand} is the same as \type {hz}. The maximum stretch and
+shrink are set in thousandths of the width (by default 40 and 20, so at most
+4\% wider and 2\% narrower) and the vector gives each glyph its share of that:
+
+\starttyping
+\setupexpansion[stretch=60,shrink=30]
+\setexpansion
+\stoptyping
+
+The parameters of \type {balanced} are:
+
+\starttabulate[|T|T|p|]
+\NC reference   \NC 0x006E \NC the glyph that gets the given share, here \quote {n} \NC \NR
+\NC band        \NC 0x0078 \NC the glyph whose height is the top of the band, here \quote {x} \NC \NR
+\NC expansion   \NC 0.70   \NC the share of the maximum stretch that the reference gets \NC \NR
+\NC compression \NC 0.70   \NC the share of the maximum shrink that the reference gets \NC \NR
+\NC min_exp     \NC 0.50   \NC the smallest share of stretch (\type {max_exp} is the largest, 1) \NC \NR
+\NC min_comp    \NC 0.50   \NC the smallest share of shrink (\type {max_comp} is the largest, 1) \NC \NR
+\NC sliver      \NC 2      \NC white of at most this many pixels inside a glyph is not taken as a gap \NC \NR
+\stoptabulate
+
+The preset \type {moderate} gives the reference 0.50 and at least 0.30, \type
+{extreme} 0.90 and at least 0.70. Variants are defined as for protrusion, in
+\type {fonts.expansions.identifiers}. With \type {\showmakeup[expansion]} you
+can see where expansion kicks in.
 
 \stopsubsubject
 
@@ -799,7 +946,7 @@ this optimization. Keep in mind that you can combine expansion and protrusion.
 \getbuffer [define]
 
 We use the following example. The results are shown in \in {figure}
-[expansion:quality]. The colored text is the protruding one.
+[expansion:quality]. The colored text is the expanded one.
 
 \typebuffer[example]
 

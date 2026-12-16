@@ -17,6 +17,8 @@ return {
     remapping = {
 
         { element = "description",    detail = "footnote", pdf = "FENote" },
+        { element = "description",    detail = "endnote",  pdf = "FENote" }, -- the other predefined notes,
+        { element = "description",    detail = "mathnote", pdf = "FENote" }, -- a Formula can't have a Sect
      -- { element = "descriptiontag", parent = "footnote", pdf = "" },
 
     },

@@ -1655,9 +1655,10 @@
    \fi}
 
 \def\tabl_ntb_cell_finalize_indeed
-  {\scratchdimen\tabl_ntb_get_aut\c_tabl_ntb_col\relax
-   \ifdim\localwidth>\scratchdimen
-     \tabl_ntb_set_aut\c_tabl_ntb_col\localwidth\relax
+  {\scratchdimenone\tabl_ntb_get_aut\c_tabl_ntb_col\relax
+   \scratchdimentwo{\localwidth}%
+   \ifdim\scratchdimentwo>\scratchdimenone
+     \tabl_ntb_set_aut\c_tabl_ntb_col\scratchdimentwo\relax
    \fi}
 
 \let\tabl_ntb_preroll\relax

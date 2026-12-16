@@ -3306,4 +3306,27 @@
   \box\scratchbox
   \egroup}
 
+%D A bit more abstract is this, at the top of a style or document:
+%D
+%D \starttyping
+%D \setupfonts
+%D   [designsize=auto,
+%D    expansion=quality,
+%D    protrusion=quality]
+%D \stoptyping
+
+\appendtoks
+    % so we can set it off if needed
+    \ifempty{\fontsparameter{designsize}}\else
+        \expanded{\definefontfeature[default][default][designsize=\lastnamedcs]}%
+        \enableexperiments[fonts.designsize]% for now
+    \fi
+    \ifempty{\fontsparameter{expansion}}\else
+        \expanded{\definefontfeature[default][default][expansion=\lastnamedcs]}%
+    \fi
+    \ifempty{\fontsparameter{protrusion}}\else
+        \expanded{\definefontfeature[default][default][protrusion=\lastnamedcs]}%
+    \fi
+\to \everysetupfonts
+
 \protect \endinput

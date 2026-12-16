@@ -326,13 +326,19 @@ do
         local ma            = d.ma
         local ca            = d.ca
         local ta            = d.ta
-        local colorspace    = ma > 0 and ma or getattr(f,a_colormodel) or 1
-        local color         = ca > 0 and ca or getattr(f,a_color)
-        local transparency  = ta > 0 and ta or getattr(f,a_transparency)
         local foreground    = order == v_foreground
         local layer         = getattr(f,a_viewerlayer)
         local e             = glyphdimenfactor(unit,glph,font)
         local rt            = tonumber(rulethickness)
+        if ma == 0 then
+            ma = getattr(f,a_colormodel) or 1
+        end
+        if ca == 0 then
+            ca = getattr(f,a_color)
+        end
+        if ta == 0 then
+            ta = getattr(f,a_transparency)
+        end
         if rt then
             rulethickness = e * rulethickness / 2
         else
@@ -343,7 +349,6 @@ do
                 rulethickness = 1/5
             end
         end
-
         --
         if level > max then
             level = max
@@ -392,9 +397,9 @@ do
                 offset = offset - (level-1)*dy, -- br ... different direction
                 line   = rulethickness,
                 data   = mp,
-                ma     = colorspace,
-                ca     = color,
-                ta     = transparency,
+                ma     = ma,
+                ca     = ca,
+                ta     = ta,
             }
             inject(r,wd,ht,dp)
         else
@@ -430,7 +435,7 @@ do
                     dp = -hd + rulethickness
                     rule = new_rule(wd,ht,dp)
                 end
-                inject(setcoloring(rule,colorspace,color,transparency),wd,ht,dp)
+                inject(setcoloring(rule,ma,ca,ta),wd,ht,dp)
             end
         end
         return head
@@ -904,7 +909,10 @@ do
                        end
                     end)
                     --
-                    local r  = { }
+                    -- drawn at shipout, so the tagger doesn't see it, and it is decoration
+                    --
+                    local tagged = tex.conditionals.c_strc_tags_global
+                    local r  = tagged and { "/Artifact BMC" } or { }
                     local si = s[1]
                     local x  = si[3] * bpfactor
                     local y  = si[4] * bpfactor
@@ -921,6 +929,9 @@ do
                         r[#r+1] = s_close
                     end
                     r[#r+1] = s_stroke
+                    if tagged then
+                        r[#r+1] = "EMC"
+                    end
                     r = concat(r, " ")
                     lpdf.print("origin",r)
                     segments[n] = nil

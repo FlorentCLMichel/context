@@ -1,0 +1,638 @@
+if not modules then modules = { } end modules ['font-dsz'] = {
+    version   = 1.001,
+    comment   = "companion to font-lib.mklx",
+    author    = "Hans Hagen & Mikael Sundqvist",
+    copyright = "PRAGMA ADE / ConTeXt Development Team",
+    license   = "see context related readme files"
+}
+
+-- Experimental. When the engine makes a glyph or a space at a \glyphscale step that it has
+-- not seen yet for a font, it calls the design_size callback with that font and the step
+-- (scale rounded to 100, so 1440 becomes 1400). We return a font with the same size but
+-- another design: an opsz instance of a variable font, other axis values from an
+-- opticalsizes goodie (pennstander.lfg) or, for a font defined with designsize=auto,
+-- another file of the family. The glyph keeps its scale, so only the design differs. The
+-- engine caches the result per font and step.
+--
+-- In the engine designsize mappings happen automatically when charcters become glyphs
+-- depending on the scale using a callback. When spacing is handled the callback also
+-- kicks in.
+--
+--   \enableexperiments[fonts.designsize]  % opsz axis, and static files with designsize=auto
+--   \enabletrackers   [fonts.designsize]
+--
+-- A font that asks for design sizes (designsize=auto in its features, or as typeface or
+-- synonym key) gets them without the experiment.
+--
+-- The alternative is defined from a copy of the original specification. Only what selects
+-- the design changes: features.normal.axis (opsz) or the name (static), so the features,
+-- goodies and the size stay the same.
+--
+-- As usual we also provide a tracker.
+
+local next, type, tonumber = next, type, tonumber
+local lower = string.lower -- or tolower
+local round, min, max, abs = math.round, math.min, math.max, math.abs
+local sort = table.sort
+local nameonly = file.nameonly
+
+local sequenced     = table.sequenced
+local copy          = table.copy
+local settings      = utilities.parsers.settings_to_hash
+local formatted     = string.formatted
+
+local fonts         = fonts
+local definers      = fonts.definers
+local constructors  = fonts.constructors
+local fontdata      = fonts.hashes.identifiers
+local designdata    = fonts.goodies.designsizes.data
+local designfile    = fonts.goodies.designsizes.filename
+local designentry   = fonts.goodies.designsizes.register
+local getlookups    = fonts.names.getlookups
+local cleanname     = fonts.names.cleanname
+
+local nuts          = nodes.nuts
+local nextchar      = nuts.traversers.char
+local nextdisc      = nuts.traversers.disc
+local getdisc       = nuts.getdisc
+local getdesign     = nuts.getdesign
+
+local setcolor      = nodes.tracers.colors.set
+
+local enableaction  = nodes.tasks.enableaction
+local disableaction = nodes.tasks.disableaction
+
+local report        = logs.reporter("fonts","design size")
+local trace         = false  trackers.register("fonts.designsize", function(v) trace = v end)
+
+local designsizes   = fonts.designsizes or { }
+fonts.designsizes   = designsizes
+
+local parents       = { } -- alternative id -> original id
+designsizes.parents = parents
+
+local bpfactor <const> = 72/72.27/65536    -- sp to bp, opsz is in bp
+local dpfactor <const> = 65536*72.27/72/10 -- size feature: decipoints (bp) to sp
+
+-- Variable fonts: opsz is the size in bp, rounded and clamped to the axis. An
+-- explicit opsz in the axis spec wins. A named instance (name: lookup) overrides
+-- the axis spec when the font is loaded, so we turn it into axis values first. When
+-- the instance is at the default opsz (Bold) we still choose, when it is not it was
+-- chosen for its opsz and wins too: Adobe's Source Serif 4 Variable has Caption,
+-- SmText, Subhead and Display instances.
+--
+-- The next code is the result of quite a bit of reasoning and testing various
+-- fonts, so it is a good compromise. After implementing a lookup array (per font)
+-- we ended up with a stepwise more advanced mechanism because there are subtle
+-- differences per font.
+--
+-- When a character is defined at the \TEX\ end we trigger a callback that checks
+-- if a replacement is needed. There are places in \CONTEXT\ where we swap a font at
+-- the \LUA\ end so there scaling as well as setting a font has to run the callback
+-- too. Finally, as safeguard, we do a run over the list before we handle the font
+-- features sbut after that the instance used is frozen. We keep track of a state,
+-- originally for tracing purposes but later also for optimizing i.e.\ reducing the
+-- number of call-outs.
+
+local function getvariabledata(tfmdata)
+    local rawdata = tfmdata.shared and tfmdata.shared.rawdata
+    return rawdata and rawdata.resources and rawdata.resources.variabledata
+end
+
+local function opszaxis(tfmdata)
+    local data    = getvariabledata(tfmdata)
+    local axis    = data and data.axis
+    if axis then
+        for i=1,#axis do
+            local a = axis[i]
+            if a.tag == "opsz" then
+                return a, data
+            end
+        end
+    end
+end
+
+function designsizes.optical(id) -- for diagnostics
+    local a = opszaxis(fontdata[id])
+    if a then
+        return round(a.default), round(a.minimum), round(a.maximum)
+    end
+end
+
+-- There are not many fonts that have subfonts. We tested with the version of
+-- Sitka that comes with Windows 10, but in 11 it's already a regular ttf file.
+
+local function instancevalues(data,instance)
+    local instances = data.instances
+    if instances then
+        for i=1,#instances do
+            local v = instances[i]
+            if cleanname(v.subfamily) == instance then
+                local values = v.values
+                local t      = { }
+                for j=1,#values do
+                    local value = values[j]
+                    t[value.axis] = value.value
+                end
+                return t
+            end
+        end
+    end
+end
+
+-- The axis values of the specification, with axis names (weight) turned into tags
+-- (wght), and the values of the named instance (name: lookup or instance feature) when
+-- there is one. The loader puts the axis values on top of the instance, so we do the
+-- same. Nothing for an unknown instance (the loader reports that).
+
+local function startvalues(c,data)
+    local normal   = c.features and c.features.normal
+    local instance = c.instance or (normal and normal.instance)
+    local user     = settings(normal and normal.axis or "")
+    local axis     = data.axis
+    for i=1,#axis do
+        local a = axis[i]
+        if a.name ~= a.tag then
+            local v = tonumber(user[a.name])
+            user[a.name] = nil
+            if v then
+                user[a.tag] = v
+            end
+        end
+    end
+    if type(instance) == "string" and instance ~= "" then
+        local base = instancevalues(data,cleanname(instance))
+        if base then
+            return user, base
+        end
+    else
+        return user
+    end
+end
+
+-- The axis values to start from, nil when the opsz is fixed.
+
+local function freeopsz(c,a,data)
+    local user, base = startvalues(c,data)
+    if not user or user.opsz then
+        return -- an unknown instance or an explicit opsz
+    elseif base then
+        if (base.opsz or a.default) == a.default then
+            for k, v in next, user do
+                base[k] = v
+            end
+            return base
+        end
+    else
+        return user
+    end
+end
+
+local function variable(specification,tfmdata,size)
+    local a, data = opszaxis(tfmdata)
+    local normal  = a and specification.features and specification.features.normal
+    local values  = normal and freeopsz(specification,a,data)
+    if not values then
+        return
+    end
+    local current = a.default
+    local opsz    = min(max(round(size * bpfactor),a.minimum),a.maximum)
+    if opsz == current then
+        return -- no action needed
+    end
+    values.opsz = opsz
+    for k, v in next, values do
+        local n = tonumber(v)
+        if n then
+         -- values[k] = formatted("%N",n) -- so no 8.0 but 8 etc.
+            values[k] = n == round(n) and round(n) or n -- so no 8.0 but 8, and 27.5 or -7.5 stay
+        end
+    end
+    values = sequenced(values,",")
+    normal.axis            = values
+    normal.instance        = nil
+    specification.instance = nil
+    return values -- e.g. opsz=15 or opsz=10,wght=700
+end
+
+-- A variable font without an opsz axis can get a cheap form of optical sizing from a
+-- goodie (see pennstander.lfg): up to a size (in points) the value of an axis moves a
+-- fraction of the way to the maximum of that axis, or to the minimum when the fraction
+-- is negative. Above the last size the font is used as defined.
+--
+--   opticalsizes = {
+--       wght = {
+--           { size = 6, fraction = 1/8  },
+--           { size = 9, fraction = 1/16 },
+--       },
+--   }
+
+local function opticalsizes(tfmdata)
+    local goodies = tfmdata.goodies
+    if goodies then
+        for i=1,#goodies do
+            local sizes = goodies[i].opticalsizes
+            if sizes then
+                return sizes
+            end
+        end
+    end
+end
+
+local function sized(specification,tfmdata,size)
+    local sizes  = opticalsizes(tfmdata)
+    local data   = sizes and getvariabledata(tfmdata)
+    local normal = data and data.axis and specification.features and specification.features.normal
+    local user, base
+    if normal then
+        user, base = startvalues(specification,data)
+    end
+    if not user then
+        return
+    end
+    local values = base or { }
+    for k, v in next, user do
+        values[k] = v
+    end
+    local axis = data.axis
+    local done = false
+    for i=1,#axis do
+        local a     = axis[i]
+        local steps = sizes[a.tag]
+        if steps then
+            for j=1,#steps do
+                local step = steps[j]
+                if size <= (step.size or 0) * 65536 then
+                    local fraction = step.fraction or 0
+                    local current  = tonumber(values[a.tag]) or a.default
+                    local target   = fraction < 0 and a.minimum or a.maximum
+                    values[a.tag]  = round(current + (target - current) * abs(fraction))
+                    done = true
+                    break
+                end
+            end
+        end
+    end
+    if not done then
+        return
+    end
+    for k, v in next, values do
+        local n = tonumber(v)
+        if n then
+            values[k] = n == round(n) and round(n) or n -- instance values are 400.0
+        end
+    end
+    values = sequenced(values,",")
+    normal.axis            = values
+    normal.instance        = nil
+    specification.instance = nil
+    return values -- e.g. FLAR=0,slnt=-7.5,wght=463
+end
+
+-- A few fonts (like lm) have static design sizes, and here we only support fonts
+-- defined with designsize=auto: definefont_two then keeps the name it started from
+-- as designname. A designsizes table in the goodies (lm.lfg, also the ones that
+-- selectfont registers) says which file to use up to which size. Without one we use
+-- the size feature: the fonts of the family with the same style id, each up to the
+-- end of its range (Garamond Premier Pro, EB Garamond 08 and 12). Above the largest
+-- entry we keep the largest design (see good-gen.lmt).
+
+-- So the order is:
+--
+-- 1. a designsizes table for designname: goodies (lm.lfg) or one that selectfont
+--    registered;
+-- 2. the table whose default is designname, for when the name is already the file: the
+--    modern typescripts define LMRoman-Regular as a synonym of file:lmroman10-regular,
+--    so once modern is loaded, modern-designsize also gets the file (from reading the
+--    code, designsize=auto outside compact mode has the same problem);
+-- 3. the size feature: the fonts in the names database with the same family name and
+--    the same font style id, each up to the end of its range.
+--
+-- The last step of course depends on the consistency in font names which is not
+-- something one can always rely upon. But a user can always make a goodie.
+
+local function sizefeature(tfmdata)
+    local shared   = tfmdata.shared
+    local metadata = shared and shared.rawdata and shared.rawdata.metadata
+    local family   = metadata and metadata.familyname
+    if family and metadata.maxsize then
+        -- OS/2 version 5 sizes (font-otr) come without a style id (the database stores
+        -- 0 as nil), so then the members are the ones with the same weight, width and
+        -- slope.
+        local styleid = metadata.fontstyleid
+        local weight  = metadata.pfmweight
+        local width   = metadata.pfmwidth
+        local upright = (metadata.italicangle or 0) == 0
+        if styleid == 0 then
+            styleid = nil
+        end
+        local key = styleid and formatted("size:%s:%s",cleanname(family),styleid)
+                             or formatted("size:%s:%s:%s:%s",cleanname(family),weight,width,upright and "upright" or "slanted")
+        if designdata[key] == nil then
+            local list = { }
+            -- The font itself is a member, also when the database lacks it: it can
+            -- have been rejected for a clashing fontname (the Text members of
+            -- Sitka.ttc and SitkaI.ttc have the names of SitkaVF.ttf) or be a local
+            -- file. (Claude located these fonts and tested them when we added them
+            -- to the work area. The ttc files are no longer around and replaced by
+            -- variable fonts.)
+            local filename = tfmdata.properties.filename or ""
+            local subfont  = tonumber(metadata.subfontindex)
+            if subfont == 0 then
+                subfont = nil
+            end
+            local itself = {
+                maxsize  = metadata.maxsize,
+                filename = filename,
+                subfont  = subfont
+            }
+            list[1] = itself
+            -- The heuristic:
+            for _, s in next, getlookups { familyname = family } do
+                if s.maxsize and (styleid and s.fontstyleid == styleid or not styleid and not s.fontstyleid
+                    and (s.pfmweight or 0) == weight and (s.pfmwidth or 0) == width and (s.angle == nil) == upright) then
+                    if s.subfont == subfont and lower(nameonly(s.filename)) == lower(nameonly(filename)) then
+                        list[1] = s
+                    else
+                        list[#list+1] = s
+                    end
+                end
+            end
+            sort(list,function(a,b) return a.maxsize < b.maxsize end)
+            for i=1,#list do
+                local s = list[i]
+                -- a member of a ttc is selected by its index (subfont, starts at one)
+                designentry(key,round(s.maxsize*dpfactor),"file:" .. s.filename .. (s.subfont and ("(" .. s.subfont .. ")") or ""))
+            end
+            designdata[key] = designdata[key] or false
+        end
+        return key
+    end
+end
+
+-- The name can already be the file when the family is also used without
+-- designsize=auto: the modern typescripts make LMRoman-Regular a synonym of
+-- file:lmroman10-regular. Then we take the table that has this file as default.
+
+local function goodiesfamily(name)
+    name = lower(nameonly(name))
+    for family, data in next, designdata do
+        local _, default = definers.getspecification(data and data.default or "")
+        if default and lower(nameonly(default)) == name then
+            return family
+        end
+    end
+end
+
+local function static(c,tfmdata,size)
+    local name = c.designname
+    if not name then
+        return
+    end
+    local found = designfile(name,"auto",size,true)
+    if not found then
+        local family = goodiesfamily(name)
+        found = family and designfile(family,"auto",size,true)
+    end
+    if not found then
+        local key = sizefeature(tfmdata)
+        found = key and designfile(key,"auto",size,true)
+    end
+    local lookup, newname, newsub = definers.getspecification(found or "")
+    if not newname or newname == "" then
+        return
+    end
+    newsub = newsub ~= "" and newsub or nil
+    -- a ttc member is the same file, so we also compare the subfont (index
+    -- or name)
+    local current    = tfmdata.properties.filename or c.name
+    local currentsub = c.subindex and tostring(c.subindex) or c.sub ~= "" and c.sub or nil
+    if lower(nameonly(newname)) == lower(nameonly(current)) and newsub == currentsub then
+        return
+    end
+    c.lookup     = lookup ~= "" and lookup or "file"
+    c.name       = newname
+    c.sub        = newsub
+    c.subindex   = nil
+    c.filename   = nil
+    c.forced     = nil
+    c.forcedname = nil
+    return nameonly(newname) .. (newsub and ("(" .. newsub .. ")") or "")
+end
+
+-- The engine only calls back for (and only marks the glyphs of) fonts that have
+-- design sizes, which we decide when a font is defined: a variable font with an
+-- opsz axis that the axis specification does not fix, a variable font with an
+-- opticalsizes goodie, or a font defined with designsize=auto for which there is a
+-- designsizes table or that has a size range (size feature, or else OS/2 version 5).
+-- The members of the family are only looked up when a glyph needs one.
+
+local enabled = false -- all fonts, else only the ones that ask for design sizes
+local asked   = false -- a font asked for them, so the callback is set
+local enable          -- sets the callback, see below
+
+local function usable(tfmdata,s)
+    local a, data = opszaxis(tfmdata)
+    if a then
+        return freeopsz(s,a,data) and true or false
+    end
+    if opticalsizes(tfmdata) and getvariabledata(tfmdata) then
+        return true
+    end
+    local name = s.designname
+    if name then
+        local shared   = tfmdata.shared
+        local metadata = shared and shared.rawdata and shared.rawdata.metadata
+        local ranged   = metadata and metadata.maxsize and metadata.minsize ~= metadata.maxsize
+        return (designdata[lower(name)] or goodiesfamily(name) or ranged) and true or false
+    end
+    return false
+end
+
+-- Without the experiment a font still gets design sizes when it asks for them, as a
+-- typescript can do: designsize=auto in its features or as key (then it has a designname).
+
+function designsizes.usable(tfmdata)
+    local s = tfmdata.specification
+    if not s or tfmdata.mathparameters then
+        return false
+    elseif enabled then
+        return usable(tfmdata,s)
+    end
+    local normal = s.features and s.features.normal
+    local asks   = s.designname or (normal and normal.designsize == "auto")
+    if asks and usable(tfmdata,s) then
+        if not asked then
+            asked = true
+            enable(true)
+        end
+        return true
+    end
+    return false
+end
+
+-- A math font is not switched per glyph: the engine takes the metrics, parameters and
+-- kerns from the family font, so a glyph of another design would not fit. Instead a
+-- variable math font gets the opsz of the text size it is defined for, when design sizes
+-- are enabled or its features ask for them (designsize=auto). Each bodyfont size defines
+-- its math font (in compact mode at the same size, scaled), so each size gets its own
+-- instance with its own tweaks and measured kerns, and its scripts come from the ssty
+-- variants of that instance, made for that text size. We return the specification to
+-- define instead, nil when there is nothing to change.
+
+function designsizes.mathspecification(specification,tfmdata,textsize)
+    if type(tfmdata) == "number" then
+        tfmdata = fontdata[tfmdata]
+    end
+    local normal = specification.features and specification.features.normal
+    if not tfmdata or not tfmdata.mathparameters or not normal then
+        return
+    elseif not enabled and normal.designsize ~= "auto" then
+        return
+    end
+    local c = copy(specification)
+    c.hash     = nil -- recalculated, includes the axis
+    c.resolved = ""
+    c.method   = nil -- with "*" definers.read rebuilds features.normal from detail
+    local what = variable(c,tfmdata,tonumber(textsize) or c.size)
+    if what then
+        if trace then
+            report("math font %a at %p: %s",tfmdata.properties.fullname,textsize,what)
+        end
+        return c
+    end
+end
+
+-- The same steps as definefont_two after it has made the specification. We still
+-- have a compact mode check here but eventually we will exclusively use compact
+-- mode.
+
+local function define(c)
+    local tfmdata = definers.read(c,c.size,nil,fonts.mode() == "compact")
+    if type(tfmdata) ~= "table" then
+        return tfmdata -- nil, or the id of an instance that is already defined
+    end
+    local properties = tfmdata.properties
+    tfmdata.characters[0]  = nil  -- hm
+    tfmdata.usedesignsizes = true -- a member of the family
+    local id = font.define(tfmdata,properties.id)
+    properties.id = id
+    definers.register(tfmdata,id)
+    constructors.finalize(tfmdata)
+    return id
+end
+
+local function choose(f,step)
+    local tfmdata = fontdata[f]
+    local s = tfmdata and tfmdata.specification
+    if not s or not s.size or tfmdata.mathparameters then
+        return f
+    end
+    local size = s.size * step / 1000 -- what the glyph is set at, in sp
+    local c    = copy(s)
+    c.cs       = nil -- no control sequence needed, the engine only wants an id
+    c.id       = nil
+    c.hash     = nil -- recalculated, includes the axis
+    c.resolved = ""
+    c.method   = nil -- with "*" definers.read rebuilds features.normal from detail
+    local what = variable(c,tfmdata,size) or static(c,tfmdata,size) or sized(c,tfmdata,size)
+    if not what then
+        return f
+    end
+    local id = define(c)
+    if not id then
+        return f
+    end
+    if id ~= f and not parents[id] then
+        parents[id] = f
+        -- other mechanisms (fallbacks) can find the original this way
+        fontdata[id].properties.designparent = f
+    end
+    if trace then
+        report("font %i at %p: %s, font %i",f,size,what,id)
+    end
+    return id
+end
+
+local resolved = table.setmetatableindex("table") -- original id -> step -> id
+
+local function designsize(f,step)
+    f = parents[f] or f -- glyphs rescaled at the lua end can have an alternative already
+    local r  = resolved[f]
+    local id = r[step]
+    if not id then
+        id = choose(f,step)
+        r[step] = id
+    end
+    return id
+end
+
+designsizes.resolve = designsize
+
+-- Glyphs that are made or rescaled at the lua end (fallbacks, cases, initials,
+-- first lines) never pass the engine check, so we redo it just before the fonts get
+-- processed. For glyphs the engine made this is a cache hit. At some point we
+-- added a check to setfont and setscale(s) so normally there is not much to
+-- check.
+
+local adaptglyphs = nuts.adaptglyphs
+
+function designsizes.handler(head) -- where, ...
+    -- no return value (see task-ini)
+    adaptglyphs(head) -- second argument would be tail
+    -- we could now move the tracker here
+end
+
+trackers.register("fonts.designsize", function(v)
+    if not v then
+        disableaction("processors","fonts.designsizes.checker")
+    else
+        enableaction("processors","fonts.designsizes.checker")
+    end
+end)
+
+enable = function(v)
+    callbacks.register {
+        name    = "design_size",
+        action  = v and designsize or false,
+        comment = "choose a design size variant for a glyph scale",
+    }
+    if not v then
+        disableaction("processors","fonts.designsizes.handler")
+    else
+        enableaction("processors","fonts.designsizes.handler")
+    end
+end
+
+experiments.register("fonts.designsize", function(v)
+    enabled = v -- fonts defined before this have no design sizes, unless they ask
+    enable(v or asked)
+end)
+
+local function check(head)
+    for n in nextchar, head do
+        local a = getdesign(n)
+        if a == 1 then
+            setcolor(n,"darkgreen")
+        elseif a == 2 then
+            setcolor(n,"darkblue")
+        end
+    end
+end
+
+function designsizes.checker(head)
+    check(head)
+    for d in nextdisc, head do
+        local pre, post, replace = getdisc(d)
+        if pre then
+            check(pre)
+        end
+        if post then
+            check(post)
+        end
+        if replace then
+            check(replace)
+        end
+    end
+    return head
+end

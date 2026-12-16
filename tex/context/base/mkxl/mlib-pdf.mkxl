@@ -119,6 +119,28 @@
   %\dostoptagged % moved
    \meta_process_graphic_figure_stop}
 
+%D A group (\type {setgroup}) is made from the collected \PDF\ code, but when it contains
+%D \TEX\ material (text, figures) its content goes into a box that becomes a form (in an
+%D object that is already reserved) which the group draws, see \type {mlib-pdf.lmt}.
+
+\permanent\protected\def\MPLIBstartgroupbox
+  {\begingroup
+   \setbox\scratchbox\hpack\bgroup}
+
+\permanent\protected\def\MPLIBstopgroupbox#1#2#3#4#5% object llx lly urx ury
+  {\egroup
+   \setbox\scratchbox\hpack\bgroup
+     \kern{-#2\onebasepoint}%
+     \box\scratchbox
+   \egroup
+   \wd\scratchbox{#4\onebasepoint-#2\onebasepoint}%
+   \ht\scratchbox#5\onebasepoint
+   \dp\scratchbox-#3\onebasepoint
+   \taggingpause % as with objects: a form has no structure of its own
+   \finalizeobjectbox\scratchbox
+   \clf_mpsavegroupbox\scratchbox#1\relax
+   \endgroup}
+
 %D Kind of special:
 %
 % test.mp:

@@ -136,7 +136,7 @@ typedef enum saved_math_entries {
 
 static inline void saved_math_initialize(void)
 {
-    saved_type(0) = saved_record_0;
+    saved_type  (0) = saved_record_0;
     saved_record(0) = math_save_type;
 }
 
@@ -164,7 +164,7 @@ typedef enum saved_equation_number_entries {
 
 static inline void saved_equation_number_initialize(void)
 {
-    saved_type(0) = saved_record_0;
+    saved_type  (0) = saved_record_0;
     saved_record(0) = number_save_type;
 }
 
@@ -197,7 +197,7 @@ typedef enum saved_choice_entries {
 
 static inline void saved_choice_initialize(void)
 {
-    saved_type(0) = saved_record_0;
+    saved_type  (0) = saved_record_0;
     saved_record(0) = choice_save_type;
 }
 
@@ -245,7 +245,7 @@ typedef enum saved_fraction_entries {
 
 static inline void saved_fraction_initialize(void)
 {
-    saved_type(0) = saved_record_0;
+    saved_type  (0) = saved_record_0;
     saved_record(0) = fraction_save_type;
 }
 
@@ -301,7 +301,7 @@ typedef enum saved_radical_entries {
 
 static inline void saved_radical_initialize(void)
 {
-    saved_type(0) = saved_record_0;
+    saved_type  (0) = saved_record_0;
     saved_record(0) = radical_save_type;
 }
 
@@ -350,7 +350,7 @@ typedef enum saved_operator_entries {
 
 static inline void saved_operator_initialize(void)
 {
-    saved_type(0) = saved_record_0;
+    saved_type  (0) = saved_record_0;
     saved_record(0) = operator_save_type;
 }
 
@@ -396,7 +396,7 @@ typedef enum saved_math_group_entries {
 
 static inline void saved_math_group_initialize(void)
 {
-    saved_type(0) = saved_record_0;
+    saved_type  (0) = saved_record_0;
     saved_record(0) = math_group_save_type;
 }
 
@@ -435,8 +435,8 @@ static inline mathdictval tex_fake_math_dict(halfword chr)
     mathdictval d = tex_no_dict_code();
     if (math_dict_properties_par || math_dict_group_par) {
         d.properties = (unsigned short) math_dict_properties_par;
-        d.group = (unsigned short) math_dict_group_par;
-        d.index = (unsigned int) chr;
+        d.group      = (unsigned short) math_dict_group_par;
+        d.index      = (unsigned int) chr;
     }
     return d;
 }
@@ -444,16 +444,16 @@ static inline mathdictval tex_fake_math_dict(halfword chr)
 void tex_math_copy_char_data(halfword target, halfword source, int wipelist)
 {
     if (node_type(source) == math_char_node) {
-        math_kernel_family(target) = math_kernel_family(source);
-        math_kernel_character(target) = math_kernel_character(source);
-        math_kernel_options(target) = math_kernel_options(source);
+        math_kernel_family    (target) = math_kernel_family(source);
+        math_kernel_character (target) = math_kernel_character(source);
+        math_kernel_options   (target) = math_kernel_options(source);
         math_kernel_properties(target) = math_kernel_properties(source);
-        math_kernel_group(target) = math_kernel_group(source);
-        math_kernel_index(target) = math_kernel_index(source);
+        math_kernel_group     (target) = math_kernel_group(source);
+        math_kernel_index     (target) = math_kernel_index(source);
     } else {
-        math_kernel_list(target) = math_kernel_list(source);
+        math_kernel_list      (target) = math_kernel_list(source);
         if (wipelist) {
-           math_kernel_list(source) = null;
+           math_kernel_list   (source) = null;
         }
     }
 }
@@ -474,6 +474,9 @@ static inline void tex_math_set_scripts_options(halfword n)
     }
     if (math_scripts_mode_par & ignore_empty_prime_script_code) {
         noad_options(n) |= noad_option_ignore_empty_prime_script;
+    }
+    if (math_scripts_mode_par & aligned_pre_scripts_code) {
+        noad_options(n) |= noad_option_aligned_pre_scripts;
     }
 }
 
@@ -714,7 +717,7 @@ void tex_flush_math(void)
     tex_flush_node_list(node_next(head));
     tex_flush_node_list(cur_list.incomplete_noad);
     node_next(head) = null;
-    cur_list.tail = head;
+    cur_list.tail            = head;
     cur_list.incomplete_noad = null;
 }
 
@@ -795,7 +798,7 @@ static void tex_aux_unsave_math_fam_data(int gl)
                 /*tex Now do a trace message, if requested. */
                 if (tracing_restores_par > 1) {
                     int size = item.code / 256;
-                    int fam = item.code % 256;
+                    int fam  = item.code % 256;
                     tex_aux_print_fam("restoring", size, fam);
                 }
             }
@@ -1133,7 +1136,7 @@ void tex_dump_math_data(dumpstream f)
     sa_dump_tree(f, lmt_math_state.par_head);
 }
 
-void tex_undump_math_data(dumpstream f)
+void tex_undump_math_data(undumpstream f)
 {
     lmt_math_state.fam_head = sa_undump_tree(f);
     lmt_math_state.par_head = sa_undump_tree(f);
@@ -1210,23 +1213,23 @@ static quarterword tex_aux_set_math_char(halfword target, mathcodeval *mval, mat
     if (variable_family_par == math_variable_mode_keep) {
         /*tex For those (read: context) who want to use this variable class as intended. */
         math_kernel_family(target) = cur_fam_par_in_range ? cur_fam_par : mval->family_value;
-        node_subtype(target) = mval->class_value;
+        node_subtype      (target) = mval->class_value;
     } else if (mval->class_value == math_use_current_family_code) {
         /*tex For CMS chairman MS, so that he can answer a ltx question someplace. */
         math_kernel_family(target) = cur_fam_par_in_range ? cur_fam_par : mval->family_value;
-        node_subtype(target) = ordinary_noad_subtype;
+        node_subtype      (target) = ordinary_noad_subtype;
     } else if (mval->family_value == variable_family_par && fam_par_in_range(variable_family_par)) {
         /*tex Actually we know that we're in range as |mval| is, but let's be explicit here. */
         math_kernel_family(target) = cur_fam_par_in_range ? cur_fam_par : mval->family_value;
-        node_subtype(target) = mval->class_value;
+        node_subtype      (target) = mval->class_value;
     } else {
         math_kernel_family(target) = mval->family_value;
-        node_subtype(target) = mval->class_value;
+        node_subtype      (target) = mval->class_value;
     }
     if (dval) {
         math_kernel_properties(target) = dval->properties;
-        math_kernel_group(target) = dval->group;
-        math_kernel_index(target) = dval->index;
+        math_kernel_group     (target) = dval->group;
+        math_kernel_index     (target) = dval->index;
     }
     if ((hmcode & auto_discretionary_normal) == auto_discretionary_normal) { // has_discretionary_normal
         tex_add_math_kernel_option(target, math_kernel_auto_discretionary);
@@ -1415,13 +1418,13 @@ static void tex_aux_print_delimiter(halfword d)
 
 static void tex_aux_display_common_noad(halfword n, int threshold, int max)
 {
-    tex_print_node_list(noad_nucleus(n), "nucleus", threshold, max);
-    tex_print_node_list(noad_supscr(n), "superscript", threshold, max);
-    tex_print_node_list(noad_subscr(n), "subscript", threshold, max);
+    tex_print_node_list(noad_nucleus  (n), "nucleus",        threshold, max);
+    tex_print_node_list(noad_supscr   (n), "superscript",    threshold, max);
+    tex_print_node_list(noad_subscr   (n), "subscript",      threshold, max);
     tex_print_node_list(noad_supprescr(n), "superprescript", threshold, max);
-    tex_print_node_list(noad_subprescr(n), "subprescript", threshold, max);
-    tex_print_node_list(noad_prime(n), "primescript", threshold, max);
-    tex_print_node_list(noad_new_hlist(n), "newhlist", threshold, max);
+    tex_print_node_list(noad_subprescr(n), "subprescript",   threshold, max);
+    tex_print_node_list(noad_prime    (n), "primescript",    threshold, max);
+    tex_print_node_list(noad_new_hlist(n), "newhlist",       threshold, max);
 }
 
 static void tex_aux_display_parameter_node(halfword n)
@@ -1433,16 +1436,16 @@ static void tex_aux_display_choice_noad(halfword n, int threshold, int max)
 {
     switch (node_subtype(n)) {
         case normal_choice_subtype:
-            tex_print_node_list(choice_display_mlist(n), "display", threshold, max);
-            tex_print_node_list(choice_text_mlist(n), "text", threshold, max);
-            tex_print_node_list(choice_script_mlist(n), "script", threshold, max);
+            tex_print_node_list(choice_display_mlist      (n), "display",      threshold, max);
+            tex_print_node_list(choice_text_mlist         (n), "text",         threshold, max);
+            tex_print_node_list(choice_script_mlist       (n), "script",       threshold, max);
             tex_print_node_list(choice_script_script_mlist(n), "scriptscript", threshold, max);
             break;
         case discretionary_choice_subtype:
             tex_print_format(", class %i", choice_class(n));
-            tex_print_node_list(choice_pre_break(n), "pre", threshold, max);
-            tex_print_node_list(choice_post_break(n), "post", threshold, max);
-            tex_print_node_list(choice_no_break(n), "replace", threshold, max);
+            tex_print_node_list(choice_pre_break (n), "pre",     threshold, max);
+            tex_print_node_list(choice_post_break(n), "post",    threshold, max);
+            tex_print_node_list(choice_no_break  (n), "replace", threshold, max);
             break;
     }
 }
@@ -1491,9 +1494,9 @@ static void tex_aux_display_radical_noad(halfword n, int threshold, int max) /* 
 
 static void tex_aux_display_accent_noad(halfword n, int threshold, int max) /* todo: more fields */
 {
-    halfword top_char = accent_top_character(n);
+    halfword top_char    = accent_top_character(n);
     halfword bottom_char = accent_bottom_character(n);
-    halfword fraction = accent_fraction(n);
+    halfword fraction    = accent_fraction(n);
     if (fraction) {
         tex_print_format(", fraction %i", fraction);
     }
@@ -1640,7 +1643,7 @@ static void tex_aux_push_math(quarterword group, int style, int outerstyle)
         cur_list.math_dir = 1;
     }
     cur_list.math_begin = math_begin_class_par;
-    cur_list.math_end = math_end_class_par;
+    cur_list.math_end   = math_end_class_par;
     if (outerstyle >= 0) {
         cur_list.math_main_style = outerstyle;
         main_style = outerstyle;
@@ -1648,12 +1651,12 @@ static void tex_aux_push_math(quarterword group, int style, int outerstyle)
         parent_style = outerstyle;
     }
     tex_push_nest();
-    cur_list.mode = inline_mmode;
-    cur_list.incomplete_noad = null;
-    cur_list.math_style = style;
-    cur_list.math_main_style = main_style;
+    cur_list.mode              = inline_mmode;
+    cur_list.incomplete_noad   = null;
+    cur_list.math_style        = style;
+    cur_list.math_main_style   = main_style;
     cur_list.math_parent_style = parent_style;
-    cur_list.math_scale = internal_math_scale_par;
+    cur_list.math_scale        = internal_math_scale_par;
     tex_aux_new_save_level_math(group);
     update_tex_math_left_class(unset_noad_class);
     update_tex_math_right_class(unset_noad_class);
@@ -1809,7 +1812,7 @@ static void tex_aux_enter_display_math(halfword cmd, int where)
     if (math_display_mode_par > 0) {
         tex_aux_push_math(math_inline_group, display_style, display_style);
         cur_list.math_mode = cmd;
-        cur_list.mode = inline_mmode; /* new */
+        cur_list.mode      = inline_mmode; /* new */
         update_tex_family(0, unused_math_family);
         switch (math_display_mode_par) {
             case 1: 
@@ -1867,18 +1870,18 @@ static void tex_aux_enter_display_math(halfword cmd, int where)
                     n = cur_list.prev_graf + 2;
                 }
                 indent = tex_get_specification_indent(par_shape_par, n) ;
-                width = tex_get_specification_width(par_shape_par, n);
+                width  = tex_get_specification_width(par_shape_par, n);
                 indent = swap_parshape_indent(pre_display_direction_par, indent, width);
             } else {
-                width = hsize_par;
+                width  = hsize_par;
                 indent = 0;
             }
         } else if ((hang_indent_par != 0) && (((hang_after_par >= 0) && (cur_list.prev_graf + 2 > hang_after_par)) || (cur_list.prev_graf + 1 < -hang_after_par))) {
             scaled hangindent = swap_hang_indent(pre_display_direction_par, hang_indent_par);
-            width = hsize_par - abs(hangindent);
+            width  = hsize_par - abs(hangindent);
             indent = hangindent > 0 ? hangindent : 0;
         } else {
-            width = hsize_par;
+            width  = hsize_par;
             indent = 0;
         }
         tex_aux_push_math(math_display_group, display_style, display_style);
@@ -1926,9 +1929,9 @@ static delcodeval tex_aux_scan_extdef_del_code(int extcode, int doclass)
                     );
                     v = 0;
                 }
-                d.small.family_value = (short) (v / 0x100000);
+                d.small.family_value    = (short) (v / 0x100000);
                 d.small.character_value = (v % 0x100000) / 0x1000;
-                d.large.family_value = (short) ((v & 0xFFF) / 0x100);
+                d.large.family_value    = (short) ((v & 0xFFF) / 0x100);
                 d.large.character_value = (v % 0x100);
                 /* */
                 d.small.character_value = math_character_part(d.small.character_value);
@@ -1941,7 +1944,7 @@ static delcodeval tex_aux_scan_extdef_del_code(int extcode, int doclass)
                 if (doclass) {
                     d.small.class_value = (short) tex_aux_normalize_math_class(tex_scan_math_class_number(0));
                 }
-                d.small.family_value = (short) tex_scan_math_family_number();
+                d.small.family_value    = (short) tex_scan_math_family_number();
                 d.small.character_value = tex_scan_math_char_number();
                 if (d.small.family_value < 0 || d.small.family_value > max_math_family_index) {
                     tex_handle_error(
@@ -1949,7 +1952,7 @@ static delcodeval tex_aux_scan_extdef_del_code(int extcode, int doclass)
                         "Invalid delimiter family%h",
                         "I'm going to use family 0 instead."
                     );
-                    d.small.family_value = 0;
+                    d.small.family_value    = 0;
                     d.small.character_value = 0;
                 }
             }
@@ -1976,8 +1979,8 @@ mathdictval tex_scan_mathdict(void)
 {
     mathdictval d = tex_no_dict_code(); /* use this one directly */
     d.properties = (unsigned short) tex_scan_math_properties_number();
-    d.group = (unsigned short) tex_scan_math_group_number();
-    d.index = (unsigned int) tex_scan_math_index_number();
+    d.group      = (unsigned short) tex_scan_math_group_number();
+    d.index      = (unsigned int) tex_scan_math_index_number();
     return d;
 }
 
@@ -2002,8 +2005,8 @@ mathcodeval tex_scan_mathchar(int extcode)
                     if (v > 0xFFFF) {
                         v = 0xFFFF;
                     }
-                    d.class_value = (short) math_old_class_part(v);
-                    d.family_value = (short) math_old_family_part(v);
+                    d.class_value     = (short) math_old_class_part(v);
+                    d.family_value    = (short) math_old_family_part(v);
                     d.character_value = math_old_character_part(v);
                 }
             }
@@ -2011,8 +2014,8 @@ mathcodeval tex_scan_mathchar(int extcode)
         case umath_mathcode:
             /*tex |"<6bits>"<6bits>"<20bits>| */
             {
-                d.class_value = (short) tex_scan_math_class_number(0);
-                d.family_value = (short) tex_scan_math_family_number();
+                d.class_value     = (short) tex_scan_math_class_number(0);
+                d.family_value    = (short) tex_scan_math_family_number();
                 d.character_value = tex_scan_math_char_number();
             }
             break;
@@ -2026,8 +2029,8 @@ mathcodeval tex_scan_mathchar(int extcode)
             "Invalid math code%h",
             "I'm going to use 0 instead of that illegal code value."
         );
-        d.class_value = 0;
-        d.family_value = 0;
+        d.class_value     = 0;
+        d.family_value    = 0;
         d.character_value = 0;
     }
     return d;
@@ -2036,8 +2039,8 @@ mathcodeval tex_scan_mathchar(int extcode)
 halfword tex_new_math_spec(mathcodeval m, quarterword code)
 {
     halfword s = tex_new_node(math_spec_node, code);
-    math_spec_class(s) = (singleword) m.class_value;
-    math_spec_family(s) = (singleword) m.family_value;
+    math_spec_class    (s) = (singleword) m.class_value;
+    math_spec_family   (s) = (singleword) m.family_value;
     math_spec_character(s) = m.character_value;
     return s;
 }
@@ -2045,12 +2048,12 @@ halfword tex_new_math_spec(mathcodeval m, quarterword code)
 halfword tex_new_math_dict_spec(mathdictval d, mathcodeval m, quarterword code)
 {
     halfword s = tex_new_node(math_spec_node, code);
-    math_spec_class(s) = (singleword) m.class_value;
-    math_spec_family(s) = (singleword) m.family_value;
-    math_spec_character(s) = m.character_value;
+    math_spec_class     (s) = (singleword) m.class_value;
+    math_spec_family    (s) = (singleword) m.family_value;
+    math_spec_character (s) = m.character_value;
     math_spec_properties(s) = (quarterword) d.properties;
-    math_spec_group(s) = (quarterword) d.group;
-    math_spec_index(s) = d.index;
+    math_spec_group     (s) = (quarterword) d.group;
+    math_spec_index     (s) = d.index;
     return s;
 }
 
@@ -2058,8 +2061,8 @@ mathcodeval tex_get_math_spec(halfword s)
 {
     mathcodeval m = tex_no_math_code();
     if (s) {
-        m.class_value = math_spec_class(s);
-        m.family_value = math_spec_family(s);
+        m.class_value     = math_spec_class(s);
+        m.family_value    = math_spec_family(s);
         m.character_value = math_spec_character(s);
     }
     return m;
@@ -2070,8 +2073,8 @@ mathdictval tex_get_math_dict(halfword s)
     mathdictval d = tex_no_dict_code();
     if (s) {
         d.properties = math_spec_properties(s);
-        d.group = math_spec_group(s);
-        d.index = math_spec_index(s);
+        d.group      = math_spec_group(s);
+        d.index      = math_spec_index(s);
     }
     return d;
 }
@@ -2232,7 +2235,7 @@ static int tex_aux_scan_active_math_char(mathcodeval *mval, int where)
     } else if (mval->class_value == active_math_class_value) {
         /*tex We might eventually drop this feature in favor of the amcode. */
       COMMON:
-        cur_cs = tex_active_to_cs(character, 1);
+        cur_cs  = tex_active_to_cs(character, 1);
         cur_cmd = eq_type(cur_cs);
         cur_chr = eq_value(cur_cs);
         tex_x_token();
@@ -2342,7 +2345,7 @@ static int tex_aux_scan_math(halfword target, halfword style, int usetextfont, h
           SCAN_SUBFORMULA:
             saved_math_group_initialize();
             saved_math_group_all_class = all;
-            saved_math_group_pointer = target;
+            saved_math_group_pointer   = target;
             lmt_save_state.save_stack_data.ptr += saved_math_group_n_of_records;
             tex_aux_push_math(math_group, style, -1);
             toks = every_math_atom_par;
@@ -2441,16 +2444,16 @@ static void tex_aux_append_math_fence(halfword fence, quarterword mathclass)
 
 static void tex_aux_append_math_fence_val(mathcodeval mval, mathdictval dval, quarterword mathclass)
 {
-    halfword fence = tex_new_node(fence_noad, middle_fence_side);
+    halfword fence     = tex_new_node(fence_noad, middle_fence_side);
     halfword delimiter = tex_new_node(delimiter_node, mval.class_value);
     fence_delimiter(fence) = delimiter;
-    delimiter_small_family(delimiter) = mval.family_value;
+    delimiter_small_family   (delimiter) = mval.family_value;
     delimiter_small_character(delimiter) = mval.character_value;
-    delimiter_large_family(delimiter) = mval.family_value;
+    delimiter_large_family   (delimiter) = mval.family_value;
     delimiter_large_character(delimiter) = mval.character_value;
     delimiter_math_properties(delimiter) = (quarterword) dval.properties;
-    delimiter_math_group(delimiter) = (quarterword) dval.group;
-    delimiter_math_index(delimiter) = dval.index;
+    delimiter_math_group     (delimiter) = (quarterword) dval.group;
+    delimiter_math_index     (delimiter) = dval.index;
     tex_set_noad_classes(fence, mval.class_value);
     /* todo : share the next three with the regular fences */
     noad_options(fence) |= noad_option_no_check;
@@ -2484,8 +2487,8 @@ halfword tex_new_math_continuation_atom(halfword node, halfword attr)
     if (math_double_script_mode_par >= 0) {
         /* todo: a flag that we keep classes */
         int options = (math_double_script_mode_par >> 24) & 0xFF;
-        node_subtype(node) = (math_double_script_mode_par >> 16) & 0xFF;
-        noad_class_left(node) = (math_double_script_mode_par >> 8) & 0xFF;
+        node_subtype    (node) = (math_double_script_mode_par >> 16) & 0xFF;
+        noad_class_left (node) = (math_double_script_mode_par >> 8) & 0xFF;
         noad_class_right(node) = (math_double_script_mode_par >> 0) & 0xFF;
         if (options & inherit_class_double_atom_option) {
             noad_options(node) |= noad_option_inherit_class;
@@ -2606,8 +2609,8 @@ static void tex_aux_append_math_char_in_text(mathcodeval mval, mathdictval dval)
     } else {
         halfword p = tex_new_char_node(glyph_character_subtype, tex_fam_fnt(mval.family_value, text_size), mval.character_value, 1); /* todo: data */
         glyph_properties(p) = (quarterword) dval.properties;
-        glyph_group(p) = (quarterword) dval.group;
-        glyph_index(p) = dval.index;
+        glyph_group     (p) = (quarterword) dval.group;
+        glyph_index     (p) = dval.index;
         tex_tail_append(p);
     }
 }
@@ -2626,7 +2629,7 @@ void tex_run_math_char_number(void) {
     mathdictval dval = tex_no_dict_code();
     cur_chr = tex_scan_char_number(0);
     mval.character_value = cur_chr;
-    mval.family_value = (short) cur_fam_par;
+    mval.family_value    = (short) cur_fam_par;
  // tex_aux_append_math_char(tex_get_math_code(cur_chr), tex_fake_math_dict(cur_chr));
     tex_aux_append_math_char(mval, dval, 1);
 }
@@ -2726,10 +2729,10 @@ int tex_scan_math_code_val(halfword code, mathcodeval *mval, mathdictval *dval)
             break;
         case math_class_number_code:
             {
-                halfword family = cur_fam_par;
-                halfword mathclass  = tex_scan_math_class_number(0);
+                halfword family    = cur_fam_par;
+                halfword mathclass = tex_scan_math_class_number(0);
                 tex_scan_math_cmd_val(mval, dval);
-                mval->class_value = (short) tex_aux_normalize_math_class(mathclass);
+                mval->class_value  = (short) tex_aux_normalize_math_class(mathclass);
                 mval->family_value = (short) family;
             }
             break;
@@ -2776,12 +2779,78 @@ void tex_run_math_delimiter_number(void) {
     drives the rendering, the others the spacing etc.
 */
 
+# if use_matcher
+
+typedef enum mathatom_keys { 
+    mathatom_key_no_match = 0,
+    /* */ 
+    mathatom_key_all,
+    mathatom_key_attr,
+    mathatom_key_carryover,
+    mathatom_key_class,
+    mathatom_key_continuation,
+    mathatom_key_leftclass,
+    mathatom_key_limits,
+    mathatom_key_mathfont,
+    mathatom_key_nolimits,
+    mathatom_key_nooverflow,
+    mathatom_key_options,
+    mathatom_key_phantom,
+    mathatom_key_rightclass,
+    mathatom_key_single,
+    mathatom_key_source,
+    mathatom_key_textfont,
+    mathatom_key_unpack,
+    mathatom_key_unroll,
+    mathatom_key_void,
+    /* */
+    mathatom_key_left_brace,
+} mathatom_keys;
+
+static const char *mathatom_words[] = { 
+    NULL,
+    /* */
+    "all",
+    "attr",
+    "carryover",
+    "class",
+    "continuation",
+    "leftclass",
+    "limits",
+    "mathfont",
+    "nolimits",
+    "nooverflow",
+    "options",
+    "phantom",
+    "rightclass",
+    "single",
+    "source",
+    "textfont",
+    "unpack",
+    "unroll",
+    "void",
+};
+
+void tex_set_mathatom_matcher(void)
+{
+    lmt_matcher_items[mathatom_matcher] = (matcher_item) { 
+        .words   = mathatom_words, 
+        .name    = "mathatom",
+        .first   = mathatom_key_all,
+        .last    = mathatom_key_void,
+        .group   = mathatom_key_left_brace,
+        .options = default_matcher_options, 
+    };
+}
+
+# endif
+
 static void tex_aux_math_math_component(halfword target, int append)
 {
-    quarterword subtype = unset_noad_class;
-    quarterword allclass = unset_noad_class;
-    halfword style = cur_list.math_style;
-    int usetextfont = math_atom_no_font_option;
+    quarterword subtype     = unset_noad_class;
+    quarterword allclass    = unset_noad_class;
+    halfword    style       = cur_list.math_style;
+    int         usetextfont = math_atom_no_font_option;
     tex_reset_noad_classes(target);
     switch (cur_chr) {
         case math_component_ordinary_code:
@@ -2840,6 +2909,101 @@ static void tex_aux_math_math_component(halfword target, int append)
         case math_component_atom_code:
             {
                 halfword attrlist = null;
+
+# if use_matcher
+
+                keyword_matcher *matcher = &lmt_matchers[mathatom_matcher];
+
+                while (1) {
+                    switch (tex_matcher_use(matcher, 1)) {
+                        case mathatom_key_no_match:
+                            goto DONE;
+                        case mathatom_key_all:
+                            allclass = (quarterword) tex_scan_math_class_number(0);
+                            if (! valid_math_class_code(allclass)) {
+                                allclass = unset_noad_class;
+                            }
+                            break;
+                        case mathatom_key_attr:
+                            attrlist = tex_scan_attribute(attrlist);
+                            break;
+                        case mathatom_key_carryover:
+                            noad_options(target) |= noad_option_carry_over_classes;
+                            break;
+                        case mathatom_key_class:
+                            subtype = (quarterword) tex_scan_math_class_number(0);
+                            if (! valid_math_class_code(subtype)) {
+                                subtype = ordinary_noad_subtype;
+                            }
+                            set_noad_main_class(target, subtype);
+                            break;
+                        case mathatom_key_continuation:
+                            noad_options(target) |= noad_option_continuation;
+                            break;
+                        case mathatom_key_leftclass:
+                            {
+                                halfword c = tex_scan_math_class_number(0);
+                                if (! valid_math_class_code(c)) {
+                                    c = ordinary_noad_subtype;
+                                }
+                                set_noad_left_class(target, c);
+                            }
+                            break;
+                        case mathatom_key_limits:
+                            noad_options(target) |= noad_option_limits;
+                            break;
+                        case mathatom_key_mathfont:
+                            usetextfont = math_atom_math_font_option;
+                            break;
+                        case mathatom_key_nolimits:
+                            noad_options(target) |= noad_option_no_limits;
+                            break;
+                        case mathatom_key_nooverflow:
+                            noad_options(target) |= noad_option_no_overflow;
+                            break;
+                        case mathatom_key_options:
+                            /* no names, just numbers, we might also do that with other noads */
+                            noad_options(target) = tex_scan_integer(0, NULL, NULL);
+                            break;
+                        case mathatom_key_phantom:
+                            noad_options(target) |= noad_option_phantom;
+                            break;
+                        case mathatom_key_rightclass:
+                            {
+                                halfword c = tex_scan_math_class_number(0);
+                                if (! valid_math_class_code(c)) {
+                                    c = ordinary_noad_subtype;
+                                }
+                                set_noad_right_class(target, c);
+                            }
+                            break;
+                        case mathatom_key_single:
+                            noad_options(target) |= noad_option_single;
+                            break;
+                        case mathatom_key_source:
+                            noad_source(target) = tex_scan_integer(0, NULL, NULL);
+                            break;
+                        case mathatom_key_textfont:
+                            usetextfont = math_atom_text_font_option;
+                            break;
+                        case mathatom_key_unpack:
+                            noad_options(target) |= noad_option_unpack_list;
+                            break;
+                        case mathatom_key_unroll:
+                            noad_options(target) |= noad_option_unroll_list;
+                            break;
+                        case mathatom_key_void:
+                            noad_options(target) |= noad_option_void;
+                            break;
+                        default:
+                            goto DONE;
+                    }
+                }
+              DONE:
+                tex_check_matchers(mathatom_matcher);
+
+# else
+
                 while (1) {
                     switch (tex_scan_character("aclmnoprstuv", 0, 1, 0)) {
                         case 'a':
@@ -3006,6 +3170,9 @@ static void tex_aux_math_math_component(halfword target, int append)
                     }
                 }
               DONE:
+
+# endif
+
                 if (attrlist) {
                     tex_attach_attribute_list_attribute(target, attrlist);
                 }
@@ -3102,11 +3269,11 @@ void tex_run_math_modifier(void)
                         break;
                     case openup_height_modifier_code:
                         noad_options(tail) |= noad_option_openup_height;
-                        noad_height(tail) = tex_scan_dimension(0, 0, 0, 0, NULL, NULL);
+                        noad_height (tail) = tex_scan_dimension(0, 0, 0, 0, NULL, NULL);
                         break;
                     case openup_depth_modifier_code:
                         noad_options(tail) |= noad_option_openup_depth;
-                        noad_depth(tail) = tex_scan_dimension(0, 0, 0, 0, NULL, NULL);
+                        noad_depth (tail) = tex_scan_dimension(0, 0, 0, 0, NULL, NULL);
                         break;
                     case display_limits_modifier_code:
                         noad_options(tail) = unset_option(noad_options(tail), noad_option_limits | noad_option_no_limits);
@@ -3153,7 +3320,7 @@ void tex_run_math_modifier(void)
 
 static void tex_aux_scan_delimiter(halfword target, int code, int mathclass)
 {
-    delcodeval dval = tex_no_del_code();
+    delcodeval  dval = tex_no_del_code();
     mathcodeval mval = tex_no_math_code();
     mathdictval dict = tex_no_dict_code();
     int has_dict = 0;
@@ -3189,8 +3356,8 @@ static void tex_aux_scan_delimiter(halfword target, int code, int mathclass)
                     }
                     goto REALDELIMITER;
                 case mathspec_cmd:
-                    mval = tex_get_math_spec(cur_chr);
-                    dict = tex_get_math_dict(cur_chr);
+                    mval     = tex_get_math_spec(cur_chr);
+                    dict     = tex_get_math_dict(cur_chr);
                     has_dict = 1;
                     goto FAKEDELIMITER;
                 case math_char_number_cmd:
@@ -3238,14 +3405,14 @@ static void tex_aux_scan_delimiter(halfword target, int code, int mathclass)
     if (! target) {
         return;
     } else if (tex_has_del_code(dval)) {
-        node_subtype(target) = dval.small.class_value;
-        delimiter_small_family(target) = dval.small.family_value;
+        node_subtype             (target) = dval.small.class_value;
+        delimiter_small_family   (target) = dval.small.family_value;
         delimiter_small_character(target) = dval.small.character_value;
-        delimiter_large_family(target) = dval.large.family_value;
+        delimiter_large_family   (target) = dval.large.family_value;
         delimiter_large_character(target) = dval.large.character_value;
         delimiter_math_properties(target) = dict.properties;
-        delimiter_math_group(target) = dict.group;
-        delimiter_math_index(target) = dict.index;
+        delimiter_math_group     (target) = dict.group;
+        delimiter_math_index     (target) = dict.index;
     } else {
         tex_back_input(cur_tok);
         tex_handle_error(
@@ -3255,10 +3422,10 @@ static void tex_aux_scan_delimiter(halfword target, int code, int mathclass)
             "delimiters are characters whose \\delcode is nonnegative, or you can use\n"
             "'\\delimiter <delimiter code>'."
         );
-        node_subtype(target) = unset_noad_class;
-        delimiter_small_family(target) = 0;
+        node_subtype             (target) = unset_noad_class;
+        delimiter_small_family   (target) = 0;
         delimiter_small_character(target) = 0;
-        delimiter_large_family(target) = 0;
+        delimiter_large_family   (target) = 0;
         delimiter_large_character(target) = 0;
     }
     return;
@@ -3274,22 +3441,187 @@ static int tex_math_valid_tail(halfword p, halfword type)
     }
 }
 
+# if use_matcher
+
+typedef enum mathradical_keys { 
+    mathradical_key_no_match = 0,
+    /* */ 
+    mathradical_key_attr, 
+    mathradical_key_bottom,
+    mathradical_key_callback,
+    mathradical_key_depth,
+    mathradical_key_exact,
+    mathradical_key_height,
+    mathradical_key_left,
+    mathradical_key_middle,
+    mathradical_key_norule,
+    mathradical_key_nooverflow,
+    mathradical_key_right,
+    mathradical_key_reflected,
+    mathradical_key_shrink,
+    mathradical_key_size,
+    mathradical_key_stretch,
+    mathradical_key_style,
+    mathradical_key_source,
+    mathradical_key_symbolattr,
+    mathradical_key_top,
+    mathradical_key_usecallback,
+    mathradical_key_width,
+    /* */
+    mathradical_key_left_brace,
+} mathradical_keys;
+
+static const char *mathradical_words[] = { 
+    NULL,
+    /* */
+    "attr", 
+    "bottom",
+    "callback",
+    "depth",
+    "exact",
+    "height",
+    "left",
+    "middle",
+    "norule",
+    "nooverflow",
+    "right",
+    "reflected",
+    "shrink",
+    "size",
+    "stretch",
+    "style",
+    "source",
+    "symbolattr",
+    "top",
+    "usecallback",
+    "width",
+};
+
+void tex_set_mathradical_matcher(void)
+{
+    lmt_matcher_items[mathradical_matcher] = (matcher_item) { 
+        .words   = mathradical_words, 
+        .name    = "mathradical",
+        .first   = mathradical_key_attr,
+        .last    = mathradical_key_width,
+        .group   = mathradical_key_left_brace,
+        .options = default_matcher_options, 
+    };
+}
+
+# endif
+
 void tex_run_math_radical(void)
 {
-    halfword code = cur_chr;
-    fullword options = 0;
-    halfword radical = tex_new_node(radical_noad, (quarterword) code);
-    halfword style = yet_unset_math_style;
-    halfword variant = 0; /* quad, harmless */
-    halfword attrlist = null;
+    halfword code           = cur_chr;
+    fullword options        = 0;
+    halfword radical        = tex_new_node(radical_noad, (quarterword) code);
+    halfword style          = yet_unset_math_style;
+    halfword variant        = 0; /* quad, harmless */
+    halfword attrlist       = null;
     halfword symbolattrlist = null;
-    halfword top = null;
-    halfword bottom = null;
+    halfword top            = null;
+    halfword bottom         = null;
     radical = tex_tail_append_callback(radical);
     if (! tex_math_valid_tail(radical, radical_noad)) {
         return;
     }
     /* only kewords to UI ones? */
+
+# if use_matcher
+
+    keyword_matcher *matcher = &lmt_matchers[mathradical_matcher];
+
+    while (1) {
+        switch (tex_matcher_use(matcher, 1)) {
+            case mathradical_key_no_match:
+                goto DONE;
+            case mathradical_key_attr:
+                attrlist = tex_scan_attribute(attrlist);
+                break;
+            case mathradical_key_bottom:
+                bottom = 1;
+                break;
+            case mathradical_key_callback:
+                noad_callback(radical) = tex_scan_integer(0, NULL, NULL);
+                break;
+            case mathradical_key_depth:
+                radical_depth(radical) = tex_scan_dimension(0, 0, 0, 0, NULL, NULL);
+                break;
+            case mathradical_key_exact:
+                options |= noad_option_exact;
+                break;
+            case mathradical_key_height:
+                radical_height(radical) = tex_scan_dimension(0, 0, 0, 0, NULL, NULL);
+                break;
+            case mathradical_key_left:
+                options |= noad_option_left;
+                break;
+            case mathradical_key_middle:
+                options |= noad_option_middle;
+                break;
+            case mathradical_key_norule:
+                options |= noad_option_no_rule;
+                break;
+            case mathradical_key_nooverflow:
+                options |= noad_option_no_overflow;
+                break;
+            case mathradical_key_right:
+                options |= noad_option_right;
+                break;
+            case mathradical_key_reflected:
+                options |= noad_option_reflected;
+                break;
+            case mathradical_key_shrink:
+                options |= noad_option_shrink;
+                break;
+            case mathradical_key_size:
+                radical_size(radical) = tex_scan_integer(0, NULL, NULL);
+                break;
+            case mathradical_key_stretch:
+                options |= noad_option_stretch;
+                break;
+            case mathradical_key_style:
+                switch (code) {
+                    case normal_radical_subtype:
+                    case radical_radical_subtype:
+                    case root_radical_subtype:
+                    case rooted_radical_subtype:
+                    case delimited_radical_subtype:
+                        style = tex_scan_math_style_identifier(1, 0); /* tolerant */
+                        if (style < 0) {
+                            style = yet_unset_math_style;
+                        }
+                        break;
+                    default:
+                        /* ignore */
+                        break;
+                }
+                break;
+            case mathradical_key_source:
+                noad_source(radical) = tex_scan_integer(0, NULL, NULL);
+                break;
+            case mathradical_key_symbolattr:
+                symbolattrlist = tex_scan_extra_attribute(symbolattrlist);
+                break;
+            case mathradical_key_top:
+                top = 1;
+                break;
+            case mathradical_key_usecallback:
+                options |= noad_option_use_callback;
+                break;
+            case mathradical_key_width:
+                noad_width(radical) = tex_scan_dimension(0, 0, 0, 0, NULL, NULL);
+                break;
+            default:
+                goto DONE;
+        }
+    }
+  DONE:
+    tex_check_matchers(mathradical_matcher);
+
+# else
+
     while (1) {
         switch (tex_scan_character("abcdehlmnrstuw", 0, 1, 0)) {
             case 0:
@@ -3453,6 +3785,9 @@ void tex_run_math_radical(void)
         }
     }
   DONE:
+
+# endif 
+
     if (style == yet_unset_math_style) {
         switch (code) {
             case normal_radical_subtype:
@@ -3558,7 +3893,7 @@ void tex_run_math_radical(void)
                 /*tex Here the |style| option is not that usefull as we remap anyway. */
                 saved_radical_initialize();
                 saved_radical_degree_done = 0;
-                saved_radical_style =  style;
+                saved_radical_style       =  style;
                 lmt_save_state.save_stack_data.ptr += saved_radical_n_of_records;
                 tex_aux_push_math(math_radical_group, tex_math_style_variant(style, math_parameter_degree_variant), -1);
                 tex_scan_left_brace();
@@ -3579,8 +3914,8 @@ void tex_finish_math_radical(void)
     tex_aux_unsave_math();
     {
         halfword whatever = tex_new_node(sub_mlist_node, 0);
-        halfword content = tex_aux_finish_math_list(null);
-        halfword radical = cur_list.tail;
+        halfword content  = tex_aux_finish_math_list(null);
+        halfword radical  = cur_list.tail;
         math_kernel_list(whatever) = content;
         switch (saved_radical_current_component()) {
             case 0:
@@ -3605,17 +3940,85 @@ void tex_finish_math_radical(void)
     }
 }
 
+# if use_matcher
+
+typedef enum mathaccent_keys { 
+    mathaccent_key_no_match = 0,
+    /* */ 
+    mathaccent_key_attr,
+    mathaccent_key_base,
+    mathaccent_key_both,
+    mathaccent_key_bottom,
+    mathaccent_key_callback,
+    mathaccent_key_center,
+    mathaccent_key_class,
+    mathaccent_key_exact,
+    mathaccent_key_fraction,
+    mathaccent_key_fixed, 
+    mathaccent_key_keepbase,
+    mathaccent_key_nooverflow,
+    mathaccent_key_overlay,
+    mathaccent_key_shrink,
+    mathaccent_key_single,
+    mathaccent_key_source,
+    mathaccent_key_stretch,
+    mathaccent_key_symbolattr,
+    mathaccent_key_top,
+    mathaccent_key_usecallback,
+    /* */
+    mathaccent_key_left_brace,
+} mathaccent_keys;
+
+static const char *mathaccent_words[] = { 
+    NULL,
+    /* */
+    "attr",
+    "base",
+    "both",
+    "bottom",
+    "callback",
+    "center",
+    "class",
+    "exact",
+    "fraction",
+    "fixed", 
+    "keepbase",
+    "nooverflow",
+    "overlay",
+    "shrink",
+    "single",
+    "source",
+    "stretch",
+    "symbolattr",
+    "top",
+    "usecallback",
+};
+
+void tex_set_mathaccent_matcher(void)
+{
+    lmt_matcher_items[mathaccent_matcher] = (matcher_item) { 
+        .words   = mathaccent_words, 
+        .name    = "mathaccent",
+        .first   = mathaccent_key_attr,
+        .last    = mathaccent_key_usecallback,
+        .group   = mathaccent_key_left_brace,
+        .options = default_matcher_options, 
+    };
+}
+
+# endif
+
 void tex_run_math_accent(void)
 {
-    mathcodeval t = tex_no_math_code();
-    mathcodeval b = tex_no_math_code();
-    mathcodeval o = tex_no_math_code();
-    halfword code = cur_chr;
-    halfword accent = tex_new_node(accent_noad, bothflexible_accent_subtype);
-    quarterword subtype = ordinary_noad_subtype;
-    halfword mathclass = accent_noad_subtype;
-    halfword attrlist = null;
-    halfword symbolattrlist = null;
+    mathcodeval t              = tex_no_math_code();
+    mathcodeval b              = tex_no_math_code();
+    mathcodeval o              = tex_no_math_code();
+    halfword    code           = cur_chr;
+    halfword    accent         = tex_new_node(accent_noad, bothflexible_accent_subtype);
+    quarterword subtype        = ordinary_noad_subtype;
+    halfword    mathclass      = accent_noad_subtype;
+    halfword    attrlist       = null;
+    halfword    symbolattrlist = null;
     if (cur_cmd == accent_cmd) {
         tex_handle_error(
             normal_error_type,
@@ -3634,190 +4037,304 @@ void tex_run_math_accent(void)
             break;
         case math_uaccent_code:
             /*tex |\Umathaccent| */
-            while (1) {
-                switch (tex_scan_character("abcefknostu", 0, 1, 0)) {
-                    case 'a':
-                        switch (tex_scan_character("tx", 0, 0, 0)) {
-                            case 't':
-                                if (tex_scan_mandate_keyword("attr", 2)) {
-                                    attrlist = tex_scan_attribute(attrlist);
-                                }
-                                break;
-                         // case 'x':
-                         //     if (tex_scan_mandate_keyword("axis", 2)) {
-                         //         noad_options(accent) |= noad_option_axis;
-                         //     }
-                         //     break;
-                            default:
-                         //     tex_aux_show_keyword_error("attr|axis");
-                                tex_aux_show_keyword_error("attr");
-                                goto DONE;
-                        }
-                        break;
-                    case 'b':
-                        switch (tex_scan_character("ao", 0, 0, 0)) {
-                            case 'a':
-                                if (tex_scan_mandate_keyword("base", 2)) {
-                                    noad_options(accent) |= noad_option_auto_base;
-                                }
-                                break;
-                            case 'o':
-                                /*tex bottom [fixed] <char> */
-                                /*tex both [fixed] <char> [fixed] <char> */
-                                if (tex_scan_character("t", 0, 0, 0)) {
-                                     switch (tex_scan_character("ht", 0, 0, 0)) {
-                                         case 'h':
-                                            /*tex top bottom */
-                                            if (tex_scan_keyword("fixed")) {
-                                                node_subtype(accent) = fixedtop_accent_subtype;
-                                            }
-                                            t = tex_scan_mathchar(umath_mathcode);
-                                            if (tex_scan_keyword("fixed")) {
-                                                node_subtype(accent) = fixedboth_accent_subtype;
-                                            }
-                                            b = tex_scan_mathchar(umath_mathcode);
-                                            goto DONE;
-                                         case 't':
-                                             if (tex_scan_mandate_keyword("bottom", 4)) {
-                                                /*tex bottom */
-                                                if (tex_scan_keyword("fixed")) {
-                                                    node_subtype(accent) = fixedbottom_accent_subtype;
-                                                }
-                                                b = tex_scan_mathchar(umath_mathcode);
-                                             }
-                                            goto DONE;
-                                        default:
-                                            tex_aux_show_keyword_error("both|bottom");
-                                            goto DONE;
-                                     }
-                                }
-                                goto DONE;
-                            default:
-                                tex_aux_show_keyword_error("base|both|bottom");
-                                goto DONE;
-                        }
-                        break;
-                    case 'c':
-                        switch (tex_scan_character("ael", 0, 0, 0)) {
-                            case 'a':
-                                if (tex_scan_mandate_keyword("callback", 2)) {
-                                    noad_callback(accent) = tex_scan_integer(0, NULL, NULL);
-                                }
-                                break;
-                            case 'e':
-                                if (tex_scan_mandate_keyword("center", 2)) {
-                                    noad_options(accent) |= noad_option_center;
-                                }
-                                break;
-                            case 'l':
-                                if (tex_scan_mandate_keyword("class", 2)) {
-                                    mathclass = (quarterword) tex_scan_math_class_number(0);
-                                }
-                                break;
-                            default:
-                                tex_aux_show_keyword_error("callback|center|class");
-                                goto DONE;
-                        }
-                        break;
-                    case 'e':
-                        if (tex_scan_mandate_keyword("exact", 1)) {
+            {
+
+# if use_matcher
+
+                keyword_matcher *matcher = &lmt_matchers[mathaccent_matcher];
+
+                while (1) {
+                    switch (tex_matcher_use(matcher, 1)) {
+                        case mathaccent_key_attr:
+                            attrlist = tex_scan_attribute(attrlist);
+                            break;
+                     // case mathaccent_key_axis:
+                     //     noad_options(accent) |= noad_option_axis;
+                     //     break;
+                        case mathaccent_key_base:
+                            noad_options(accent) |= noad_option_auto_base;
+                            break;
+                        case mathaccent_key_both:
+                            /*tex top bottom */
+                            if (tex_scan_keyword("fixed")) {
+                                node_subtype(accent) = fixedtop_accent_subtype;
+                            }
+                            t = tex_scan_mathchar(umath_mathcode);
+                            if (tex_scan_keyword("fixed")) {
+                                node_subtype(accent) = fixedboth_accent_subtype;
+                            }
+                            b = tex_scan_mathchar(umath_mathcode);
+                            goto DONE1;
+                        case mathaccent_key_bottom:
+                            /*tex bottom */
+                            if (tex_scan_keyword("fixed")) {
+                                node_subtype(accent) = fixedbottom_accent_subtype;
+                            }
+                            b = tex_scan_mathchar(umath_mathcode);
+                            goto DONE1;
+                        case mathaccent_key_callback:
+                            noad_callback(accent) = tex_scan_integer(0, NULL, NULL);
+                            break;
+                        case mathaccent_key_center:
+                            noad_options(accent) |= noad_option_center;
+                            break;
+                        case mathaccent_key_class:
+                            mathclass = (quarterword) tex_scan_math_class_number(0);
+                            break;
+                        case mathaccent_key_exact:
                             noad_options(accent) |= noad_option_exact;
-                        }
-                        break;
-                    case 'f':
-                        switch (tex_scan_character("ri", 0, 0, 0)) {
-                            case 'r':
-                                if (tex_scan_mandate_keyword("fraction", 2)) {
-                                    accent_fraction(accent) = tex_scan_integer(0, NULL, NULL);
-                                }
-                                break;
-                            case 'i':
-                                /*tex fixed <char> */
-                                if (tex_scan_mandate_keyword("fixed", 2)) {
-                                    node_subtype(accent) = fixedtop_accent_subtype;
-                                    t = tex_scan_mathchar(umath_mathcode);
-                                }
-                                goto DONE;
-                            default:
-                                tex_aux_show_keyword_error("fraction|fixed");
-                                goto DONE;
-                        }
-                        break;
-                    case 'k':
-                        if (tex_scan_mandate_keyword("keepbase", 1)) {
+                            break;
+                        case mathaccent_key_fraction:
+                            accent_fraction(accent) = tex_scan_integer(0, NULL, NULL);
+                            break;
+                        case mathaccent_key_fixed:
+                            node_subtype(accent) = fixedtop_accent_subtype;
+                            t = tex_scan_mathchar(umath_mathcode);
+                            goto DONE1;
+                        case mathaccent_key_keepbase:
                             noad_options(accent) |= noad_option_keep_base;
-                        }
-                        break;
-                    case 'n':
-                        if (tex_scan_mandate_keyword("nooverflow", 1)) {
+                            break;
+                        case mathaccent_key_nooverflow:
                             /*tex
                                 Actually there never is an overflow but for consistency we do
                                 accept this key. Maybe in the future it will be used.
                             */
                             noad_options(accent) |= noad_option_no_overflow;
-                        }
-                        break;
-                    case 'o':
-                        /*tex overlay [fixed] <char> */
-                        if (tex_scan_mandate_keyword("overlay", 1)) {
+                            break;
+                        case mathaccent_key_overlay:
+                            /*tex overlay [fixed] <char> */
                             if (tex_scan_keyword("fixed")) {
                                 node_subtype(accent) = fixedtop_accent_subtype;
                             }
                             o = tex_scan_mathchar(umath_mathcode);
-                        }
-                        goto DONE;
-                    case 's':
-                        switch (tex_scan_character("hioty", 0, 0, 0)) {
-                            case 'h':
-                                if (tex_scan_mandate_keyword("shrink", 2)) {
-                                    noad_options(accent) |= noad_option_shrink;
-                                }
-                                break;
-                            case 'i':
-                                if (tex_scan_mandate_keyword("single", 2)) {
-                                    noad_options(accent) |= noad_option_single;
-                                }
-                                break;
-                            case 'o':
-                                if (tex_scan_mandate_keyword("source", 2)) {
-                                    noad_source(accent) = tex_scan_integer(0, NULL, NULL);
-                                }
-                                break;
-                            case 't':
-                                if (tex_scan_mandate_keyword("stretch", 2)) {
-                                    noad_options(accent) |= noad_option_stretch;
-                                }
-                                break;
-                            case 'y':
-                                if (tex_scan_mandate_keyword("symbolattr", 2)) {
-                                    symbolattrlist = tex_scan_extra_attribute(symbolattrlist);
-                                }
-                                break;
-                            default:
-                                tex_aux_show_keyword_error("source|stretch|shrink|single|symbolattr");
-                                goto DONE;
-                        }
-                        break;
-                    case 't':
-                        /*tex top [fixed] <char> */
-                        if (tex_scan_mandate_keyword("top", 1)) {
+                            goto DONE1;
+                        case mathaccent_key_shrink:
+                            noad_options(accent) |= noad_option_shrink;
+                            break;
+                        case mathaccent_key_single:
+                            noad_options(accent) |= noad_option_single;
+                            break;
+                        case mathaccent_key_source:
+                            noad_source(accent) = tex_scan_integer(0, NULL, NULL);
+                            break;
+                        case mathaccent_key_stretch:
+                            noad_options(accent) |= noad_option_stretch;
+                            break;
+                        case mathaccent_key_symbolattr:
+                            symbolattrlist = tex_scan_extra_attribute(symbolattrlist);
+                            break;
+                        case mathaccent_key_top:
+                            /*tex top [fixed] <char> */
                             if (tex_scan_keyword("fixed")) {
                                 node_subtype(accent) = fixedtop_accent_subtype;
                             }
                             t = tex_scan_mathchar(umath_mathcode);
-                        }
-                 goto DONE;
-                    case 'u':
-                        if (tex_scan_mandate_keyword("usecallback", 1)) {
+                            goto DONE1;
+                        case mathaccent_key_usecallback:
                             noad_options(accent) |= noad_option_use_callback;
-                        }
-                        break;
-                    default:
-                        /*tex top <char> */
-                        t = tex_scan_mathchar(umath_mathcode);
-                        goto DONE;
+                            break;
+                        case mathaccent_key_no_match:
+                        default:
+                            /*tex top <char>, also when we have no keyword */
+                            t = tex_scan_mathchar(umath_mathcode);
+                            goto DONE1;
+                    }
                 }
-            }
+              DONE1:
+                tex_check_matchers(mathaccent_matcher);
+                goto DONE;
+
+# else 
+
+                while (1) {
+                    switch (tex_scan_character("abcefknostu", 0, 1, 0)) {
+                        case 'a':
+                            switch (tex_scan_character("tx", 0, 0, 0)) {
+                                case 't':
+                                    if (tex_scan_mandate_keyword("attr", 2)) {
+                                        attrlist = tex_scan_attribute(attrlist);
+                                    }
+                                    break;
+                             // case 'x':
+                             //     if (tex_scan_mandate_keyword("axis", 2)) {
+                             //         noad_options(accent) |= noad_option_axis;
+                             //     }
+                             //     break;
+                                default:
+                             //     tex_aux_show_keyword_error("attr|axis");
+                                    tex_aux_show_keyword_error("attr");
+                                    goto DONE;
+                            }
+                            break;
+                        case 'b':
+                            switch (tex_scan_character("ao", 0, 0, 0)) {
+                                case 'a':
+                                    if (tex_scan_mandate_keyword("base", 2)) {
+                                        noad_options(accent) |= noad_option_auto_base;
+                                    }
+                                    break;
+                                case 'o':
+                                    /*tex bottom [fixed] <char> */
+                                    /*tex both [fixed] <char> [fixed] <char> */
+                                    if (tex_scan_character("t", 0, 0, 0)) {
+                                         switch (tex_scan_character("ht", 0, 0, 0)) {
+                                             case 'h':
+                                                /*tex top bottom */
+                                                if (tex_scan_keyword("fixed")) {
+                                                    node_subtype(accent) = fixedtop_accent_subtype;
+                                                }
+                                                t = tex_scan_mathchar(umath_mathcode);
+                                                if (tex_scan_keyword("fixed")) {
+                                                    node_subtype(accent) = fixedboth_accent_subtype;
+                                                }
+                                                b = tex_scan_mathchar(umath_mathcode);
+                                                goto DONE;
+                                             case 't':
+                                                 if (tex_scan_mandate_keyword("bottom", 4)) {
+                                                    /*tex bottom */
+                                                    if (tex_scan_keyword("fixed")) {
+                                                        node_subtype(accent) = fixedbottom_accent_subtype;
+                                                    }
+                                                    b = tex_scan_mathchar(umath_mathcode);
+                                                 }
+                                                goto DONE;
+                                            default:
+                                                tex_aux_show_keyword_error("both|bottom");
+                                                goto DONE;
+                                         }
+                                    }
+                                    goto DONE;
+                                default:
+                                    tex_aux_show_keyword_error("base|both|bottom");
+                                    goto DONE;
+                            }
+                            break;
+                        case 'c':
+                            switch (tex_scan_character("ael", 0, 0, 0)) {
+                                case 'a':
+                                    if (tex_scan_mandate_keyword("callback", 2)) {
+                                        noad_callback(accent) = tex_scan_integer(0, NULL, NULL);
+                                    }
+                                    break;
+                                case 'e':
+                                    if (tex_scan_mandate_keyword("center", 2)) {
+                                        noad_options(accent) |= noad_option_center;
+                                    }
+                                    break;
+                                case 'l':
+                                    if (tex_scan_mandate_keyword("class", 2)) {
+                                        mathclass = (quarterword) tex_scan_math_class_number(0);
+                                    }
+                                    break;
+                                default:
+                                    tex_aux_show_keyword_error("callback|center|class");
+                                    goto DONE;
+                            }
+                            break;
+                        case 'e':
+                            if (tex_scan_mandate_keyword("exact", 1)) {
+                                noad_options(accent) |= noad_option_exact;
+                            }
+                            break;
+                        case 'f':
+                            switch (tex_scan_character("ri", 0, 0, 0)) {
+                                case 'r':
+                                    if (tex_scan_mandate_keyword("fraction", 2)) {
+                                        accent_fraction(accent) = tex_scan_integer(0, NULL, NULL);
+                                    }
+                                    break;
+                                case 'i':
+                                    /*tex fixed <char> */
+                                    if (tex_scan_mandate_keyword("fixed", 2)) {
+                                        node_subtype(accent) = fixedtop_accent_subtype;
+                                        t = tex_scan_mathchar(umath_mathcode);
+                                    }
+                                    goto DONE;
+                                default:
+                                    tex_aux_show_keyword_error("fraction|fixed");
+                                    goto DONE;
+                            }
+                            break;
+                        case 'k':
+                            if (tex_scan_mandate_keyword("keepbase", 1)) {
+                                noad_options(accent) |= noad_option_keep_base;
+                            }
+                            break;
+                        case 'n':
+                            if (tex_scan_mandate_keyword("nooverflow", 1)) {
+                                /*tex
+                                    Actually there never is an overflow but for consistency we do
+                                    accept this key. Maybe in the future it will be used.
+                                */
+                                noad_options(accent) |= noad_option_no_overflow;
+                            }
+                            break;
+                        case 'o':
+                            /*tex overlay [fixed] <char> */
+                            if (tex_scan_mandate_keyword("overlay", 1)) {
+                                if (tex_scan_keyword("fixed")) {
+                                    node_subtype(accent) = fixedtop_accent_subtype;
+                                }
+                                o = tex_scan_mathchar(umath_mathcode);
+                            }
+                            goto DONE;
+                        case 's':
+                            switch (tex_scan_character("hioty", 0, 0, 0)) {
+                                case 'h':
+                                    if (tex_scan_mandate_keyword("shrink", 2)) {
+                                        noad_options(accent) |= noad_option_shrink;
+                                    }
+                                    break;
+                                case 'i':
+                                    if (tex_scan_mandate_keyword("single", 2)) {
+                                        noad_options(accent) |= noad_option_single;
+                                    }
+                                    break;
+                                case 'o':
+                                    if (tex_scan_mandate_keyword("source", 2)) {
+                                        noad_source(accent) = tex_scan_integer(0, NULL, NULL);
+                                    }
+                                    break;
+                                case 't':
+                                    if (tex_scan_mandate_keyword("stretch", 2)) {
+                                        noad_options(accent) |= noad_option_stretch;
+                                    }
+                                    break;
+                                case 'y':
+                                    if (tex_scan_mandate_keyword("symbolattr", 2)) {
+                                        symbolattrlist = tex_scan_extra_attribute(symbolattrlist);
+                                    }
+                                    break;
+                                default:
+                                    tex_aux_show_keyword_error("source|stretch|shrink|single|symbolattr");
+                                    goto DONE;
+                            }
+                            break;
+                        case 't':
+                            /*tex top [fixed] <char> */
+                            if (tex_scan_mandate_keyword("top", 1)) {
+                                if (tex_scan_keyword("fixed")) {
+                                    node_subtype(accent) = fixedtop_accent_subtype;
+                                }
+                                t = tex_scan_mathchar(umath_mathcode);
+                            }
+                     goto DONE;
+                        case 'u':
+                            if (tex_scan_mandate_keyword("usecallback", 1)) {
+                                noad_options(accent) |= noad_option_use_callback;
+                            }
+                            break;
+                        default:
+                            /*tex top <char> */
+                            t = tex_scan_mathchar(umath_mathcode);
+                            goto DONE;
+                    }
+                }
+
+# endif
+
+        }
+
         default:
             tex_confusion("scan math accent");
     }
@@ -3861,6 +4378,38 @@ void tex_run_math_accent(void)
 
 */
 
+// "class"
+
+# if use_matcher
+
+typedef enum mathdiscretionary_keys { 
+    mathdiscretionary_key_no_match = 0,
+    /* */ 
+    mathdiscretionary_key_class,
+    /* */
+    mathdiscretionary_key_left_brace,
+} mathdiscretionary_keys;
+
+static const char *mathdiscretionary_words[] = { 
+    NULL,
+    /* */
+    "class",
+};
+
+void tex_set_mathdiscretionary_matcher(void)
+{
+    lmt_matcher_items[mathdiscretionary_matcher] = (matcher_item) { 
+        .words   = mathdiscretionary_words, 
+        .name    = "mathdiscretionary",
+        .first   = mathdiscretionary_key_class,
+        .last    = mathdiscretionary_key_class,
+        .group   = mathdiscretionary_key_left_brace,
+        .options = default_matcher_options, 
+    };
+}
+
+# endif
+
 void tex_run_math_choice(void) {
     switch (cur_chr) {
         case math_choice_code:
@@ -3880,6 +4429,27 @@ void tex_run_math_choice(void) {
             {
                 halfword n = tex_new_node(choice_node, discretionary_choice_subtype);
                 choice_class(n) = unset_noad_class;
+
+# if use_matcher 
+
+                keyword_matcher *matcher = &lmt_matchers[mathdiscretionary_matcher];
+
+                while (1) {
+                    switch (tex_matcher_use(matcher, 1)) {
+                        case mathdiscretionary_key_no_match:
+                            goto DONE;
+                        case mathdiscretionary_key_class:
+                            choice_class(n) = tex_scan_math_class_number(0);
+                            break;
+                        default:
+                            goto DONE;
+                    }
+                }
+              DONE:
+                tex_check_matchers(mathdiscretionary_matcher);
+
+# else 
+
                 while (1) {
                     switch (tex_scan_character("c", 0, 1, 0)) {
                         case 0:
@@ -3894,6 +4464,9 @@ void tex_run_math_choice(void) {
                     }
                 }
               DONE:
+
+# endif 
+
                 tex_tail_append(n);
                 saved_choice_initialize();
                 saved_choice_count = math_pre_break_choice;
@@ -3998,7 +4571,7 @@ void tex_finish_math_fraction(void)
     tex_aux_unsave_math();
     {
         halfword content = tex_aux_finish_math_list(null);
-        halfword over = saved_fraction_current_component();
+        halfword over    = saved_fraction_current_component();
         if (over >= 0) {
             halfword autostyle = saved_fraction_current_autostyle();
             halfword userstyle = saved_fraction_current_userstyle();
@@ -4027,7 +4600,7 @@ void tex_finish_math_operator(void)
     tex_aux_unsave_math();
     {
         halfword content = tex_aux_finish_math_list(null);
-        halfword over = saved_operator_current_component();
+        halfword over    = saved_operator_current_component();
         if (over >= 0) {
             halfword fenced = cur_list.tail;
             switch (over) {
@@ -4065,7 +4638,7 @@ void tex_finish_math_operator(void)
 
 void tex_run_math_script(void)
 {
-    int code = cur_chr;
+    int      code = cur_chr;
     halfword tail = cur_list.tail;
     switch (cur_cmd) {
         case subscript_cmd:
@@ -4307,6 +4880,64 @@ void tex_run_math_script(void)
 
 */
 
+# if use_matcher
+
+typedef enum mathfraction_keys { 
+    mathfraction_key_no_match = 0,
+    /* */ 
+    mathfraction_key_attr, 
+    mathfraction_key_class,
+    mathfraction_key_callback,
+    mathfraction_key_exact,
+    mathfraction_key_font, 
+    mathfraction_key_hfactor, 
+    mathfraction_key_noaxis,
+    mathfraction_key_nooverflow,
+    mathfraction_key_proportional,
+    mathfraction_key_style, 
+    mathfraction_key_source,
+    mathfraction_key_symbolattr,
+    mathfraction_key_thickness,
+    mathfraction_key_usecallback,
+    mathfraction_key_vfactor,
+    /* */
+    mathfraction_key_left_brace,
+} mathfraction_keys;
+
+static const char *mathfraction_words[] = { 
+    NULL,
+    /* */
+    "attr", 
+    "class",
+    "callback",
+    "exact",
+    "font", 
+    "hfactor", 
+    "noaxis",
+    "nooverflow",
+    "proportional",
+    "style", 
+    "source",
+    "symbolattr",
+    "thickness",
+    "usecallback",
+    "vfactor",
+};
+
+void tex_set_mathfraction_matcher(void)
+{
+    lmt_matcher_items[mathfraction_matcher] = (matcher_item) { 
+        .words   = mathfraction_words, 
+        .name    = "mathfraction",
+        .first   = mathfraction_key_attr,
+        .last    = mathfraction_key_vfactor,
+        .group   = mathfraction_key_left_brace,
+        .options = default_matcher_options, 
+    };
+}
+
+# endif
+
 void tex_run_math_fraction(void)
 {
     /*tex The type of generalized fraction we are scanning: */
@@ -4350,17 +4981,17 @@ void tex_run_math_fraction(void)
             "'x \\over {y \\over z}'."
         );
     } else {
-        halfword fraction = tex_new_node(fraction_noad, 0);
-        halfword numerator = tex_new_node(sub_mlist_node, 0);
-        halfword denominator = null;
-        halfword autostyle = tex_math_style_variant(cur_list.math_style, math_parameter_fraction_variant);
-        halfword userstyle = -1; // todo: yet_unset_math_style;
-        halfword attrlist = null;
+        halfword fraction       = tex_new_node(fraction_noad, 0);
+        halfword numerator      = tex_new_node(sub_mlist_node, 0);
+        halfword denominator    = null;
+        halfword autostyle      = tex_math_style_variant(cur_list.math_style, math_parameter_fraction_variant);
+        halfword userstyle      = -1; // todo: yet_unset_math_style;
+        halfword attrlist       = null;
         halfword symbolattrlist = null;
-        fullword options = 0;
-        halfword mathclass = fraction_noad_subtype;
-        scaled rulethickness = preset_rule_thickness;
-        int ruledone = 0;
+        fullword options        = 0;
+        halfword mathclass      = fraction_noad_subtype;
+        scaled   rulethickness  = preset_rule_thickness;
+        int      ruledone       = 0;
         fraction_h_factor(fraction) = scaling_factor;
         fraction_v_factor(fraction) = scaling_factor;
         switch (code) {
@@ -4408,13 +5039,13 @@ void tex_run_math_fraction(void)
                 {
                     cur_list.incomplete_noad = null;
                     denominator = tex_new_node(sub_mlist_node, 0);
-                    fraction = tex_tail_append_callback(fraction);
+                    fraction    = tex_tail_append_callback(fraction);
                     if (! tex_math_valid_tail(fraction, fraction_noad)) {
                         tex_flush_node(numerator);
                         tex_flush_node(denominator);
                         return;
                     }
-                    fraction_numerator(fraction) = numerator;
+                    fraction_numerator  (fraction) = numerator;
                     fraction_denominator(fraction) = denominator;
                     break;
                 }
@@ -4441,15 +5072,18 @@ void tex_run_math_fraction(void)
             case math_u_skewed_delimited_code:
             case math_u_stretched_delimited_code:
                 {
-                    halfword left = tex_new_node(delimiter_node, 0);
+                    halfword left  = tex_new_node(delimiter_node, 0);
                     halfword right = tex_new_node(delimiter_node, 0);
-                    fraction_left_delimiter(fraction) = left;
+                    fraction_left_delimiter (fraction) = left;
                     fraction_right_delimiter(fraction) = right;
                     tex_aux_scan_delimiter(left, no_mathcode, open_noad_subtype);
                     tex_aux_scan_delimiter(right, no_mathcode, close_noad_subtype);
                     break;
                 }
         }
+# if use_matcher
+        keyword_matcher *matcher; /* not local below because osx compilation fails */
+# endif
         switch (code) {
             /*tex We can't have keyword here because of compatibility reasons. */
             case math_above_code:
@@ -4480,128 +5114,208 @@ void tex_run_math_fraction(void)
             case math_u_stretched_delimited_code:
             case math_u_skewed_code:
             case math_u_skewed_delimited_code:
-                ruledone = 1;
-              OPTIONS:
-                while (1) {
-                    switch (tex_scan_character("acefhnpstuv", 0, 1, 0)) {
-                        case 'a':
-                            if (tex_scan_mandate_keyword("attr", 1)) {
+                {
+                    ruledone = 1;
+                  OPTIONS:
+
+# if use_matcher
+
+                    matcher = &lmt_matchers[mathfraction_matcher];
+
+                    while (1) {
+                        switch (tex_matcher_use(matcher, 1)) {
+                            case mathfraction_key_no_match:
+                                goto DONE;
+                            case mathfraction_key_attr:
                                 attrlist = tex_scan_attribute(attrlist);
-                            }
-                            break;
-                        case 'c':
-                            switch (tex_scan_character("al", 0, 0, 0)) {
-                                case 'l':
-                                    if (tex_scan_mandate_keyword("class", 2)) {
-                                        mathclass = (quarterword) tex_scan_math_class_number(0);
-                                    }
-                                    break;
-                                case 'a':
-                                    if (tex_scan_mandate_keyword("callback", 2)) {
-                                        noad_callback(fraction) = tex_scan_integer(0, NULL, NULL);
-                                    }
-                                    break;
-                                default:
-                                    tex_aux_show_keyword_error("class|callback");
-                                    goto DONE;
-                            }
-                            break;
-                        case 'e':
-                            /* not used */
-                            if (tex_scan_mandate_keyword("exact", 1)) {
+                                break;
+                            case mathfraction_key_class:
+                                mathclass = (quarterword) tex_scan_math_class_number(0);
+                                break;
+                            case mathfraction_key_callback:
+                                noad_callback(fraction) = tex_scan_integer(0, NULL, NULL);
+                                break;
+                            case mathfraction_key_exact:
+                                /* not used */
                                 options |= noad_option_exact;
-                            }
-                            break;
-                        case 'f':
-                            if (tex_scan_mandate_keyword("font", 1)) {
+                                break;
+                            case mathfraction_key_font:
                                 ruledone = 1;
                                 options |= noad_option_prefer_font_thickness;
-                            }
-                            break;
-                        case 'h':
-                            if (tex_scan_mandate_keyword("hfactor", 1)) {
+                                break;
+                            case mathfraction_key_hfactor:
                                 fraction_h_factor(fraction) = tex_scan_integer(0, NULL, NULL);
-                            }
-                            break;
-                        case 'n':
-                            /*tex A bit over the top, three steps but a push back is still worse. */
-                            if (tex_scan_character("o", 0, 0, 0)) {
-                                switch (tex_scan_character("ao", 0, 0, 0)) {
-                                    case 'a':
-                                        if (tex_scan_mandate_keyword("noaxis", 3)) {
-                                            options |= noad_option_no_axis;
+                                break;
+                            case mathfraction_key_noaxis:
+                                options |= noad_option_no_axis;
+                                break;
+                            case mathfraction_key_nooverflow:
+                                options |= noad_option_no_overflow;
+                                break;
+                            case mathfraction_key_proportional:
+                                /* not used */
+                                options |= noad_option_proportional;
+                                break;
+                            case mathfraction_key_style:
+                                {
+                                    halfword style = tex_scan_math_style_identifier(1, 0); /* tolerant */
+                                    if (denominator && style >= 0) {
+                                        userstyle = style;
+                                    } else {
+                                        /* just ignore */
+                                    }
+                                }
+                                break;
+                            case mathfraction_key_source:
+                                noad_source(fraction) = tex_scan_integer(0, NULL, NULL);
+                                break;
+                            case mathfraction_key_symbolattr:
+                                symbolattrlist = tex_scan_extra_attribute(symbolattrlist);
+                                break;
+                            case mathfraction_key_thickness:
+                                ruledone = 1;
+                                rulethickness = tex_scan_dimension(0, 0, 0, 0, NULL, NULL);
+                                break;
+                            case mathfraction_key_usecallback:
+                                ruledone = 1;
+                                options |= noad_option_use_callback;
+                                break;
+                            case mathfraction_key_vfactor:
+                                fraction_v_factor(fraction) = tex_scan_integer(0, NULL, NULL);
+                                break;
+                            default:
+                                goto DONE;
+                        }
+                    }
+                  DONE:
+                    tex_check_matchers(mathfraction_matcher);
+
+# else
+
+                    while (1) {
+                        switch (tex_scan_character("acefhnpstuv", 0, 1, 0)) {
+                            case 'a':
+                                if (tex_scan_mandate_keyword("attr", 1)) {
+                                    attrlist = tex_scan_attribute(attrlist);
+                                }
+                                break;
+                            case 'c':
+                                switch (tex_scan_character("al", 0, 0, 0)) {
+                                    case 'l':
+                                        if (tex_scan_mandate_keyword("class", 2)) {
+                                            mathclass = (quarterword) tex_scan_math_class_number(0);
                                         }
                                         break;
-                                    case 'o':
-                                        if (tex_scan_mandate_keyword("nooverflow", 3)) {
-                                            options |= noad_option_no_overflow;
+                                    case 'a':
+                                        if (tex_scan_mandate_keyword("callback", 2)) {
+                                            noad_callback(fraction) = tex_scan_integer(0, NULL, NULL);
                                         }
                                         break;
                                     default:
-                                        tex_aux_show_keyword_error("noaxis|nooverflow");
+                                        tex_aux_show_keyword_error("class|callback");
                                         goto DONE;
                                 }
-                            }
-                            break;
-                        case 'p':
-                            /* not used */
-                            if (tex_scan_mandate_keyword("proportional", 1)) {
-                                options |= noad_option_proportional;
-                            }
-                            break;
-                        case 's':
-                            switch (tex_scan_character("toy", 0, 0, 0)) {
-                                case 't':
-                                    if (tex_scan_mandate_keyword("style", 2)) {
-                                        halfword style = tex_scan_math_style_identifier(1, 0); /* tolerant */
-                                        if (denominator && style >= 0) {
-                                            userstyle = style;
-                                        } else {
-                                            /* just ignore */
+                                break;
+                            case 'e':
+                                /* not used */
+                                if (tex_scan_mandate_keyword("exact", 1)) {
+                                    options |= noad_option_exact;
+                                }
+                                break;
+                            case 'f':
+                                if (tex_scan_mandate_keyword("font", 1)) {
+                                    ruledone = 1;
+                                    options |= noad_option_prefer_font_thickness;
+                                }
+                                break;
+                            case 'h':
+                                if (tex_scan_mandate_keyword("hfactor", 1)) {
+                                    fraction_h_factor(fraction) = tex_scan_integer(0, NULL, NULL);
+                                }
+                                break;
+                            case 'n':
+                                /*tex A bit over the top, three steps but a push back is still worse. */
+                                if (tex_scan_character("o", 0, 0, 0)) {
+                                    switch (tex_scan_character("ao", 0, 0, 0)) {
+                                        case 'a':
+                                            if (tex_scan_mandate_keyword("noaxis", 3)) {
+                                                options |= noad_option_no_axis;
+                                            }
+                                            break;
+                                        case 'o':
+                                            if (tex_scan_mandate_keyword("nooverflow", 3)) {
+                                                options |= noad_option_no_overflow;
+                                            }
+                                            break;
+                                        default:
+                                            tex_aux_show_keyword_error("noaxis|nooverflow");
+                                            goto DONE;
+                                    }
+                                }
+                                break;
+                            case 'p':
+                                /* not used */
+                                if (tex_scan_mandate_keyword("proportional", 1)) {
+                                    options |= noad_option_proportional;
+                                }
+                                break;
+                            case 's':
+                                switch (tex_scan_character("toy", 0, 0, 0)) {
+                                    case 't':
+                                        if (tex_scan_mandate_keyword("style", 2)) {
+                                            halfword style = tex_scan_math_style_identifier(1, 0); /* tolerant */
+                                            if (denominator && style >= 0) {
+                                                userstyle = style;
+                                            } else {
+                                                /* just ignore */
+                                            }
                                         }
-                                    }
-                                    break;
-                                case 'o':
-                                    if (tex_scan_mandate_keyword("source", 2)) {
-                                        noad_source(fraction) = tex_scan_integer(0, NULL, NULL);
-                                    }
-                                    break;
-                                case 'y':
-                                    if (tex_scan_mandate_keyword("symbolattr", 2)) {
-                                        symbolattrlist = tex_scan_extra_attribute(symbolattrlist);
-                                    }
-                                    break;
-                                default:
-                                    tex_aux_show_keyword_error("style|source|symbolattr");
-                                    goto DONE;
-                            }
-                            break;
-                        case 't':
-                            if (tex_scan_mandate_keyword("thickness", 1)) {
-                                ruledone = 1;
-                                rulethickness = tex_scan_dimension(0, 0, 0, 0, NULL, NULL);
-                            }
-                            break;
-                        case 'u':
-                            if (tex_scan_mandate_keyword("usecallback", 1)) {
-                                ruledone = 1;
-                                options |= noad_option_use_callback;
-                            }
-                            break;
-                        case 'v':
-                            if (tex_scan_mandate_keyword("vfactor", 1)) {
-                                fraction_v_factor(fraction) = tex_scan_integer(0, NULL, NULL);
-                            }
-                            break;
-                        default:
-                            goto DONE;
+                                        break;
+                                    case 'o':
+                                        if (tex_scan_mandate_keyword("source", 2)) {
+                                            noad_source(fraction) = tex_scan_integer(0, NULL, NULL);
+                                        }
+                                        break;
+                                    case 'y':
+                                        if (tex_scan_mandate_keyword("symbolattr", 2)) {
+                                            symbolattrlist = tex_scan_extra_attribute(symbolattrlist);
+                                        }
+                                        break;
+                                    default:
+                                        tex_aux_show_keyword_error("style|source|symbolattr");
+                                        goto DONE;
+                                }
+                                break;
+                            case 't':
+                                if (tex_scan_mandate_keyword("thickness", 1)) {
+                                    ruledone = 1;
+                                    rulethickness = tex_scan_dimension(0, 0, 0, 0, NULL, NULL);
+                                }
+                                break;
+                            case 'u':
+                                if (tex_scan_mandate_keyword("usecallback", 1)) {
+                                    ruledone = 1;
+                                    options |= noad_option_use_callback;
+                                }
+                                break;
+                            case 'v':
+                                if (tex_scan_mandate_keyword("vfactor", 1)) {
+                                    fraction_v_factor(fraction) = tex_scan_integer(0, NULL, NULL);
+                                }
+                                break;
+                            default:
+                                goto DONE;
+                        }
                     }
+                  DONE:
+
+# endif
+
+                    if (! ruledone) {
+                        rulethickness = tex_scan_dimension(0, 0, 0, 0, NULL, NULL);
+                    }
+                    break;
                 }
-              DONE:
-                if (! ruledone) {
-                    rulethickness = tex_scan_dimension(0, 0, 0, 0, NULL, NULL);
-                }
-                break;
         }
         fraction_rule_thickness(fraction) = rulethickness;
         noad_options(fraction) = options;
@@ -4619,7 +5333,7 @@ void tex_run_math_fraction(void)
                 a variant of choices made most sense.
             */
             saved_fraction_initialize();
-            saved_fraction_variant = math_numerator_above;
+            saved_fraction_variant   = math_numerator_above;
             saved_fraction_autostyle = autostyle;
             saved_fraction_userstyle = userstyle;
             lmt_save_state.save_stack_data.ptr += saved_fraction_n_of_records;
@@ -4696,7 +5410,7 @@ static void tex_aux_flatten_math_list(halfword parent)
                 {
                     // how about the options and class
                  // if (! noad_has_following_scripts(p) && tex_math_has_class_option(node_subtype(p), flatten_class_option) && ! noad_source(p)) {
-if (! noad_has_scripts(p) && tex_math_has_class_option(node_subtype(p), flatten_class_option) && ! noad_source(p)) {
+                    if (! noad_has_scripts(p) && tex_math_has_class_option(node_subtype(p), flatten_class_option) && ! noad_source(p)) {
                         halfword n = noad_nucleus(p);
                         halfword s = parent;
                         node_type(s) = node_type(n);
@@ -4714,12 +5428,12 @@ if (! noad_has_scripts(p) && tex_math_has_class_option(node_subtype(p), flatten_
                             switch (node_subtype(tail)) {
                                 case ordinary_noad_subtype:
                                     tex_couple_nodes(node_prev(tail), p);
-                                    noad_nucleus(tail) = null;
-                                    noad_subscr(tail) = null;
-                                    noad_supscr(tail) = null;
+                                    noad_nucleus  (tail) = null;
+                                    noad_subscr   (tail) = null;
+                                    noad_supscr   (tail) = null;
                                     noad_subprescr(tail) = null;
                                     noad_supprescr(tail) = null;
-                                    noad_prime(tail) = null;
+                                    noad_prime    (tail) = null;
                                     tex_attach_attribute_list_copy(p, tail);
                                     tex_flush_node(tail);
                                     cur_list.tail = p;
@@ -4797,25 +5511,111 @@ void tex_finish_math_group(void)
 
 */
 
+# if use_matcher
+
+typedef enum mathfence_keys { 
+    mathfence_key_no_match = 0,
+    /* */ 
+    mathfence_key_attr,
+    mathfence_key_auto,
+    mathfence_key_axis,
+    mathfence_key_bottom,
+    mathfence_key_class, 
+    mathfence_key_callback,
+    mathfence_key_depth, 
+    mathfence_key_exact, 
+    mathfence_key_factor,
+    mathfence_key_height,
+    mathfence_key_leftclass, 
+    mathfence_key_limits,
+    mathfence_key_noaxis,
+    mathfence_key_nocheck,
+    mathfence_key_nolimits,
+    mathfence_key_nooverflow,
+    mathfence_key_middle, 
+    mathfence_key_phantom,
+    mathfence_key_rightclass, 
+    mathfence_key_scale, 
+    mathfence_key_single,
+    mathfence_key_source,
+    mathfence_key_symbolattr,
+    mathfence_key_top, 
+    mathfence_key_usecallback,
+    mathfence_key_variant,
+    mathfence_key_void, 
+    /* */
+    mathfence_key_left_brace,
+} mathfence_keys;
+
+static const char *mathfence_words[] = { 
+    NULL,
+    /* */
+    "attr",
+    "auto",
+    "axis",
+    "bottom",
+    "class", 
+    "callback",
+    "depth", 
+    "exact", 
+    "factor",
+    "height",
+    "leftclass", 
+    "limits",
+    "noaxis",
+    "nocheck",
+    "nolimits",
+    "nooverflow",
+    "middle", 
+    "phantom",
+    "rightclass", 
+    "scale", 
+    "single",
+    "source",
+    "symbolattr",
+    "top", 
+    "usecallback",
+    "variant",
+    "void", 
+};
+
+void tex_set_mathfence_matcher(void)
+{
+    lmt_matcher_items[mathfence_matcher] = (matcher_item) { 
+        .words   = mathfence_words, 
+        .name    = "mathfence",
+        .first   = mathfence_key_attr,
+        .last    = mathfence_key_void,
+        .group   = mathfence_key_left_brace,
+        .options = default_matcher_options, 
+    };
+}
+
+# endif 
+
 void tex_run_math_fence(void)
 {
-    scaled ht = 0;
-    scaled dp = 0;
-    scaled top = 0;
-    scaled bottom = 0;
-    fullword options = 0;
-    halfword variant = 0;
-    halfword mainclass = unset_noad_class;
-    halfword leftclass = unset_noad_class;
-    halfword rightclass = unset_noad_class;
-    halfword source = 0;
-    halfword factor = scaling_factor;
-    halfword attrlist = null;
-    halfword symbolattrlist = null;
-    quarterword st = (quarterword) cur_chr;
-    halfword style = cur_list.math_style;
-    halfword call = tex_tail_fetch_callback();
-    halfword callback = 0;
+    scaled      ht             = 0;
+    scaled      dp             = 0;
+    scaled      top            = 0;
+    scaled      bottom         = 0;
+    fullword    options        = 0;
+    halfword    variant        = 0;
+    halfword    mainclass      = unset_noad_class;
+    halfword    leftclass      = unset_noad_class;
+    halfword    rightclass     = unset_noad_class;
+    halfword    source         = 0;
+    halfword    factor         = scaling_factor;
+    halfword    attrlist       = null;
+    halfword    symbolattrlist = null;
+    quarterword st             = (quarterword) cur_chr;
+    halfword    style          = cur_list.math_style;
+    halfword    call           = tex_tail_fetch_callback();
+    halfword    callback       = 0;
+# if use_matcher
+    keyword_matcher *matcher   = &lmt_matchers[mathfence_matcher];
+# endif 
+
     if (math_check_fences_par) {
         options |= noad_option_no_check;
     }
@@ -4835,6 +5635,116 @@ void tex_run_math_fence(void)
         default :
             goto CHECK_PAIRING;
     }
+
+ # if use_matcher
+
+    while (1) {
+        switch (tex_matcher_use(matcher, 1)) {
+            case mathfence_key_no_match:
+                goto DONE;
+            case mathfence_key_attr:
+                attrlist = tex_scan_attribute(attrlist);
+                break;
+            case mathfence_key_auto:
+                options |= noad_option_auto;
+                break;
+            case mathfence_key_axis:
+                options |= noad_option_axis;
+                break;
+            case mathfence_key_bottom:
+                bottom = tex_scan_dimension(0, 0, 0, 0, NULL, NULL);
+                break;
+            case mathfence_key_class:
+                mainclass = (quarterword) tex_scan_math_class_number(0);
+                break;
+            case mathfence_key_callback:
+                callback = tex_scan_integer(0, NULL, NULL);
+                break;
+            case mathfence_key_depth:
+                dp = tex_scan_dimension(0, 0, 0, 0, NULL, NULL);
+                break;
+            case mathfence_key_exact:
+                options |= noad_option_exact;
+                break;
+            case mathfence_key_factor:
+                factor = tex_scan_integer(0, NULL, NULL);
+                break;
+            case mathfence_key_height:
+                ht = tex_scan_dimension(0, 0, 0, 0, NULL, NULL);
+                break;
+            case mathfence_key_leftclass:
+                {
+                    halfword c = tex_scan_math_class_number(0);
+                    if (valid_math_class_code(c)) {
+                        leftclass = c;
+                    }
+                }
+                break;
+            case mathfence_key_limits:
+                options  = unset_option(options, noad_option_no_limits);
+                options |= noad_option_limits;
+                break;
+            case mathfence_key_noaxis:
+                options |= noad_option_no_axis;
+                break;
+            case mathfence_key_nocheck:
+                options |= noad_option_no_check;
+                break;
+            case mathfence_key_nolimits:
+                options  = unset_option(options, noad_option_limits);
+                options |= noad_option_no_limits;
+                break;
+            case mathfence_key_nooverflow:
+                options |= noad_option_no_overflow;
+                break;
+            case mathfence_key_middle:
+                options |= noad_option_auto_middle;
+                break;
+            case mathfence_key_phantom:
+                options |= noad_option_phantom;
+                break;
+            case mathfence_key_rightclass:
+                {
+                    halfword c = tex_scan_math_class_number(0);
+                    if (valid_math_class_code(c)) {
+                        rightclass = c;
+                    }
+                }
+                break;
+            case mathfence_key_scale:
+                options |= noad_option_scale;
+                break;
+            case mathfence_key_single:
+                options |= noad_option_single;
+                break;
+            case mathfence_key_source:
+                source = tex_scan_integer(0, NULL, NULL);
+                break;
+            case mathfence_key_symbolattr:
+                symbolattrlist = tex_scan_extra_attribute(symbolattrlist);
+                break;
+            case mathfence_key_top:
+                top = tex_scan_dimension(0, 0, 0, 0, NULL, NULL);
+                break;
+            case mathfence_key_usecallback:
+                options |= noad_option_use_callback;
+                break;
+            case mathfence_key_variant:
+                variant = tex_scan_integer(0, NULL, NULL);
+                break;
+            case mathfence_key_void:
+                options |= noad_option_void;
+                break;
+            default:
+                goto DONE;
+        }
+    }
+  DONE:
+    tex_check_matchers(mathfence_matcher);
+  CHECK_PAIRING:
+
+ # else 
+
     while (1) {
         /* todo: break down  */
         switch (tex_scan_character("abcdefhlmnprstuv", 0, 1, 0)) {
@@ -5037,6 +5947,9 @@ void tex_run_math_fence(void)
         }
     }
   CHECK_PAIRING:
+
+# endif
+
     switch (st) {
         case no_fence_side:
         case left_fence_side:
@@ -5085,15 +5998,15 @@ void tex_run_math_fence(void)
         Now we only have a no, left, middle or right case left.
     */
     {
-        halfword fence = tex_new_node(fence_noad, st);
+        halfword fence     = tex_new_node(fence_noad, st);
         halfword delimiter = tex_new_node(delimiter_node, 0);
         halfword autoclass = unset_noad_class;
-        fence_delimiter(fence) = delimiter;
+        fence_delimiter        (fence) = delimiter;
         fence_delimiter_variant(fence) = variant;
-        noad_height(fence) = ht;
-        noad_depth(fence) = dp;
-        noad_options(fence) = options;
-        noad_callback(fence) = callback;
+        noad_height            (fence) = ht;
+        noad_depth             (fence) = dp;
+        noad_options           (fence) = options;
+        noad_callback          (fence) = callback;
         tex_set_noad_classes(fence, mainclass);
         if (leftclass != unset_noad_class) {
             set_noad_left_class(fence, leftclass);
@@ -5172,7 +6085,7 @@ void tex_run_math_fence(void)
                 {
                     tex_aux_push_math(math_fence_group, style, -1);
                     node_next(cur_list.head) = fence;
-                    cur_list.tail = fence;
+                    cur_list.tail      = fence;
                     cur_list.delimiter = fence;
                     saved_operator_initialize();
                     saved_operator_variant = math_limits_top;
@@ -5258,8 +6171,8 @@ static void tex_aux_resume_after_display(void)
             tex_aux_unsave_math();
             cur_list.prev_graf += 3;
             tex_push_nest();
-            cur_list.mode = hmode;
-            cur_list.space_factor = default_space_factor;
+            cur_list.mode          = hmode;
+            cur_list.space_factor  = default_space_factor;
             cur_list.space_penalty = 0;
             /*tex
                 This needs to be intercepted in the display math start! Todo! Why do we have this
@@ -5360,17 +6273,17 @@ static void tex_aux_finish_displayed_math(int atleft, halfword eqnumber, halfwor
     equation = box_list(equation_box);
     /* */
     equation_width = box_width(equation_box);
-    line_width = display_width_par;
-    indent = display_indent_par;
+    line_width     = display_width_par;
+    indent         = display_indent_par;
     if (eqnumber) {
-        number_width = box_width(eqnumber);
-        eqno_width = number_width;
+        number_width          = box_width(eqnumber);
+        eqno_width            = number_width;
         number_plus_gap_width = number_width + tex_round_xn_over_d(math_eqno_gap_step_par, tex_get_math_quad_style(text_style), scaling_factor);
         node_subtype(eqnumber) = equation_number_list;
         /*tex tex_attach_current_attribute_list(eqno_box); */
     } else {
-        number_width = 0;
-        eqno_width = 0;
+        number_width          = 0;
+        eqno_width            = 0;
         number_plus_gap_width = 0;
     }
     if (equation_width + number_plus_gap_width > line_width) {
@@ -5428,14 +6341,14 @@ static void tex_aux_finish_displayed_math(int atleft, halfword eqnumber, halfwor
     if ((displacement + indent <= pre_display_size_par) || ((cur_list.math_dir == dir_lefttoright) &&   atleft)
                                                         || ((cur_list.math_dir == dir_righttoleft) && ! atleft)) {
         /*tex not enough clearance */
-        glue_above = above_display_skip_code;
+        glue_above    = above_display_skip_code;
         subtype_above = above_display_skip_glue;
-        glue_below = below_display_skip_code;
+        glue_below    = below_display_skip_code;
         subtype_below = below_display_skip_glue;
     } else {
-        glue_above = above_display_short_skip_code;
+        glue_above    = above_display_short_skip_code;
         subtype_above = above_display_short_skip_glue;
-        glue_below = below_display_short_skip_code;
+        glue_below    = below_display_short_skip_code;
         subtype_below = below_display_short_skip_glue;
     }
     /*tex
@@ -5673,7 +6586,7 @@ static inline void tex_aux_set_math_option(halfword beginmath, halfword endmath,
 {
     if (math_options_par & option) {
         math_options(beginmath) |= option;
-        math_options(endmath) |= option;
+        math_options(endmath)   |= option;
     }
 }
 
@@ -5685,16 +6598,16 @@ void tex_run_math_shift(void)
         case math_equation_number_group:
             {
                 /*tex The box containing equation number, if we're doing that. */
-                halfword eqnumber = null;
+                halfword eqnumber  = null;
                 /*tex Use |\leqno| instead of |\eqno|, we default to right. */
-                int atleft = 0;
+                int      atleft    = 0;
                 /*tex |mmode| or |-mmode| */
-                int mode = cur_list.mode;
-                int mathmode = cur_list.math_mode;
+                int      mode      = cur_list.mode;
+                int      mathmode  = cur_list.math_mode;
                 /*tex this pops the nest, the formula */
-                halfword mathlist = tex_aux_finish_math_list(null);
-                int mathleft = cur_list.math_begin;
-                int mathright = cur_list.math_end;
+                halfword mathlist  = tex_aux_finish_math_list(null);
+                int      mathleft  = cur_list.math_begin;
+                int      mathright = cur_list.math_end;
                 if (cur_cmd == math_shift_cs_cmd) {
                     switch (cur_chr) {
                         case begin_inline_math_code:
@@ -5744,7 +6657,7 @@ void tex_run_math_shift(void)
 
                     */
                     halfword beginmath = tex_new_node(math_node, begin_inline_math);
-                    halfword endmath = tex_new_node(math_node, end_inline_math);
+                    halfword endmath   = tex_new_node(math_node, end_inline_math);
                     halfword shortmath = 0;
                     tex_aux_set_math_option(beginmath, endmath, math_option_no_snapping);
                     tex_aux_set_math_option(beginmath, endmath, math_option_snapping);
@@ -5753,7 +6666,7 @@ void tex_run_math_shift(void)
                         case display_style:
                         case cramped_display_style:
                             math_options(beginmath) |= math_option_display;
-                            math_options(endmath) |= math_option_display;
+                            math_options(endmath)   |= math_option_display;
                             break;
                     }
                     switch (cur_list.math_main_style) {
@@ -5762,7 +6675,7 @@ void tex_run_math_shift(void)
                         case cramped_script_style:
                         case cramped_script_script_style:
                             math_options(beginmath) |= math_option_cramped;
-                            math_options(endmath) |= math_option_cramped;
+                            math_options(endmath)   |= math_option_cramped;
                             break;
                     }
                     if (mathmode) {
@@ -5856,14 +6769,14 @@ void tex_run_math_shift(void)
                         tex_add_math_option(beginmath, math_option_short);
                         tex_add_math_option(endmath, math_option_short);
                     }
-                    cur_list.space_factor = default_space_factor;
+                    cur_list.space_factor  = default_space_factor;
                     cur_list.space_penalty = 0;
-                    mathleft = cur_list.math_begin;
+                    mathleft  = cur_list.math_begin;
                     mathright = cur_list.math_end;
-                    math_tolerance(beginmath) = math_tolerance_par;
+                    math_tolerance    (beginmath) = math_tolerance_par;
                     math_pre_tolerance(beginmath) = math_pre_tolerance_par;
-                    math_tolerance(endmath) = tolerance_par;
-                    math_pre_tolerance(endmath) = pre_tolerance_par;
+                    math_tolerance    (endmath)   = tolerance_par;
+                    math_pre_tolerance(endmath)   = pre_tolerance_par;
                     tex_aux_unsave_math();
                     /*
                         Here we can call an italic correction callback but then we also need to
@@ -5879,15 +6792,15 @@ void tex_run_math_shift(void)
                         }
                     }
                     tex_run_mlist_to_hlist(mathlist, 0, display_style, cur_list.math_begin, cur_list.math_end);
-                    mathleft = cur_list.math_begin;
+                    mathleft  = cur_list.math_begin;
                     mathright = cur_list.math_end;
                     tex_aux_finish_displayed_math(atleft, eqnumber, node_next(temp_head));
                 }
                 /* local */
-                update_tex_math_left_class(mathleft);
+                update_tex_math_left_class (mathleft);
                 update_tex_math_right_class(mathright);
                 /* global */
-                lmt_math_state.last_left = mathleft;
+                lmt_math_state.last_left  = mathleft;
                 lmt_math_state.last_right = mathright;
             }
             break;
@@ -6153,6 +7066,10 @@ void tex_fixup_math_parameters(int fam, int size, int f, int level)
     tex_aux_define_all_math_parameters(size, math_parameter_flattened_accent_top_shift_up,      tex_aux_get_font_math_parameter(scale, f, FlattenedAccentTopShiftUp),       level); /* engine, undefined */
     tex_aux_define_all_math_parameters(size, math_parameter_flattened_accent_bottom_shift_down, tex_aux_get_font_math_parameter(scale, f, FlattenedAccentBottomShiftDown),  level); /* engine, undefined */
     tex_aux_define_all_math_parameters(size, math_parameter_delimiter_extend_margin,            tex_aux_get_font_math_parameter(scale, f, DelimiterExtendMargin),           level); /* engine, undefined */
+    tex_aux_define_all_math_parameters(size, math_parameter_top_left_kern_bottom,               tex_aux_get_font_math_parameter(scale, f, TopLeftKernBottom),               level); /* engine, undefined */
+    tex_aux_define_all_math_parameters(size, math_parameter_top_right_kern_bottom,              tex_aux_get_font_math_parameter(scale, f, TopRightKernBottom),              level); /* engine, undefined */
+    tex_aux_define_all_math_parameters(size, math_parameter_bottom_left_kern_top,               tex_aux_get_font_math_parameter(scale, f, BottomLeftKernTop),               level); /* engine, undefined */
+    tex_aux_define_all_math_parameters(size, math_parameter_bottom_right_kern_top,              tex_aux_get_font_math_parameter(scale, f, BottomRightKernTop),              level); /* engine, undefined */
     tex_aux_define_all_math_parameters(size, math_parameter_radical_extensible_after,           tex_aux_get_font_math_parameter(scale, f, RadicalKernAfterExtensible),      level); /* engine, undefined */
     tex_aux_define_all_math_parameters(size, math_parameter_radical_extensible_before,          tex_aux_get_font_math_parameter(scale, f, RadicalKernBeforeExtensible),     level); /* engine, undefined */
 

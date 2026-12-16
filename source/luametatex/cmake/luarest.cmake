@@ -17,6 +17,7 @@ set(luarest_sources
     source/luarest/lmtiolibext.c
     source/luarest/lmtoslibext.c
     source/luarest/lmtstrlibext.c
+    source/luarest/lmttablibext.c
     source/luarest/lmtdecodelib.c
     source/luarest/lmtsha2lib.c
     source/luarest/lmtmd5lib.c
@@ -38,12 +39,14 @@ set(luarest_sources
     source/luarest/lmttimerlib.c
     source/luarest/lmtvectorlib.c
     source/luarest/lmtbytemaplib.c
+    source/luarest/lmtrenderlib.c
     source/luarest/lmteffectslib.c
     source/luarest/lmtzbufferlib.c
     source/luarest/lmtkdtreelib.c
     source/luarest/lmtclientlib.c
     source/luarest/lmtserverlib.c
     source/luarest/lmtxzlib.c
+    source/luarest/lmttifflib.c
 )
 
 add_library(luarest STATIC ${luarest_sources})

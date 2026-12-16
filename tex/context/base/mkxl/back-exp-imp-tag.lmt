@@ -310,6 +310,29 @@ end
 
 do
 
+    -- Only the pdf backend uses this (the E of a unit), the export is unchanged.
+
+    local units = { }
+
+    local function setunit(text)
+        if text ~= "" then
+            units[locatedtag("unit")] = text
+        end
+    end
+
+    implement {
+        name      = "settagunit",
+        actions   = setunit,
+        arguments = "string"
+    }
+
+    structurestags.setunit = setunit
+    structurestags.getunit = function(fulltag) return units[fulltag] end
+
+end
+
+do
+
     local descriptions = { }
     local symbols      = { }
     local linked       = { }

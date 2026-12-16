@@ -45,14 +45,14 @@ function moduledata.fonts.statistics.showusage()
                     totalinstances  = totalinstances + instances
                     totalfilesize   = totalfilesize + filesize
                     ctx_NC() context(instances)
-                    ctx_NC() context("%0m",filesize)
+                    ctx_NC() context("%N",filesize)
                     ctx_NC() if version then context("%0.3f",version) end
                     ctx_NC() context.type(filename)
                     ctx_NR()
                 end
                 context.LL()
                 ctx_BC() context(totalinstances)
-                ctx_BC() context("%0m",totalfilesize)
+                ctx_BC() context("%N",totalfilesize)
                 ctx_BC() context()
                 ctx_BC() context("%i files loaded",totalfilenames)
                 ctx_NR()
