@@ -923,6 +923,7 @@ result.internalinteger = {
     localtolerance           = r_integer,
     looseness                = r_integer,
     luacopyinputnodes        = r_integer,
+    lualinechar              = r_integer,
     mathbeginclass           = r_integer,
     mathcheckfencesmode      = r_integer,
     mathdictgroup            = r_integer,
@@ -978,6 +979,7 @@ result.internalinteger = {
     preshortinlinepenalty    = r_integer,
     pretolerance             = r_integer,
     protrudechars            = r_integer,
+    protrusionfactor         = r_integer,
     relpenalty               = r_integer,
     righthyphenmin           = r_integer,
     righttwindemerits        = r_integer,
@@ -2151,6 +2153,7 @@ syntax.specification = newsyntax {
     orphanlinefactors     = sequence(s_integer,specification_options("constant"),repeated(s_integer)),
     orphanpenalties       = sequence(s_integer,specification_options("constant"),repeated(s_integer)),
     toddlerpenalties      = sequence(s_integer,specification_options("constant"),repeated(s_integer)),
+    hyphendemerits        = sequence(s_integer,specification_options("constant"),repeated(s_integer)),
     textspacing           = sequence(
                                 s_integer,
                                 specification_options("constant"),

@@ -18,8 +18,7 @@ local implement  = interfaces.implement
 
 trackers.register("metapost.nodes", function(v) trace = v end)
 
-local word     = R("AZ","az","__")^1
-
+local word    = R("AZ","az","__")^1
 local pattern = Cs (
     (
         word / function(s) return references[s] or s end

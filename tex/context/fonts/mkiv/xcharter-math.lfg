@@ -47,7 +47,7 @@ return {
                 presets.eulertocalligraphic  { },
                 presets.xitsarabic           { rscale  = 0.90 },
                 presets.fallbacks            { },
-                presets.moveitalics          { correct = true },
+                presets.moveitalics          { correct = true, corners = "balanced", pairs = true },
                 presets.moveitalics          { correct = true, letters = true },
                 presets.moveintegrals        { factor = 1.5 },
                 presets.wipeitalics          { },
@@ -58,21 +58,64 @@ return {
                     tweak = "kerns",
                     list  = {
                         [0x002F]                = { topleft  = -0.15, bottomright = -0.15 },
-                        ["0x7D.parts.top"]      = { topright = -0.15,                     }, -- right brace top
-                        ["0x7D.parts.bottom"]   = {                   bottomright = -0.15 }, -- right brace bottom
-                        ["0x7D.variants.*"]     = { topright = -0.05, bottomright = -0.05 }, -- right brace variants
-                        ["0x29.parts.top"]      = { topright = -0.1,                      }, -- right parenthesis top
-                        ["0x29.parts.bottom"]   = {                   bottomright = -0.1  }, -- right parenthesis bottom
-                        ["0x29.variants.*"]     = { topright = -0.1,  bottomright = -0.1  }, -- right parenthesis variants
+--                      ["0x7D.parts.top"]      = { topright = -0.15,                     }, -- right brace top
+--                      ["0x7D.parts.bottom"]   = {                   bottomright = -0.15 }, -- right brace bottom
+--                      ["0x7D.variants.*"]     = { topright = -0.05, bottomright = -0.05 }, -- right brace variants
+--                      ["0x29.parts.top"]      = { topright = -0.1,                      }, -- right parenthesis top
+--                      ["0x29.parts.bottom"]   = {                   bottomright = -0.1  }, -- right parenthesis bottom
+--                      ["0x29.variants.*"]     = { topright = -0.1,  bottomright = -0.1  }, -- right parenthesis variants
                         ["0x221A.parts.top"]    = { topright =  0.2,                      }, -- right radical top
                         ["0x221A.parts.bottom"] = {                   bottomright =  0.2  }, -- right radical bottom
                         ["0x221A.variants.*"]   = { topright =  0.2,  bottomright =  0.2  }, -- right radical variants
-                        [0x27E9]                = { topright = -0.1,  bottomright = -0.1  }, -- angle
-                        ["0x27E9.variants.*"]   = { topright = -0.2,  bottomright = -0.2  },
-                        [0x27EB]                = { topright = -0.1,  bottomright = -0.1  },
-                        ["0x27EB.variants.*"]   = { topright = -0.2,  bottomright = -0.2  },
+--                      [0x27E9]                = { topright = -0.1,  bottomright = -0.1  }, -- angle
+--                      ["0x27E9.variants.*"]   = { topright = -0.2,  bottomright = -0.2  },
+--                      [0x27EB]                = { topright = -0.1,  bottomright = -0.1  },
+--                      ["0x27EB.variants.*"]   = { topright = -0.2,  bottomright = -0.2  },
                         --
-                        [0x00393] = { bottomright = -0.20, }, -- upright Gamma
+--                      [0x00393] = { bottomright = -0.20, }, -- upright Gamma
+                    },
+                    balanced = {
+                        [0x02115] = { topleft = 0.037 }, -- ℕ ^^^ {\mathrm{r}} 0.0018 em (1 pair)
+                        [0x02119] = { topleft = 0.051 }, -- ℙ ^^^ {\mathrm{r}} 0.0018 em (1 pair)
+                        [0x0211D] = { topleft = 0.043 }, -- ℝ ^^^ {\mathrm{r}} 0.0018 em (1 pair)
+                        [0x1D539] = { topleft = 0.054 }, -- 𝔹 ^^^ {\mathrm{r}} 0.0018 em (1 pair)
+                        [0x1D53B] = { topleft = 0.043 }, -- 𝔻 ^^^ {\mathrm{r}} 0.0018 em (1 pair)
+                        [0x1D53C] = { topleft = 0.047 }, -- 𝔼 ^^^ {\mathrm{r}} 0.0018 em (1 pair)
+                        [0x1D53D] = { topleft = 0.051 }, -- 𝔽 ^^^ {\mathrm{r}} 0.0018 em (1 pair)
+                        [0x1D542] = { topleft = 0.034 }, -- 𝕂 ^^^ {\mathrm{r}} 0.0018 em (1 pair)
+                        [0x1D543] = { topleft = 0.054 }, -- 𝕃 ^^^ {\mathrm{r}} 0.0018 em (1 pair)
+                        [0x1D544] = { topleft = 0.028 }, -- 𝕄 ^^^ {\mathrm{r}} 0.0018 em (1 pair)
+                        [0x1D54B] = { topleft = 0.024 }, -- 𝕋 ^^^ {\mathrm{r}} 0.0024 em (1 pair)
+                        [0x1D54C] = { topleft = 0.043 }, -- 𝕌 ^^^ {\mathrm{r}} 0.0018 em (1 pair)
+                        [0x1D54D] = { topleft = 0.064 }, -- 𝕍 ^^^ {\mathrm{r}} 0.0018 em (1 pair)
+                        [0x1D54E] = { topleft = 0.036 }, -- 𝕎 ^^^ {\mathrm{r}} 0.0018 em (1 pair)
+                        [0x1D54F] = { topleft = 0.037 }, -- 𝕏 ^^^ {\mathrm{r}} 0.0018 em (1 pair)
+                        [0x1D550] = { topleft = 0.037 }, -- 𝕐 ^^^ {\mathrm{r}} 0.0018 em (1 pair)
+                        [0x1D55C] = { topleft = 0.047 }, -- 𝕜 ^^^ {\mathrm{r}} 0.0018 em (1 pair)
+                        ["0x29.smaller"] = { topleft = 0.060 }, -- {}^{) ^^^ {\mathrm{r}}} 0.0013 em (1 pair)
+                    },
+                    extreme  = {
+                        [0x0210D] = { topleft = 0.028 }, -- ℍ ^^^ {\mathrm{r}} 0.0018 em (1 pair)
+                        [0x02115] = { topleft = 0.059 }, -- ℕ ^^^ {\mathrm{r}} 0.0018 em (1 pair)
+                        [0x02119] = { topleft = 0.077 }, -- ℙ ^^^ {\mathrm{r}} 0.0018 em (1 pair)
+                        [0x0211D] = { topleft = 0.066 }, -- ℝ ^^^ {\mathrm{r}} 0.0018 em (1 pair)
+                        [0x02124] = { topleft = -0.012 }, -- ℤ ^^^ {\mathrm{r}} 0.0018 em (1 pair)
+                        [0x1D539] = { topleft = 0.078 }, -- 𝔹 ^^^ {\mathrm{r}} 0.0018 em (1 pair)
+                        [0x1D53B] = { topleft = 0.066 }, -- 𝔻 ^^^ {\mathrm{r}} 0.0018 em (1 pair)
+                        [0x1D53C] = { topleft = 0.071 }, -- 𝔼 ^^^ {\mathrm{r}} 0.0018 em (1 pair)
+                        [0x1D53D] = { topleft = 0.077 }, -- 𝔽 ^^^ {\mathrm{r}} 0.0018 em (1 pair)
+                        [0x1D540] = { topleft = 0.042 }, -- 𝕀 ^^^ {\mathrm{r}} 0.0018 em (1 pair)
+                        [0x1D541] = { topleft = -0.126 }, -- 𝕁 ^^^ {\mathrm{r}} 0.0018 em (1 pair)
+                        [0x1D542] = { topleft = 0.054 }, -- 𝕂 ^^^ {\mathrm{r}} 0.0018 em (1 pair)
+                        [0x1D543] = { topleft = 0.078 }, -- 𝕃 ^^^ {\mathrm{r}} 0.0018 em (1 pair)
+                        [0x1D544] = { topleft = 0.045 }, -- 𝕄 ^^^ {\mathrm{r}} 0.0018 em (1 pair)
+                        [0x1D54B] = { topleft = 0.048 }, -- 𝕋 ^^^ {\mathrm{r}} 0.0018 em (1 pair)
+                        [0x1D54C] = { topleft = 0.066 }, -- 𝕌 ^^^ {\mathrm{r}} 0.0018 em (1 pair)
+                        [0x1D54D] = { topleft = 0.086 }, -- 𝕍 ^^^ {\mathrm{r}} 0.0018 em (1 pair)
+                        [0x1D54E] = { topleft = 0.052 }, -- 𝕎 ^^^ {\mathrm{r}} 0.0018 em (1 pair)
+                        [0x1D54F] = { topleft = 0.059 }, -- 𝕏 ^^^ {\mathrm{r}} 0.0018 em (1 pair)
+                        [0x1D550] = { topleft = 0.059 }, -- 𝕐 ^^^ {\mathrm{r}} 0.0018 em (1 pair)
+                        [0x1D55C] = { topleft = 0.076 }, -- 𝕜 ^^^ {\mathrm{r}} 0.0018 em (1 pair)
                     },
                 },
                 {

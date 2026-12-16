@@ -96,7 +96,7 @@ return {
                 presets.eulertocalligraphic  { },
                 presets.xitsarabic           { rscale  = 1 },
                 presets.fallbacks            { },
-                presets.moveitalics          { correct = true },
+                presets.moveitalics          { correct = true, corners = "balanced", pairs = true },
                 presets.moveitalics          { correct = true, letters = true },
                 presets.moveintegrals        { },
                 presets.wipeitalics          { },

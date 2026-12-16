@@ -52,6 +52,26 @@
    \c!rightquotation=\upperrightdoubleninequote,
    \c!date={\v!day,\space,\v!month,\space,\v!year}]
 
+% Western Frisian: as Dutch, but its own patterns (lang-fy.lua, the safe set)
+% and the line-end spelling of the Paadwizer (18.3a) via lang-fy.llg, which
+% uses lang-fy-full.lua. No default=nl: then the labels would be Dutch.
+
+\installlanguage
+  [\s!fy]
+  [\c!spacing=\v!packed,
+   \c!leftsentence=\emdash,
+   \c!rightsentence=\emdash,
+   \c!leftsubsentence=\emdash,
+   \c!rightsubsentence=\emdash,
+   \c!leftquote=\lowerleftsingleninequote,
+   \c!rightquote=\upperrightsingleninequote,
+   \c!leftquotation=\lowerleftdoubleninequote,
+   \c!rightquotation=\upperrightdoubleninequote,
+   \c!date={\v!day,\space,\v!month,\space,\v!year},
+   \s!lefthyphenmin=2,
+   \s!righthyphenmin=2,
+   \s!goodies=lang-fy]
+
 \installlanguage
   [\s!de]
   [\c!spacing=\v!packed,
@@ -225,6 +245,7 @@
 
 \installlanguage [english]     [\s!en]
 \installlanguage [dutch]       [\s!nl]
+\installlanguage [frisian]     [\s!fy]
 \installlanguage [german]      [\s!de]
 \installlanguage [danish]      [\s!da]
 \installlanguage [swedish]     [\s!sv]

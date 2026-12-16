@@ -1,5 +1,8 @@
 -- We will add a few more examplex to this file.
 
+local common  = fonts.goodies.load("common-math.lfg")
+local presets = common.mathematics.tweaks.presets
+
 return {
     name = "generic-math",
     version = "1.00",
@@ -43,7 +46,7 @@ return {
                 presets.eulertocalligraphic  { rscale = 1 },
                 presets.xitsarabic           { rscale = 1 },
                 presets.fallbacks            { },
-                presets.moveitalics          { correct = true },
+                presets.moveitalics          { correct = true, corners = "balanced", pairs = true },
                 presets.moveitalics          { correct = true, letters = true },
                 presets.moveintegrals        { factor  = 1.5  }, -- we need to check the 1.5
                 presets.wipeanchors          { },

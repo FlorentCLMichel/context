@@ -181,6 +181,25 @@ end
 
 do
 
+    local tolower      = string.tolower
+    local find         = string.find
+    local mpscanstring = mp.scan.string
+    local getfontname  = tex.fontname
+
+    registerdirect("FontName", function()
+        return getfontname()
+    end)
+
+    registerdirect("FontNameContains", function()
+        local name = tolower(getfontname())
+        local patt = tolower(mpscanstring())
+        return find(name,patt) and true or false
+    end)
+
+end
+
+do
+
     local d_lineheight   <const> = isdimen("lineheight")   registerdirect("LineHeight",   function() return getdimen(d_lineheight)   * bpfactor end)
     local d_bodyfontsize <const> = isdimen("bodyfontsize") registerdirect("BodyFontSize", function() return getdimen(d_bodyfontsize) * bpfactor end)
     local d_strutht      <const> = isdimen("strutht")      registerdirect("StrutHeight",  function() return getdimen(d_strutht)      * bpfactor end)

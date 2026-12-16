@@ -12,12 +12,6 @@ One reason for renaming into the "colo-imp-" namespace is that we don't want to 
 with names that (can) show up in tex live installations. One can use the short names
 because we check for the long ones when we load them.
 
-The older ones:
-
-      416 colo-imp-default_gray.icc
-    3,144 colo-imp-srgb.icc
-1,829,077 colo-imp-isocoated_v2_eci.icc
-
 The ones from saucecontrol (v4 is perceptual):
 
       616 colo-imp-sgrey-v2-magic.icc
@@ -25,3 +19,15 @@ The ones from saucecontrol (v4 is perceptual):
       736 colo-imp-srgb-v2-magic.icc
       480 colo-imp-srgb-v4.icc
     8,464 colo-imp-cgats001compat-v2-micro.icc
+
+There is one printer (cmyk) profile, so that the FOGRA39 intent and the cmyk image
+conversion work out of the box:
+
+  121,368 colo-imp-fogra39l_coated.icc
+
+This is FOGRA39L_coated.icc from the colorprofiles package on CTAN (support/colorprofiles),
+made with colord from the FOGRA39L data. It is free of known copyright restrictions (CC0,
+its maker waived all rights), see the readme of that package for the details.
+
+We don't ship other printer profiles, the ECI ones for instance may not be distributed.
+The colorprofiles.xml database tells where to fetch them.

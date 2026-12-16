@@ -104,6 +104,8 @@ local markdata           = fonthashes.marks
 local fontproperties     = fonthashes.properties
 local fontdescriptions   = fonthashes.descriptions
 local fontfeatures       = fonthashes.features
+local fontparameters     = fonthashes.parameters
+local fontidentifiers    = fonthashes.identifiers
 
 local tracers            = nodes.tracers
 local setcolor           = tracers.colors.set
@@ -113,6 +115,7 @@ local setattrlist        = nuts.setattrlist
 
 local v_max              <const> = interfaces.variables.max
 local v_auto             <const> = interfaces.variables.auto
+local v_optical          <const> = interfaces.variables.optical
 
 typesetters              = typesetters or { }
 local typesetters        = typesetters
@@ -124,8 +127,11 @@ local report             = logs.reporter("kerns")
 local trace_ligatures    = false  trackers.register("typesetters.kerns.ligatures",         function(v) trace_ligatures   = v end)
 local trace_ligatures_d  = false  trackers.register("typesetters.kerns.ligatures.details", function(v) trace_ligatures_d = v end)
 
+local optical_spaces     = true   directives.register("typesetters.kerns.opticalspaces",    function(v) optical_spaces    = v end)
+
 kerns.mapping            = kerns.mapping or { }
 kerns.factors            = kerns.factors or { }
+kerns.methods            = kerns.methods or { }
 
 local a_kerns            <const> = attributes.private("kern")
 
@@ -133,9 +139,11 @@ local contextsetups      = fonts.specifiers.contextsetups
 
 storage.register("typesetters/kerns/mapping", kerns.mapping, "typesetters.kerns.mapping")
 storage.register("typesetters/kerns/factors", kerns.factors, "typesetters.kerns.factors")
+storage.register("typesetters/kerns/methods", kerns.methods, "typesetters.kerns.methods")
 
 local mapping = kerns.mapping
 local factors = kerns.factors
+local methods = kerns.methods
 
 -- one must use liga=no and mode=base and kern=yes
 -- use more helpers
@@ -216,6 +224,8 @@ end
 
 -- can be optimized .. the prev thing .. but hardly worth the effort
 
+local opticalkern, opticalspace -- the method optical, see below
+
 local function kern_injector(fillup,kern,template)
     local n
     if fillup then
@@ -233,7 +243,7 @@ end
 -- kern mode .. maybe not even hyphenate ... anyway, the next one is for simple
 -- sublists .. beware: we can have char -1
 
-local function inject_begin(boundary,prev,keeptogether,krn,ok,scale) -- prev is a glyph
+local function inject_begin(boundary,prev,keeptogether,krn,ok,scale,optical) -- prev is a glyph
     local char, id = isglyph(boundary)
     if char then
         if keeptogether and keeptogether(boundary,prev) then
@@ -243,7 +253,13 @@ local function inject_begin(boundary,prev,keeptogether,krn,ok,scale) -- prev is 
             if prevchar and prevchar > 0 and prevfont == id then
                 local data  = chardata[id][prevchar]
                 local kerns = data and data.kerns
-                local kern  = new_kern(scale*((kerns and kerns[char] or 0) + quaddata[id]*krn))
+                local kern  = kerns and kerns[char] or 0
+                if optical then
+                    kern = opticalkern(id,prevchar,char,kern,krn)
+                else
+                    kern = kern + quaddata[id]*krn
+                end
+                kern = new_kern(scale*kern)
                 setattrlist(kern,boundary)
                 setlink(kern,boundary)
                 return kern, true
@@ -261,7 +277,13 @@ local function inject_begin(boundary,prev,keeptogether,krn,ok,scale) -- prev is 
             if inject then
                 -- not yet ok, as injected kerns can be overlays (from node-inj.lua)
                 if not getprop(boundary,"lspkern") then
-                    setkern(boundary,getkern(boundary) + scale*quaddata[getfont(prev)]*krn) -- ,userkern_code)
+                    local prevchar, prevfont = isglyph(prev)
+                    local nextchar, nextfont = isglyph(getnext(boundary))
+                    if optical and prevchar and nextchar and prevfont == nextfont then
+                        setkern(boundary,scale*opticalkern(prevfont,prevchar,nextchar,getkern(boundary)/scale,krn))
+                    else
+                        setkern(boundary,getkern(boundary) + scale*quaddata[getfont(prev)]*krn) -- ,userkern_code)
+                    end
                     setprop(boundary,"lspkern",true)
                 end
                 return boundary, true
@@ -271,19 +293,25 @@ local function inject_begin(boundary,prev,keeptogether,krn,ok,scale) -- prev is 
     return boundary, ok
 end
 
-local function inject_end(boundary,next,keeptogether,krn,ok,scale)
+local function inject_end(boundary,next,keeptogether,krn,ok,scale,optical)
     local tail = find_node_tail(boundary)
     local char, id = isglyph(tail)
     if char then
-        if keeptogether and keeptogether(tail,two) then
+        if keeptogether and keeptogether(tail,next) then
             -- keep 'm
         else
             -- base mode
-            local nextchar, nextfont = isglyph(tail)
+            local nextchar, nextfont = isglyph(next)
             if nextchar and nextchar > 0 and nextfont == id then
-                local data  = chardata[id][nextchar]
+                local data  = chardata[id][char]
                 local kerns = data and data.kerns
-                local kern  = new_kern(scale*((kerns and kerns[char] or 0) + quaddata[id]*krn))
+                local kern  = kerns and kerns[nextchar] or 0
+                if optical then
+                    kern = opticalkern(id,char,nextchar,kern,krn)
+                else
+                    kern = kern + quaddata[id]*krn
+                end
+                kern = new_kern(scale*kern)
                 setattrlist(kern,boundary)
                 setlink(tail,kern)
                 return boundary, true
@@ -294,14 +322,20 @@ local function inject_end(boundary,next,keeptogether,krn,ok,scale)
            local inject = true
            if keeptogether then
                local prev = getprev(tail)
-               if getid(prev) == glyph_code and keeptogether(prev,two) then
+               if getid(prev) == glyph_code and keeptogether(prev,next) then
                    inject = false
                end
            end
            if inject then
                -- not yet ok, as injected kerns can be overlays (from node-inj.lua)
                 if not getprop(tail,"lspkern") then
-                    setkern(tail,getkern(tail) + scale*quaddata[getfont(next)]*krn) -- ,userkern_code)
+                    local prevchar, prevfont = isglyph(getprev(tail))
+                    local nextchar, nextfont = isglyph(next)
+                    if optical and prevchar and nextchar and prevfont == nextfont then
+                        setkern(tail,scale*opticalkern(nextfont,prevchar,nextchar,getkern(tail)/scale,krn))
+                    else
+                        setkern(tail,getkern(tail) + scale*quaddata[getfont(next)]*krn) -- ,userkern_code)
+                    end
                     setprop(tail,"lspkern",true)
                 end
                return boundary, true
@@ -311,7 +345,7 @@ local function inject_end(boundary,next,keeptogether,krn,ok,scale)
     return boundary, ok
 end
 
-local function process_list(head,keeptogether,krn,font,okay)
+local function process_list(head,keeptogether,krn,font,okay,optical)
     local start = head
     local prev  = nil
     local pid   = nil
@@ -342,7 +376,12 @@ local function process_list(head,keeptogether,krn,font,okay)
                         if inject then
                             -- not yet ok, as injected kerns can be overlays (from node-inj.lua)
                             if not getprop(prev,"lspkern") then
-                                setkern(prev,getkern(prev) + scale*kern) -- ,userkern_code)
+                                local prevchar = optical and isglyph(getprev(prev))
+                                if prevchar then
+                                    setkern(prev,scale*opticalkern(font,prevchar,char,getkern(prev)/scale,krn))
+                                else
+                                    setkern(prev,getkern(prev) + scale*kern) -- ,userkern_code)
+                                end
                                 setprop(prev,"lspkern",true)
                             end
                             okay = true
@@ -358,7 +397,13 @@ local function process_list(head,keeptogether,krn,font,okay)
                      -- if kerns then
                      --     print("it happens indeed, basemode kerns not yet injected")
                      -- end
-                        local kern = new_kern(scale*((kerns and kerns[char] or 0) + kern))
+                        local amount   = kerns and kerns[char] or 0
+                        if optical then
+                            amount = opticalkern(font,prevchar,char,amount,krn)
+                        else
+                            amount = amount + kern
+                        end
+                        local kern = new_kern(scale*amount)
                         setattrlist(kern,start)
                         insertnodebefore(head,start,kern)
                         okay = true
@@ -402,6 +447,126 @@ local function closest_bound(b,get)
     end
 end
 
+-- The method optical: the font kern plus the extra as usual, and then, where the shapes show
+-- a hole, the pair closed further, by at most limit, until it is as close as ratio times n n
+-- and H H set with the same extra, with the inks at least gap apart (fonts.rendering.kerning
+-- in font-ren.lmt). All glyphs of a font share one frame, from depth below the baseline to
+-- height above it, so a pair gets the same kern everywhere and the kerns are kept with the
+-- font. Lengths are in em. This is meant for titles: user driven and not for running text.
+-- A space is closed the same way, with n, space, n and H, space, H as the reference, unless
+-- the directive typesetters.kerns.opticalspaces is disabled.
+
+kerns.optical = {
+    ratio              = 0.80,
+    limit              = 0.05,
+    gap                = 0.02,
+    height             = 1,
+    depth              = 0.30,
+    step               = 0.005,
+    target_height      = 300,
+    padding            = 0,
+    grid               = 4,
+    steps              = 12,
+    ink_threshold      = 0.25,
+    edge_depth_px      = 4,
+    coupling_radius_px = 12,
+}
+
+do
+
+    local kerning  = fonts.rendering.kerning
+    local getglyph = fonts.rendering.getglyph
+    local copy     = table.copy
+
+    local function cached(font)
+        local tfmdata = fontidentifiers[font]
+        local cache   = tfmdata.opticalkerns
+        if not cache then
+            local units   = fontparameters[font].units
+            local o       = kerns.optical
+            local options = {
+                target_height      = o.target_height,
+                padding            = o.padding,
+                grid               = o.grid,
+                steps              = o.steps,
+                ink_threshold      = o.ink_threshold,
+                edge_depth_px      = o.edge_depth_px,
+                coupling_radius_px = o.coupling_radius_px,
+                coupling_ratio     = o.ratio,
+                max_height         = o.height * units,
+                max_depth          = o.depth  * units,
+                min_gap            = o.gap    * units,
+                coarse_step        = 2 * o.step * units,
+                kern_step          = o.step * units,
+            }
+            cache = {
+                options = options,
+                frame   = kerning.frame(options),
+                units   = units,
+                limit   = o.limit * units,
+                glyphs  = { },
+                targets = { },
+                kerns   = { },
+            }
+            tfmdata.opticalkerns = cache
+        end
+        return cache
+    end
+
+    local function glyph(cache,font,char)
+        local entry = cache.glyphs[char]
+        if entry == nil then
+            local g = getglyph(font,char)
+            entry = g and kerning.glyph(g,cache.frame,cache.options) or false
+            cache.glyphs[char] = entry
+        end
+        return entry
+    end
+
+    -- the kern of a pair at most top, closed toward the reference pairs set at extra, both in
+    -- font units
+
+    local function closed(font,left,right,top,extra)
+        local cache = cached(font)
+        local key   = left .. ":" .. right .. ":" .. top .. ":" .. extra
+        local kern  = cache.kerns[key]
+        if not kern then
+            kern = top
+            local e1 = glyph(cache,font,left)
+            local e2 = glyph(cache,font,right)
+            if e1 and e2 and not e1.space and not e2.space then
+                local options = cache.targets[extra]
+                if not options then
+                    options = copy(cache.options)
+                    options.target_coupling = kerning.target(font,cache.frame,cache.options,extra)
+                    cache.targets[extra] = options
+                end
+                kern = kerning.kern(e1,e2,cache.frame,options,top - cache.limit,top)
+            end
+            cache.kerns[key] = kern
+        end
+        return kern
+    end
+
+    -- the kern of a pair with this font kern and factor, both in scaled points at scale one
+
+    opticalkern = function(font,left,right,fontkern,krn)
+        local hfactor = fontparameters[font].hfactor
+        local extra   = krn * cached(font).units
+        return closed(font,left,right,fontkern / hfactor + extra,extra) * hfactor
+    end
+
+    -- the width of a space between a pair, in scaled points at scale one, the reference pairs
+    -- set with the same space
+
+    opticalspace = function(font,left,right,width)
+        local hfactor = fontparameters[font].hfactor
+        local space   = width / hfactor
+        return closed(font,left,right,space,space) * hfactor
+    end
+
+end
+
 function kerns.handler(head)
     local _, start = findattribute(head,a_kerns)
     if start then
@@ -423,14 +588,15 @@ function kerns.handler(head)
             local attr = getattr(start,a_kerns)
             if attr and attr > 0 then
                 local char, id = isglyph(start)
-                local krn = mapping[attr]
+                local krn     = mapping[attr]
+                local optical = methods[attr] == v_optical
                 if krn == v_max then
                     krn    = .25
                     fillup = true
                 else
                     fillup = false
                 end
-                if not krn or krn == 0 then
+                if not krn or (krn == 0 and not optical) then
                     bound = false
                 elseif char then -- id == glyph_code
                     local font = id -- more readable
@@ -476,7 +642,11 @@ function kerns.handler(head)
                                 -- not yet ok, as injected kerns can be overlays (from node-inj.lua)
                                 if not getprop(prev,"lspkern") then
                                     setprop(prev,"lspkern",true)
-                                    setkern(prev,getkern(prev) + scale*quaddata[font]*krn) -- ,userkern_code)
+                                    if optical then
+                                        setkern(prev,scale*opticalkern(font,prevchar,char,getkern(prev)/scale,krn))
+                                    else
+                                        setkern(prev,getkern(prev) + scale*quaddata[font]*krn) -- ,userkern_code)
+                                    end
                                 end
                             end
                         end
@@ -488,7 +658,12 @@ function kerns.handler(head)
                                 -- hm, only basemode ... will go away ...
                                 local data  = chardata[font][prevchar]
                                 local kerns = data and data.kerns
-                                local kern  = (kerns and kerns[char] or 0) + quaddata[font]*krn
+                                local kern  = kerns and kerns[char] or 0
+                                if optical then
+                                    kern = opticalkern(font,prevchar,char,kern,krn)
+                                else
+                                    kern = kern + quaddata[font]*krn
+                                end
                                 insertnodebefore(head,start,kern_injector(fillup,scale*kern,start))
                             end
                         else
@@ -518,6 +693,15 @@ function kerns.handler(head)
                  -- end
                     local pre, post, replace = getdisc(start)
                     local indeed = false
+                    if optical and replace and not getnext(replace) and getid(replace) == kern_code and getsubtype(replace) == fontkern_code then
+                        -- a hyphenation point with a font kern: the kern of the glyphs around
+                        -- it, as long as there is no break
+                        local nextchar, nextfont = isglyph(getnext(start))
+                        if prevfont and nextchar and nextfont == prevfont and not getprop(replace,"lspkern") then
+                            setprop(replace,"lspkern",true)
+                            setkern(replace,scale*opticalkern(prevfont,prevchar,nextchar,getkern(replace)/scale,krn))
+                        end
+                    end
                     if pre then
                         local okay = false
                         if not prev then
@@ -525,9 +709,9 @@ function kerns.handler(head)
                             pglyph = prev and getid(prev) == glyph_code
                         end
                         if pglyph then
-                            pre, okay = inject_begin(pre,prev,keeptogether,krn,okay,scale)
+                            pre, okay = inject_begin(pre,prev,keeptogether,krn,okay,scale,optical)
                         end
-                        pre, okay = process_list(pre,keeptogether,krn,false,okay)
+                        pre, okay = process_list(pre,keeptogether,krn,false,okay,optical)
                         if okay then
                             indeed = true
                         end
@@ -539,9 +723,9 @@ function kerns.handler(head)
                             nglyph = next and getid(next) == glyph_code
                         end
                         if nglyph then
-                            post, okay = inject_end(post,next,keeptogether,krn,okay,scale)
+                            post, okay = inject_end(post,next,keeptogether,krn,okay,scale,optical)
                         end
-                        post, okay = process_list(post,keeptogether,krn,false,okay)
+                        post, okay = process_list(post,keeptogether,krn,false,okay,optical)
                         if okay then
                             indeed = true
                         end
@@ -553,23 +737,34 @@ function kerns.handler(head)
                             pglyph  = prev and getid(prev) == glyph_code
                         end
                         if pglyph then
-                            replace, okay = inject_begin(replace,prev,keeptogether,krn,okay,scale)
+                            replace, okay = inject_begin(replace,prev,keeptogether,krn,okay,scale,optical)
                         end
                         if not next then
                             next   = getnext(start)
                             nglyph = next and getid(next) == glyph_code
                         end
                         if nglyph then
-                            replace, okay = inject_end(replace,next,keeptogether,krn,okay,scale)
+                            replace, okay = inject_end(replace,next,keeptogether,krn,okay,scale,optical)
                         end
-                        replace, okay = process_list(replace,keeptogether,krn,false,okay)
+                        replace, okay = process_list(replace,keeptogether,krn,false,okay,optical)
                         if okay then
                             indeed = true
                         end
                     elseif prevfont then
-                        replace = new_kern(scale*quaddata[prevfont]*krn)
-                        setattrlist(replace,start)
-                        indeed  = true
+                        if optical then
+                            -- a hyphenation point: the kern of the glyphs around it, as long
+                            -- as there is no break
+                            local nextchar, nextfont = isglyph(getnext(start))
+                            if nextchar and nextfont == prevfont then
+                                replace = new_kern(scale*opticalkern(prevfont,prevchar,nextchar,0,krn))
+                            end
+                        elseif krn ~= 0 then
+                            replace = new_kern(scale*quaddata[prevfont]*krn)
+                        end
+                        if replace then
+                            setattrlist(replace,start)
+                            indeed = true
+                        end
                     end
                     if indeed then
                         setdisc(start,pre,post,replace)
@@ -592,6 +787,14 @@ function kerns.handler(head)
                                 shrink  = 2 * shrink
                                 stretchorder = 1
                              -- shrinkorder  = 1 ?
+                            end
+                            if optical and optical_spaces and subtype ~= userskip_code then
+                                -- a space between glyphs, closed where they show a hole
+                                local leftchar, leftfont   = isglyph(getprev(start))
+                                local rightchar, rightfont = isglyph(getnext(start))
+                                if leftchar and rightchar and leftfont == rightfont then
+                                    w = scale * opticalspace(leftfont,leftchar,rightchar,w/scale)
+                                end
                             end
                             setglue(start,w,stretch,shrink,stretchorder,shrinkorder)
                         end
@@ -645,19 +848,21 @@ end
 
 local enabled = false
 
-function kerns.set(factor)
+function kerns.set(factor,method)
     if factor ~= v_max then
         factor = tonumber(factor) or 0
     end
-    if factor == v_max or factor ~= 0 then
+    local optical = method == v_optical
+    if factor == v_max or factor ~= 0 or optical then
         if not enabled then
             enableaction("processors","typesetters.kerns.handler")
             enabled = true
         end
-        local a = factors[factor] -- todo: also spacefactor
+        local key = optical and (v_optical .. ":" .. factor) or factor
+        local a   = factors[key] -- todo: also spacefactor
         if not a then
             a = #mapping + 1
-            factors[factors], mapping[a] = a, factor
+            factors[key], mapping[a], methods[a] = a, factor, optical and v_optical or nil
         end
         factor = a
     else
@@ -672,6 +877,6 @@ end
 interfaces.implement {
     name      = "setcharacterkerning",
     actions   = kerns.set,
-    arguments = "string"
+    arguments = "2 strings"
 }
 

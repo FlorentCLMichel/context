@@ -732,11 +732,14 @@
    \global\c_math_eqalign_first\conditionaltrue
    \crcr}
 
+% An automatic number is placed like the one of \NR, so that for tagging it belongs to
+% the math of the row (otherwise it ends up outside the document structure).
+
 \permanent\protected\def\math_alignment_NC
   {\relax
    \ifconditional\c_math_eqalign_first
      \ifx\p_math_alignment_number\v!auto
-       \strc_formulas_place_number_nested{+}{}%
+       \math_place_number_in_alignment{+}{}%
      \fi
      \global\c_math_eqalign_first\conditionalfalse
    \fi
@@ -749,7 +752,7 @@
   {\relax
    \ifconditional\c_math_eqalign_first
      \ifx\p_math_alignment_number\v!auto
-       \strc_formulas_place_number_nested{+}{}%
+       \math_place_number_in_alignment{+}{}%
      \fi
      \global\c_math_eqalign_first\conditionalfalse
    \fi
@@ -3046,7 +3049,7 @@
    \global\advanceby\nofexportedboxes\plusone
    \edef\figureexported{\the\nofexportedboxes}%
    \def\figurecategory{formula}%
-   \dostarttagged\t!image
+   \dostarttaggednodetail\t!image
    \setbox\b_grph_image\vpack\bgroup
      \vkern\zeropoint
      \hpack\bgroup

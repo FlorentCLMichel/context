@@ -53,7 +53,7 @@ local function stupidcompile(luafile,lucfile,strip)
     local code = io.loaddata(luafile)
     if code and code ~= "" then
         local strip = strip and luautilities.stripcode or luautilities.alwaysstripcode
-        code = load(code,stripped and "=stripped" or nil)
+        code = load(code,strip and "=stripped" or nil)
         if code then
             code = dump(code,strip)
             if code and code ~= "" then

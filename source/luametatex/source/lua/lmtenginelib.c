@@ -343,6 +343,7 @@ static void enginelib_show_credits(void)
         "  effects    : Ken Perlin and Stefan Gustavson (adapted)\n"
         "  filib      : Werner Hofschuster, Walter Kraemer (adapted)\n"
         "  xzembedded : Igor Pavlov, Lasse Collin (partial)\n"
+        "  tiff_g4    : Larry Bank (partial)\n"
         "\n"
         "The code base contains more names and references. Some libraries are partially adapted or\n"
         "have been replaced. The MetaPost library has additional functionality, some of which is\n"
@@ -926,7 +927,12 @@ static void *enginelib_aux_luaalloc(
 )
 {
     (void) ud;
-    lmt_lua_state.used_bytes += (int) (nsize - osize);
+    /* safe memory tracking using size_t to prevent underflow and 2GB overflow */
+    if (nsize >= osize) {
+        lmt_lua_state.used_bytes += (nsize - osize);
+    } else {
+        lmt_lua_state.used_bytes -= (osize - nsize);
+    }
     if (lmt_lua_state.used_bytes > lmt_lua_state.used_bytes_max) {
         lmt_lua_state.used_bytes_max = lmt_lua_state.used_bytes;
     }
@@ -1137,12 +1143,14 @@ static const luaL_Reg lmt_libs_extra_function_list[] = {
     { "potrace",   luaopen_potrace   },
     { "qrcodegen", luaopen_qrcodegen },
     { "nanojpeg",  luaopen_nanojpeg  },
+    { "tinytiff",  luaopen_tinytiff  },
     { "effects",   luaopen_effects   },
     { "bytemap",   luaopen_bytemap   },
+    { "render",    luaopen_render    },
     { "kdtree",    luaopen_kdtree    },
     { "serial",    luaopen_serial    },
     { "process",   luaopen_process   },
-    { "watcher", luaopen_watcher },
+    { "watcher",   luaopen_watcher   },
     { "timer",     luaopen_timer     },
     { "security",  luaopen_security  },
  // { "specific",  luaopen_specific  },
@@ -1283,6 +1291,7 @@ void lmt_initialize(void)
         luaextend_os(L);
         luaextend_io(L);
         luaextend_string(L);
+        luaextend_table(L);
 # ifdef LMT_SOCKET_TOO
         /*tex Loading the socket library is a bit odd (old stuff). */
         enginelib_luaopen_liblist(L, lmt_libs_socket_function_list);
@@ -1420,7 +1429,7 @@ void lmt_dump_engine_info(dumpstream f)
     tex_normal_error("system", "dumping engine info failed");
 }
 
-void lmt_undump_engine_info(dumpstream f)
+void lmt_undump_engine_info(undumpstream f)
 {
     int x;
     undump_int(f, x);

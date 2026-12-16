@@ -130,6 +130,9 @@ FakeRule(RuleWidth,RuleHeight,RuleDepth,RuleThickness,RuleColor);
     local initialized = false ;
 
     local function rule_mp(p,h,v,i,n)
+-- inspect(p)
+-- print(attributes.colors.spotcolorparent(p.ca),attributes.colors.spotcolorname(p.ca))
+-- inspect(attributes.colors.values[p.ca])
         local name  = p.name or "fake:rest"
         local ht    = p.height or 0
         local dp    = p.depth  or 0

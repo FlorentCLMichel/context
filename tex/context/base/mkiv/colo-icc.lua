@@ -59,7 +59,7 @@ function colors.iccprofile(filename,verbose)
         options            = readnumber(f,4),
         devicemanufacturer = strip(readstring(f,4)),
         devicemodel        = strip(readstring(f,4)),
-        deviceattributes   = readnumber(f,4),
+        deviceattributes   = readnumber(f,60,4), -- 8 bytes, the icc flags are in the last 4
         renderingintent    = readnumber(f,4),
         illuminantxyz      = {
             x = readnumber(f,4),
@@ -85,8 +85,8 @@ function colors.iccprofile(filename,verbose)
     header.deviceattributes = {
         [band(d,1) ~= 0 and "transparency" or "reflective"] = true,
         [band(d,2) ~= 0 and "mate"         or "glossy"    ] = true,
-        [band(d,3) ~= 0 and "negative"     or "positive"  ] = true,
-        [band(d,4) ~= 0 and "bw"           or "color"     ] = true,
+        [band(d,4) ~= 0 and "negative"     or "positive"  ] = true,
+        [band(d,8) ~= 0 and "bw"           or "color"     ] = true,
     }
     local r = header.renderingintent
     header.renderingintent =
@@ -98,8 +98,14 @@ function colors.iccprofile(filename,verbose)
         if tag then
             local offset, length = spec.offset, spec.length
             local variant = readstring(f,offset,4)
-            if variant == "text" or variant == "desc" then
-                local str = readstring(f,length-4)
+            local str     = nil
+            -- after the variant come four reserved bytes and a desc also has a length
+            if variant == "text" then
+                str = readstring(f,offset+8,length-8)
+            elseif variant == "desc" then
+                str = readstring(f,offset+12,readnumber(f,offset+8,4))
+            end
+            if str then
                 tags[tag] = {
                     data    = str,
                     cleaned = lpegmatch(cleaned,str),

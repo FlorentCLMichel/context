@@ -350,6 +350,7 @@ void tex_initialize_commands(void)
         tex_primitive(tex_command,        no_legacy,       "doublehyphendemerits",           internal_integer_cmd,   double_hyphen_demerits_code,              internal_integer_base);
         tex_primitive(luametatex_command, no_legacy,       "doublepenaltymode",              internal_integer_cmd,   double_penalty_mode_code,                 internal_integer_base);
         tex_primitive(tex_command,        no_legacy,       "endlinechar",                    internal_integer_cmd,   end_line_char_code,                       internal_integer_base);
+        tex_primitive(luametatex_command, no_legacy,       "lualinechar",                    internal_integer_cmd,   lua_line_char_code,                       internal_integer_base);
         tex_primitive(tex_command,        no_legacy,       "errorcontextlines",              internal_integer_cmd,   error_context_lines_code,                 internal_integer_base);
         tex_primitive(luametatex_command, no_legacy,       "errorrecoverymode",              internal_integer_cmd,   error_recovery_mode_code,                 internal_integer_base);
         tex_primitive(tex_command,        no_legacy,       "escapechar",                     internal_integer_cmd,   escape_char_code,                         internal_integer_base);
@@ -465,6 +466,7 @@ void tex_initialize_commands(void)
         tex_primitive(luametatex_command, no_legacy,       "preshortinlinepenalty",          internal_integer_cmd,   pre_short_inline_penalty_code,            internal_integer_base);
         tex_primitive(tex_command,        no_legacy,       "pretolerance",                   internal_integer_cmd,   pre_tolerance_code,                       internal_integer_base);
         tex_primitive(luatex_command,     no_legacy,       "protrudechars",                  internal_integer_cmd,   protrude_chars_code,                      internal_integer_base);
+        tex_primitive(luametatex_command, no_legacy,       "protrusionfactor",               internal_integer_cmd,   protrusion_factor_code,                   internal_integer_base);
         tex_primitive(tex_command,        math_legacy,     "relpenalty",                     internal_integer_cmd,   post_relation_penalty_code,               internal_integer_base); /*tex For old times sake. */
         tex_primitive(tex_command,        no_legacy,       "righthyphenmin",                 internal_integer_cmd,   right_hyphen_min_code,                    internal_integer_base);
         tex_primitive(etex_command,       no_legacy,       "savinghyphcodes",                internal_integer_cmd,   saving_hyph_codes_code,                   internal_integer_base);
@@ -778,6 +780,7 @@ void tex_initialize_commands(void)
         tex_primitive(luametatex_command, no_legacy,       "fitnessclasses",                 specification_cmd,      fitness_classes_code,                     internal_specification_base);
         tex_primitive(luametatex_command, no_legacy,       "adjacentdemerits",               specification_cmd,      adjacent_demerits_code,                   internal_specification_base);
         tex_primitive(luametatex_command, no_legacy,       "orphanlinefactors",              specification_cmd,      orphan_line_factors_code,                 internal_specification_base);
+        tex_primitive(luametatex_command, no_legacy,       "hyphendemerits",                 specification_cmd,      hyphen_demerits_code,                     internal_specification_base);
 
         tex_primitive(etex_command,       no_legacy,       "detokenize",                     the_cmd,                detokenize_code,                          0); /* maybe convert_cmd */
         tex_primitive(luametatex_command, no_legacy,       "expandeddetokenize",             the_cmd,                expanded_detokenize_code,                 0); /* maybe convert_cmd */
@@ -1544,6 +1547,7 @@ void tex_initialize_commands(void)
         tex_primitive(tex_command,        no_legacy,       "showlists",                      xray_cmd,               show_lists_code,                                 0);
         tex_primitive(tex_command,        no_legacy,       "showthe",                        xray_cmd,               show_the_code,                                   0);
         tex_primitive(etex_command,       no_legacy,       "showtokens",                     xray_cmd,               show_tokens_code,                                0);
+        tex_primitive(luametatex_command, no_legacy,       "showprivateidea",                xray_cmd,               show_private_idea_code,                          0);
 
         tex_primitive(luatex_command,     no_legacy,       "initcatcodetable",               catcode_table_cmd,      init_cat_code_table_code,                        0);
         tex_primitive(luatex_command,     no_legacy,       "savecatcodetable",               catcode_table_cmd,      save_cat_code_table_code,                        0);
@@ -1611,6 +1615,8 @@ void tex_initialize_commands(void)
         tex_primitive(luatex_command,     no_legacy,       "Umathaxis",                      math_parameter_cmd,     math_parameter_axis,                             0);
      /* tex_primitive(luatex_command,     no_legacy,       "Umathbinbinspacing",             math_parameter_cmd,     math_parameter_binary_binary_spacing, 0); */ /* Gone, as are more of these! */
         tex_primitive(luametatex_command, no_legacy,       "Umathbottomaccentvariant",       math_parameter_cmd,     math_parameter_bottom_accent_variant,            0);
+        tex_primitive(luametatex_command, no_legacy,       "Umathbottomleftkerntop",         math_parameter_cmd,     math_parameter_bottom_left_kern_top,             0);
+        tex_primitive(luametatex_command, no_legacy,       "Umathbottomrightkerntop",        math_parameter_cmd,     math_parameter_bottom_right_kern_top,            0);
         tex_primitive(luatex_command,     no_legacy,       "Umathconnectoroverlapmin",       math_parameter_cmd,     math_parameter_connector_overlap_min,            0);
         tex_primitive(luametatex_command, no_legacy,       "Umathdegreevariant",             math_parameter_cmd,     math_parameter_accent_variant,                   0);
         tex_primitive(luametatex_command, no_legacy,       "Umathdelimiterextendmargin",     math_parameter_cmd,     math_parameter_delimiter_extend_margin,          0);
@@ -1700,6 +1706,8 @@ void tex_initialize_commands(void)
         tex_primitive(luatex_command,     no_legacy,       "Umathsupshiftup",                math_parameter_cmd,     math_parameter_superscript_shift_up,             0);
         tex_primitive(luatex_command,     no_legacy,       "Umathsupsubbottommax",           math_parameter_cmd,     math_parameter_superscript_subscript_bottom_max, 0);
         tex_primitive(luametatex_command, no_legacy,       "Umathtopaccentvariant",          math_parameter_cmd,     math_parameter_top_accent_variant,               0);
+        tex_primitive(luametatex_command, no_legacy,       "Umathtopleftkernbottom",         math_parameter_cmd,     math_parameter_top_left_kern_bottom,             0);
+        tex_primitive(luametatex_command, no_legacy,       "Umathtoprightkernbottom",        math_parameter_cmd,     math_parameter_top_right_kern_bottom,            0);
         tex_primitive(luatex_command,     no_legacy,       "Umathunderbarkern",              math_parameter_cmd,     math_parameter_underbar_kern,                    0);
         tex_primitive(luatex_command,     no_legacy,       "Umathunderbarrule",              math_parameter_cmd,     math_parameter_underbar_rule,                    0);
         tex_primitive(luatex_command,     no_legacy,       "Umathunderbarvgap",              math_parameter_cmd,     math_parameter_underbar_vgap,                    0);

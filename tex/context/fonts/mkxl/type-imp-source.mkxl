@@ -1,0 +1,150 @@
+%D \module
+%D   [       file=type-imp-source,
+%D        version=2026.11.24,
+%D          title=\CONTEXT\ Typescript Macros,
+%D       subtitle=Adobe Source,
+%D         author=Hans Hagen & Mikael Sundqvist,
+%D        comment=Testing by Claude,
+%D           date=\currentdate,
+%D      copyright={PRAGMA ADE \& \CONTEXT\ Development Team}]
+%C
+%C This module is part of the \CONTEXT\ macro||package and is
+%C therefore copyrighted by \PRAGMA. See mreadme.pdf for
+%C details.
+
+
+\starttypescriptcollection[source]
+
+\definefontfeature[sourceserif-bold][default][axis={wght=700}]
+\definefontfeature[fixed-opsz-8]    [default][axis={opsz=8}]
+\definefontfeature[fixed-opsz-20]   [default][axis={opsz=20}] % same as the default instance
+\definefontfeature[fixed-opsz-60]   [default][axis={opsz=60}]
+
+\starttypescript [serif] [sourceserif4]
+    \definefontsynonym [Serif]           [file:SourceSerif4Variable-Roman.ttf]  [features=default]
+    \definefontsynonym [SerifItalic]     [file:SourceSerif4Variable-Italic.ttf] [features=default]
+    \definefontsynonym [SerifBold]       [file:SourceSerif4Variable-Roman.ttf]  [features=sourceserif-bold]
+    \definefontsynonym [SerifBoldItalic] [file:SourceSerif4Variable-Italic.ttf] [features=sourceserif-bold]
+\stoptypescript
+
+\starttypescript [sourceserif4]
+    \definetypeface [sourceserif4] [rm] [serif] [sourceserif4] [default]
+    \definetypeface [sourceserif4] [mm] [math]  [dejavu]       [default]
+\stoptypescript
+
+\stoptypescriptcollection
+
+\continueifinputfile{type-imp-source.mkxl}
+
+% Automatic optical scaling was a project that Mikael and Hans conducted with
+% Claude doing testing and exploring what fonts were out there so we ended up with
+% mostly testing Latin Modern (design size by file), Adobe Source (opsx feature),
+% and EB Garamond (two sizes, different character coverage). The next (somewhat
+% adapted) test is an example:
+
+% order matters
+
+\enableexperiments[fonts.designsize]
+
+\enabletrackers[fonts.designsize]
+
+\setupbodyfont[sourceserif4,10pt]
+
+\startluacode
+function document.designinfo(n)
+    for g in nodes.traverse(tex.getbox(n).list,nodes.nodecodes.glyph) do
+     -- local default, min, max = fonts.designsizes.optical(g.font)
+     -- print(default,min,max) -- I need to make a log tracker.
+        local s    = fonts.hashes.identifiers[g.font].specification
+        local axis = s.features and s.features.normal and s.features.normal.axis
+        context("%s (id %i)",axis or file.nameonly(s.filename or s.name),g.font)
+        return
+    end
+end
+
+function document.widthdelta(a,b)
+    local wa = tex.getbox(a).width
+    local wb = tex.getbox(b).width
+    context(string.format("%+.1f",100 * (wa - wb) / wb))
+    context.percent()
+end
+\stopluacode
+
+\newbox\SampleAuto
+\newbox\SampleFixed
+
+\def\SampleRow#1%
+  {\global\setbox\SampleAuto \hbox{\definedfont[Serif*default       at #1pt]Handgloves}%
+   \global\setbox\SampleFixed\hbox{\definedfont[Serif*fixed-opsz-20 at #1pt]Handgloves}%
+   \NC #1pt
+   \NC \copy\SampleAuto
+   \NC \copy\SampleFixed
+   \NC \ctxlua{document.widthdelta(\number\SampleAuto,\number\SampleFixed)}
+   \NC \ctxlua{document.designinfo(\number\SampleAuto)}
+   \NC\NR}
+
+\def\StaticRow#1%
+  {\global\setbox\SampleAuto\hbox{\definedfont[Serif at #1pt]Hamburgefonstiv}%
+   \NC #1pt
+   \NC \copy\SampleAuto
+   \NC \ctxlua{document.designinfo(\number\SampleAuto)}
+   \NC\NR}
+
+\setuphead[subject][style=\tfb]
+
+\starttext
+
+\startsubject[title={Source Serif 4, opsz picked per \tex{glyphscale} step}]
+
+This paragraph is set at 10pt with the design_size callback, so the glyphs use
+opsz~10 instead of the default instance (opsz~20). Also {\it italic} and {\bf
+bold} (axis wght=700) get their own opsz.\footnote {This footnote is set at 8pt,
+so opsz~8.} \input tufte \par
+
+\blank
+
+\start \definedfont[Serif*fixed-opsz-20 at 10pt]
+Same text with the default instance (opsz~20), fixed in the feature set so that
+the callback leaves it alone. \input tufte \par
+\stop
+
+\stopsubject
+
+\startsubject[title={Auto versus the default instance}]
+
+\starttabulate[|l|l|l|r|l|]
+\FL
+\NC size \NC auto \NC default (opsz 20) \NC width \NC auto uses \NC\NR
+\ML
+\SampleRow{6}
+\SampleRow{8}
+\SampleRow{10}
+\SampleRow{12}
+\SampleRow{18}
+\SampleRow{24}
+\LL
+\stoptabulate
+
+\stopsubject
+
+\page
+
+\startsubject[title={What the axis does, at 36pt}]
+
+\startlines
+    {\definedfont[Serif*fixed-opsz-8  at 36pt]Hamburgefonstiv} opsz 8
+    {\definedfont[Serif*default       at 36pt]Hamburgefonstiv} auto (36)
+    {\definedfont[Serif*fixed-opsz-60 at 36pt]Hamburgefonstiv} opsz 60
+\stoplines
+
+Scales beyond the last step (150, so 150pt for fonts loaded at 10pt) share that
+step, so at 60pt we get opsz~60 as well:
+
+\startlines
+    {\definedfont[Serif               at 60pt]Rag} auto, 60pt
+    {\definedfont[Serif*fixed-opsz-60 at 60pt]Rag} opsz 60
+\stoplines
+
+\stopsubject
+
+\stoptext

@@ -486,6 +486,7 @@ do
         specification.totalpages  = 1
         specification.pagenum     = 1
         specification.length      = 0
+
         local xres         = 0
         local yres         = 0
         local orientation  = 1
@@ -540,6 +541,229 @@ end
 
 do
 
+     -- Looking into tiff happened when I had to parse a content stream with inline
+     -- bitmaps in this fax encoding. So I side-tracked and added the following. It's
+     -- again one of these list of data blobs kind of format. It evolved a bit alongside
+     -- the decompression code in tinytiff. We will not support all one can find.
+
+    function identifiers.tif(filename, method, datatoo)
+        local specification = {
+            filename = filename,
+            filetype = "tif",
+        }
+        if not filename or filename == "" then
+            specification.error = "invalid filename"
+            return specification
+        end
+
+        filename, method = checkedmethod(filename, method)
+        local f = newreader(filename, method)
+        if not f then
+            specification.error = "unable to open file"
+            return specification
+        end
+
+        local filesize = f:getsize()
+
+        specification.xres        = 0
+        specification.yres        = 0
+        specification.orientation = 1
+        specification.totalpages  = 1
+        specification.pagenum     = 1
+        specification.length      = filesize
+
+        local b1 = f:readbyte()
+        local b2 = f:readbyte()
+        local littleendian = false
+        if b1 == 0x49 and b2 == 0x49 then -- II (Intel)
+            littleendian = true
+        elseif b1 == 0x4D and b2 == 0x4D then -- MM (Motorola)
+            littleendian = false
+        else
+            f:close()
+            specification.error = "no tiff file"
+            return specification
+        end
+
+        local readcardinal2 = littleendian
+            and function() return f:readcardinal2le() end
+             or function() return f:readcardinal2  () end
+        local readcardinal4 = littleendian
+            and function() return f:readcardinal4le() end
+             or function() return f:readcardinal4  () end
+
+
+        local version = readcardinal2()
+        if version ~= 42 then -- Magic number
+            f:close()
+            specification.error = "invalid tiff version"
+            return specification
+        end
+
+        local offset = readcardinal4()
+        if offset == 0 or offset >= filesize then
+            f:close()
+            specification.error = "invalid tiff ifd offset"
+            return specification
+        end
+
+        f:setposition(offset)
+
+        local entries = readcardinal2()
+        if not entries or entries == 0 then
+            f:close()
+            specification.error = "empty tiff ifd"
+            return specification
+        end
+
+        -- read multi-value tag entries stored elsewhere in the file
+
+        local function read_cardinal_array(value,kind,count)
+            local wide  = kind == 4
+            local total = count * (wide and 4 or 2)
+            local list  = { }
+            if total <= 4 then
+                -- packed inline inside the 4-byte value/offset field
+                if count == 1 then
+                    if wide then
+                        list[1] = value
+                    elseif littleendian then
+                        list[1] = value & 0xFFFF
+                    else
+                        list[1] = value >> 16
+                    end
+                elseif count == 2 and not wide then
+                    if littleendian then
+                        list[1] =  value        & 0xFFFF
+                        list[2] = (value >> 16) & 0xFFFF
+                    else
+                        list[1] = (value >> 16) & 0xFFFF
+                        list[2] =  value        & 0xFFFF
+                    end
+                else
+                    -- what now
+                end
+            else
+                local position     = f:getposition()
+                local readcardinal = wide and readcardinal4 or readcardinal2
+                f:setposition(value)
+                for j=1,count do
+                    list[j] = readcardinal()
+                end
+                f:setposition(position)
+            end
+            return list
+        end
+
+        local xsize             = 0
+        local ysize             = 0
+        local compression       = 1
+        local photometric       = 0 -- colorspace
+
+        local colormap          = nil
+        local predictor         = 1
+        local data              = nil
+
+        local bits_per_sample   = 1
+        local samples_per_pixel = 1
+        local fill_order        = 1
+        local rows_per_strip    = nil
+        local strip_offsets     = nil
+        local strip_sizes       = nil
+
+        -- tag entries (12 bytes each)
+
+        for i = 1, entries do
+            local tag   = readcardinal2()
+            local kind  = readcardinal2()
+            local count = readcardinal4()
+            local value = readcardinal4()
+
+            if tag == 256 then        -- ImageWidth
+                xsize = value
+            elseif tag == 257 then    -- ImageLength (Height)
+                ysize = value
+            elseif tag == 258 then    -- BitsPerSample
+                bits_per_sample = read_cardinal_array(value,kind,count)
+                bits_per_sample = bits_per_sample[1] or 1
+            elseif tag == 259 then    -- Compression
+                compression = value
+            elseif tag == 262 then    -- PhotometricInterpretation
+                photometric = value
+            elseif tag == 266 then    -- FillOrder
+                fill_order = value
+            elseif tag == 273 then    -- StripOffsets
+                strip_offsets = read_cardinal_array(value,kind,count)
+            elseif tag == 277 then    -- SamplesPerPixel
+                if value > 3 then
+                    value = 3
+                elseif value < 1 then
+                    value = 1
+                end
+                samples_per_pixel = value
+            elseif tag == 278 then    -- RowsPerStrip
+                rows_per_strip = value
+            elseif tag == 279 then    -- StripByteCounts
+                strip_sizes = read_cardinal_array(value,kind,count)
+            elseif tag == 317 then    -- Predictor
+                predictor = value
+            elseif tag == 320 then    -- ColorMap
+                      colormap = { }
+                local size     = 3 * (1 << bits_per_sample)
+                local position = f:getposition()
+                f:setposition(value)
+                for j=1,size do
+                    colormap[j] = readcardinal2()
+                end
+                f:setposition(position)
+            end
+        end
+
+        if datatoo and strip_offsets then
+            local n = #strip_offsets
+            data = { }
+            for i=1,n do
+                local offset = strip_offsets[i]
+                local size   = strip_sizes and strip_sizes[i] or 0
+                local delta  = filesize - offset
+                if offset > 0 and offset < filesize and size > 0 and size <= delta then
+                    f:setposition(offset)
+                    data[#data+1] = f:readstring(size)
+                end
+            end
+        end
+
+        f:close()
+
+        -- specification metadata
+
+        specification.xsize             = xsize
+        specification.ysize             = ysize
+        specification.compression       = compression
+        specification.colorspace        = photometric
+
+        specification.colormap          = colormap
+        specification.predictor         = predictor
+
+        -- these are special and needed for decompression
+
+        specification.bits_per_sample   = bits_per_sample
+        specification.samples_per_pixel = samples_per_pixel
+        specification.fill_order        = fill_order
+        specification.rows_per_strip    = rows_per_strip or height
+
+        -- on demand we also pass the data blob which is an array
+        -- because we need to decompress per slide
+
+        specification.data              = data
+
+        return specification
+    end
+
+end
+
+do
+
     -- 0 = gray               "image b"
     -- 2 = rgb                "image c"
     -- 3 = palette            "image c" + "image i"
@@ -554,10 +778,10 @@ do
         if once then
             for i=1,#t do
                 local l = t[i]
-if l.length then
-                f:setposition(l.offset)
-                t[i] = f:readstring(l.length)
-end
+                if l.length then
+                    f:setposition(l.offset)
+                    t[i] = f:readstring(l.length)
+                end
             end
             local data = concat(t)
             -- t wiped in caller
@@ -566,12 +790,12 @@ end
             local data = { }
             for i=1,#t do
                 local l = t[i]
-if l.length then
-                f:setposition(l.offset)
-                data[i] = f:readstring(l.length)
-else
-                data[i] = l
-end
+                if l.length then
+                    f:setposition(l.offset)
+                    data[i] = f:readstring(l.length)
+                else
+                    data[i] = l
+                end
             end
             return concat(data)
         end

@@ -7,6 +7,8 @@
 
     When the id is "Custom" we assume that embedding is needed.
 
+    A profile is found by its filename, info or id and the first match wins.
+
 -->
 
 <!--
@@ -52,7 +54,7 @@
     <profile>
         <filename>CGATS001Compat-v2-micro.icc</filename>
         <colorspace>CMYK</colorspace>
-        <class>mntr</class>
+        <class>scnr</class>
         <id>Custom</id>
         <info>CMYK CGATS001 Minimal</info>
         <url>https://github.com/saucecontrol/Compact-ICC-Profiles</url>
@@ -79,6 +81,24 @@
         <info>GRAY v2 Minimal</info>
         <url>https://github.com/saucecontrol/Compact-ICC-Profiles</url>
         <outputcondition>small gray profile</outputcondition>
+    </profile>
+
+    <!--
+        A free FOGRA39 profile from https://ctan.org/pkg/colorprofiles that we ship as
+        colo-imp-fogra39l_coated.icc. It comes before the other FOGRA39 ones so that
+        intent=FOGRA39 works out of the box.
+    -->
+
+    <profile>
+        <filename>FOGRA39L_coated.icc</filename>
+        <colorspace>CMYK</colorspace>
+        <class>prtr</class>
+        <id>FOGRA39</id>
+        <info>FOGRA39L Coated</info>
+        <checksum>39eb6a29ff4335f7d0a8899500482fe4</checksum>
+        <version>02200000</version>
+        <url>https://ctan.org/pkg/colorprofiles</url>
+        <outputcondition>Offset printing, according to ISO 12647-2:2004/Amd 1, OFCOM, paper type 1 or 2 = coated art, 115 g/m2, tone value increase curves A (CMY) and B (K)</outputcondition>
     </profile>
 
     <!-- ghostscript profiles -->
@@ -396,6 +416,35 @@
         <checksum>6e3b77d09d3613bc52ba7f63048d4638</checksum>
         <version>2100000</version>
         <url>http://www.color.org</url>
+    </profile>
+
+    <!--
+        The current ECI profiles for ISO 12647-2:2013 (also at www.eci.org). They may be
+        used and embedded but not distributed, so users have to fetch them.
+    -->
+
+    <profile>
+        <filename>PSOcoated_v3.icc</filename>
+        <colorspace>CMYK</colorspace>
+        <class>prtr</class>
+        <id>FOGRA51</id>
+        <info>PSO Coated v3</info>
+        <checksum>2ecf5bdfbd55f6725d15a668afde8a00</checksum>
+        <version>02400000</version>
+        <url>https://registry.color.org/profile-registry/profiles/PSOcoated_v3.icc</url>
+        <outputcondition>Offset printing, according to ISO 12647-2:2013, OFCOM, print substrate 1 = premium coated, fluorescence moderate (8-14 DeltaB according to ISO 15397), 115 g/m2, tone value increase curves A (CMYK)</outputcondition>
+    </profile>
+
+    <profile>
+        <filename>PSOuncoated_v3_FOGRA52.icc</filename>
+        <colorspace>CMYK</colorspace>
+        <class>prtr</class>
+        <id>FOGRA52</id>
+        <info>PSO Uncoated v3 (FOGRA52)</info>
+        <checksum>4779803d9c20610a97325f92202c4568</checksum>
+        <version>02400000</version>
+        <url>https://registry.color.org/profile-registry/profiles/PSOuncoated_v3_FOGRA52.icc</url>
+        <outputcondition>Offset printing, according to ISO 12647-2:2013, OFCOM, print substrate 5 = Wood-free uncoated, fluorescence high (above 14 DeltaB according to ISO 15397), 120 g/m2, tone value increase curves C (CMYK)</outputcondition>
     </profile>
 
     <!--

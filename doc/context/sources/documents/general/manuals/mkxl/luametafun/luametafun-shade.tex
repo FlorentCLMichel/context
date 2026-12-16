@@ -1,4 +1,12 @@
+
 % language=us runpath=texruns:manuals/luametafun
+
+% author    : Hans Hagen (and others when mentioned below)
+% copyright : PRAGMA ADE & ConTeXt Development Team
+% license   : Creative Commons Attribution ShareAlike 4.0 International
+% origin    : the ConTeXt distribution
+% comment   : see mreadme.pdf for details
+% comment   : this also applies to embedded (typeset) files
 
 \environment luametafun-style
 
@@ -8,7 +16,50 @@
 
 \startsection[title={Shading operators}]
 
-{\em see \METAFUN\ manual.}
+The shading operators are explained in the \METAFUN\ manual. They are added to a
+fill, like \type {withcolor}, and here is an overview:
+
+\starttabulate[|T|T|p|]
+\FL
+\BC operator                   \BC argument  \BC meaning \NC \NR
+\ML
+\NC withshademethod            \NC string    \NC \type {linear}, \type {circular}, \type {function}, \type {triangles}, \type {lattice}, \type {coons} or \type {tensor} \NC \NR
+\ML
+\NC withshadevector            \NC pair      \NC two times on the path: where the shade starts and ends (the centers) \NC \NR
+\NC withshadedirection         \NC pair      \NC the same on the bounding box: \type {shadedup}, \type {shadeddown}, \type {shadedleft} or \type {shadedright} \NC \NR
+\NC withshadeorigin            \NC pair      \NC both centers \NC \NR
+\NC withshadecenter            \NC pair      \NC the first center, from the middle of the box in fractions of half its width and height \NC \NR
+\NC withshadecenterone         \NC pair      \NC the first center \NC \NR
+\NC withshadecentertwo         \NC pair      \NC the second center \NC \NR
+\NC withshadecenterfraction    \NC pair      \NC both centers, in fractions of the box from its lower left corner \NC \NR
+\NC withshadecenteronefraction \NC pair      \NC the first center, idem \NC \NR
+\NC withshadecentertwofraction \NC pair      \NC the second center, idem \NC \NR
+\NC withshaderadius            \NC pair      \NC the radii of the first and the second circle \NC \NR
+\NC withshaderadiusfraction    \NC numeric   \NC the second radius in fractions of half the diagonal of the box, the first one is zero \NC \NR
+\NC withshadefactor            \NC numeric   \NC a factor for both radii, by default 1.2 for a circular shade \NC \NR
+\NC withshadematrix            \NC transform \NC centers and radii in a space of their own that the transform maps onto the shape \NC \NR
+\NC withshadetransform         \NC string    \NC \type {yes} (default): the shade follows the transformations of its path, \type {no}: it doesn't \NC \NR
+\NC withshadetransformation    \NC transform \NC a transform of the shade alone (older) \NC \NR
+\ML
+\NC withshadecolors            \NC colors    \NC the colors at the start and at the end \NC \NR
+\NC shadedinto                 \NC color     \NC as in \type {withcolor red shadedinto green} \NC \NR
+\NC withshadedomain            \NC pair      \NC the values at the start and at the end, by default \type {(0,1)} \NC \NR
+\NC withshadestep              \NC text      \NC one step of a shade with more colors, with a fraction and two colors \NC \NR
+\NC withshadefraction          \NC numeric   \NC where a step ends \NC \NR
+\ML
+\NC withshadecolorlist         \NC colors    \NC the colors of the vertices (or corners) of a mesh \NC \NR
+\NC withshadevalues            \NC numerics  \NC values for the vertices of a mesh, mapped onto the colors over the domain \NC \NR
+\NC withshadefunction          \NC string    \NC the expression in \type {x} and \type {y} of a function shade \NC \NR
+\NC withshaderesolution        \NC numeric   \NC the number of samples of a function in each direction, by default 64 \NC \NR
+\ML
+\NC defineshade                \NC text      \NC \type {defineshade name ...} defines properties that \type {shaded name} applies \NC \NR
+\NC withshade                  \NC numeric   \NC a shade made by \type {define_linear_shade} or \type {define_circular_shade} (older) \NC \NR
+\NC withlinearshade            \NC (a,b,ca,cb)       \NC centers and colors (older) \NC \NR
+\NC withcircularshade          \NC (a,b,ra,rb,ca,cb) \NC centers, radii and colors (older) \NC \NR
+\ML
+\NC shownshadevector           \NC pair      \NC \type {p shownshadevector v} shows where the shade starts and ends, likewise \type {shownshadedirection}, \type {shownshadecenter} and \type {shownshadeorigin} \NC \NR
+\LL
+\stoptabulate
 
 \stopsection
 
@@ -159,12 +210,16 @@ draw lmt_shade [
 Messing with the radius in combination with the previously mentioned domain
 is really trial and error, as seen in \in {figure} [shade:5].
 
+When both radii are given, the second circle has to contain the first one. Here
+the centers are 5cm apart, so the radii have to differ by more than that,
+otherwise the shade becomes a cone and the shape only shows its last color.
+
 \startbuffer[5]
 \startMPcode
 draw lmt_shade [
     path      = fullcircle scaled 5cm,
     domain    = { 0.5, 2.5 },
-    radius    = { 2cm, 6cm },
+    radius    = { 2cm, 8cm },
     direction = "right",
     colors    = { "MyColor3", "MyColor4" },
     trace     = true,
@@ -233,6 +288,224 @@ draw lmt_shade [
 \LL
 \stoptabulate
 
+The alternatives \type {coons}, \type {tensor}, \type {triangles}, \type {lattice}
+and \type {function} are discussed in the next sections; they take these
+parameters:
+
+\starttabulate[|T|T|T|p|]
+\FL
+\BC name       \BC type            \BC default\BC comment \NC \NR
+\ML
+\NC paths      \NC set of paths    \NC        \NC the elements of a mesh \NC \NR
+\NC colors     \NC set of strings  \NC        \NC one per vertex of a mesh without values \NC \NR
+\NC values     \NC set of numerics \NC        \NC one per vertex of a mesh \NC \NR
+\NC function   \NC string          \NC        \NC an expression in \type {x} and \type {y} \NC \NR
+\NC resolution \NC numeric         \NC 64     \NC the number of samples of a function in each direction \NC \NR
+\LL
+\stoptabulate
+
+\stopsection
+
+\startsection[title=Meshes]
+
+Instead of going from one color to another around one or two centers, a shade can
+also be made from pieces that each get their own colors in their corners. \PDF\
+has four such shadings: triangles, a lattice, Coons patches and tensor product
+patches. The path is the mesh: one piece or several pieces combined with \type
+{&&}, and the colors go with the vertices, in the order of the path:
+
+\startbuffer
+\startMPcode
+path p ; p :=
+    (0,0) .. controls (30,-20) and (60,20) .. (90,0)
+    .. controls (110,30) and (70,60) .. (90,90)
+    .. controls (60,110) and (30,70) .. (0,90)
+    .. controls (-20,60) and (20,30) .. cycle ;
+
+fill p scaled 1.5
+    withshademethod "coons"
+    withshadecolorlist (red, blue, yellow, green) ;
+
+fill fulltriangle scaled 4cm shifted (7cm,2cm)
+    withshademethod "triangles"
+    withshadecolorlist (red, green, blue) ;
+
+fill (
+    (0,0) -- (2cm,0) -- (4cm,0) &&
+    (0,2cm) -- (2cm,3cm) -- (4cm,2cm) && cycle
+) shifted (10cm,0)
+    withshademethod "lattice"
+    withshadecolorlist (red, green, blue, blue, green, red) ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer[option=TEX]
+
+A Coons patch is a closed path with four sides, which are the edges of the
+patch, so the boundary can be curved. A triangle is a closed path with three
+sides. A lattice is a series of rows, open paths with the same number of points.
+A tensor patch is a Coons patch followed by an open path with its four inner
+control points, each next to the corner it belongs to. When there are only as
+many colors as the first piece needs, they are used for every piece.
+
+\startlinecorrection \getbuffer \stoplinecorrection
+
+A grid of patches is easily made with a loop. Here the nodes of a grid are moved
+up and down and each gets its own color, so the colors run smoothly over the
+edges between the patches:
+
+\startbuffer
+\startMPcode
+vardef Node (expr i, j) =
+    (i, j + sind(45*i)/3) scaled 1cm
+enddef ;
+vardef Patch (expr i, j) =
+    Node(i,j) -- Node(i+1,j) -- Node(i+1,j+1) -- Node(i,j+1) -- cycle
+enddef ;
+vardef Color (expr i, j) =
+    (i/6, j/3, 1 - i/6)
+enddef ;
+
+fill (for i=0 upto 5 : for j=0 upto 2 : Patch(i,j) && endfor endfor cycle)
+    withshademethod "coons"
+    withshadecolorlist (
+        for i=0 upto 5 : for j=0 upto 2 :
+            if (i > 0) or (j > 0) : , fi
+            Color(i,j), Color(i+1,j), Color(i+1,j+1), Color(i,j+1)
+        endfor endfor
+    ) ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer[option=TEX]
+
+\startlinecorrection \getbuffer \stoplinecorrection
+
+Instead of colors a mesh can get values, which are mapped onto the colors of the
+shade, set with \type {withshadecolors} or \type {withshadestep}, as with the
+other shades. Here \type {withshadedomain} gives the range of the values (the
+default is 0 upto 1):
+
+\startbuffer
+\startMPcode
+vardef Row (expr j) =
+    for i=0 upto 19 : (i,j) -- endfor (20,j)
+enddef ;
+
+fill (for j=0 upto 9 : Row(j) && endfor Row(10) && cycle) scaled 5mm
+    withshademethod "lattice"
+    withshadevalues (
+        for j=0 upto 10 : for i=0 upto 20 :
+            if (i > 0) or (j > 0) : , fi sind(18*i) * cosd(18*j)
+        endfor endfor
+    )
+    withshadedomain (-1,1)
+    withshadestep (withshadefraction .33 withshadecolors (blue,   green))
+    withshadestep (withshadefraction .66 withshadecolors (green,  yellow))
+    withshadestep (withshadefraction 1   withshadecolors (yellow, red)) ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer[option=TEX]
+
+\startlinecorrection \getbuffer \stoplinecorrection
+
+With a spot color (\type {withcolor "MySpot"}, defined with \type
+{\definespotcolor}) the values become tints of that color, from no ink to the
+spot color, and the same is true for the other shades. Problems with a mesh, like
+a piece with the wrong number of sides or too few colors, are reported in the log
+and then nothing is drawn.
+
+The \type {lmt_shade} interface knows these shades too. A mesh of several pieces
+is given as a set of \type {paths}, because a compound path doesn't survive as a
+parameter (and, as with all parameters, a path made with \type {--} has to be in
+parentheses):
+
+\startbuffer
+\startMPcode
+draw lmt_shade [
+    alternative = "coons",
+    paths       = {
+        unitsquare scaled 2cm,
+        unitsquare scaled 2cm shifted (2cm,0)
+    },
+    colors      = { "red", "green", "blue", "yellow" },
+    trace       = true,
+] ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer[option=TEX]
+
+With \type {trace} the edges, control points and vertices are shown:
+
+\startlinecorrection \getbuffer \stoplinecorrection
+
+\stopsection
+
+\startsection[title=Functions]
+
+A shade can also come from a function of \type {x} and \type {y}, which run from 0
+upto 1 over the bounding box of the path. Its values are mapped onto the colors
+like the values of a mesh. The function is an expression that sees the functions
+of \type {xmath}, like \type {sin}, \type {hypot} and \type {pi}, as in the 3D
+code.
+
+\startbuffer
+\startMPcode
+fill fullsquare scaled 4cm
+    withshademethod "function"
+    withshadefunction "sin(2*pi*x) * cos(2*pi*y)"
+    withshadedomain (-1,1)
+    withshadestep (withshadefraction .33 withshadecolors (blue,   green))
+    withshadestep (withshadefraction .66 withshadecolors (green,  yellow))
+    withshadestep (withshadefraction 1   withshadecolors (yellow, red)) ;
+
+fill fullcircle scaled 4cm shifted (5cm,0)
+    withshademethod "function"
+    withshadefunction "hypot(x - .5, y - .5)"
+    withshadedomain (0,.5)
+    withshadecolors (white, darkblue) ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer[option=TEX]
+
+The function is sampled, by default 64 times in each direction, which can be
+changed with \type {withshaderesolution}, and the viewer interpolates between the
+samples.
+
+\startlinecorrection \getbuffer \stoplinecorrection
+
+\stopsection
+
+\startsection[title=Mapping a shade]
+
+A shade follows the transformations that are applied to its path afterwards, also
+rotations and slants. The centers and radii of a shade are given in the
+coordinates of the path, but with \type {withshadematrix} they are given in a
+space of their own that the transform maps onto the shape, after the path has been
+used for clipping. This way a circular shade becomes an ellipse:
+
+\startbuffer
+\startMPcode
+fill fullsquare xyscaled (6cm,3cm)
+    withshademethod "circular"
+    withshadefactor 1
+    withshadeorigin origin
+    withshaderadius (0,1)
+    withshadematrix (identity xyscaled (3cm,1.5cm))
+    withshadecolors (white, darkblue) ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer[option=TEX]
+
+\startlinecorrection \getbuffer \stoplinecorrection
+
+The \SVG\ converter uses this for gradients that are given in fractions of the
+bounding box, which are stretched with the box.
+
 \stopsection
 
 \startsection[title=Patterns]
@@ -286,7 +559,112 @@ the test figures:
 
 \startsection[title=Luminance]
 
-{\em Todo: groups and such.}
+A shade can also control how much of something else is visible. For this we use a
+mask: a graphic whose gray values (its luminance) determine what shows of the
+graphic that is drawn through it. White keeps it, black removes it and a gray
+value $g$ in between has the same effect as \type {withtransparency (1,g)}. This
+is the model of \SVG, where the luminance of a mask becomes the opacity, one minus
+the transparency. Outside the mask nothing shows at all.
+
+The mask and the graphic drawn through it are each turned into a group, which the
+backend handles as one piece. The simplest interface is \type {luminosityshade}:
+it fills a path twice, first with the properties of the mask, then with the
+properties of what we see.
+
+\startbuffer
+\startMPcode
+draw textext("\bfd behind") xsized 7cm withcolor darkgreen ;
+
+draw luminosityshade (fullcircle xyscaled (8cm,3cm))
+    (withshademethod "linear"
+     withshadedirection shadedright
+     withshadecolors (white, black))
+    (withcolor darkred) ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer[option=TEX]
+
+\startlinecorrection \getbuffer \stoplinecorrection
+
+With \type {luminositygroup} the mask and the graphic can be anything, also
+text. In the first graphic below text fades out, in the second one text is the
+mask, so only the letters show the shade. As nothing shows outside the mask, the
+shade has to cover the text, so we use the bounding box of the text.
+
+\startbuffer
+\startMPcode
+picture p ; p := textext("\bfd Fading") xsized 8cm ;
+
+draw luminositygroup
+    (fill boundingbox p
+        withshademethod "linear"
+        withshadedirection shadedright
+        withshadecolors (white, black))
+    (draw p withcolor darkblue) ;
+
+p := textext("\bfd Masking") xsized 8cm ;
+
+draw luminositygroup
+    (draw p withcolor white)
+    (fill boundingbox p
+        withshademethod "linear"
+        withshadedirection shadedright
+        withshadecolors (darkred, darkblue))
+    shifted (0,-3cm) ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer[option=TEX]
+
+\startlinecorrection \getbuffer \stoplinecorrection
+
+Both macros use the mask named \type {default}. A mask can also be registered
+under a name with \type {registerluminositygroup ("name") (...)}, after which the
+next \type {applyluminositygroup ("name") (...)} draws through it.
+
+The \SVG\ converter uses this for gradients with \type {stop-opacity}. The colors
+of the stops become one shade, and their opacities become a second, gray, shade
+with the same geometry, which is the mask. So this gradient:
+
+\startbuffer[svg]
+<svg xmlns="http://www.w3.org/2000/svg" width="227" height="57">
+  <defs>
+    <linearGradient id="fade">
+      <stop offset="0" stop-color="darkred"/>
+      <stop offset="1" stop-color="darkblue" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect width="227" height="57" fill="url(#fade)"/>
+</svg>
+\stopbuffer
+
+\typebuffer[svg][option=XML]
+
+is converted into:
+
+\startbuffer
+\startMPcode
+draw luminosityshade (fullsquare xyscaled (8cm,2cm))
+    (withshademethod "linear"
+     withshadedirection shadedright
+     withshadecolors (1, 0))
+    (withshademethod "linear"
+     withshadedirection shadedright
+     withshadecolors (darkred, darkblue)) ;
+\stopMPcode
+\stopbuffer
+
+\typebuffer[option=TEX]
+
+On the left the \SVG\ gradient, on the right the \METAFUN\ code:
+
+\startlinecorrection
+\startcombination[nx=2,ny=1]
+    {\startMPcode draw lmt_svg [ buffer = "svg" ] ; \stopMPcode} {}
+    {\getbuffer} {}
+\stopcombination
+\stoplinecorrection
 
 \stopsection
 

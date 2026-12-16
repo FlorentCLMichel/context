@@ -39,14 +39,18 @@ my $TeXexec = 0 ;
 my $RawMP   = 1 ;
 my $MetaFun = 0 ;
 my $PassOn  = '' ;
+my $NumberSystem ;
 
-&GetOptions
+GetOptions
   ( "help"    => \$Help  ,
     "rawmp"   => \$RawMP, # option is now default, but keep for compat
     "metafun" => \$MetaFun,
     "passon"  => \$PassOn, # option is ignored, but keep for compat
     "latex"   => \$Latex,
-    "texexec" => \$TeXexec) ;
+    "texexec" => \$TeXexec,
+    "numbersystem=s" => \$NumberSystem) ;
+
+@ARGV = grep { $_ !~ /^--?numbersystem=\s*$/ } @ARGV ;
 
 my $program       = "MPtoPDF 1.4.1" ;
 my $pattern       = "@ARGV" ; # was $ARGV[0]
@@ -100,10 +104,14 @@ if (($pattern eq '')||($Help)) {
     if ($TeXexec) {
       $rest .= " $texexecswitch" ;
     }
+    my $numsys = "" ;
+    if (defined $NumberSystem && $NumberSystem =~ /\S/) {
+      $numsys = "--numbersystem=$NumberSystem" ;
+    }
     if ($MetaFun) {
-      $mpbin = "mpost --progname=mpost --mem=metafun" ;
+      $mpbin = "mpost --progname=mpost $numsys --mem=metafun" ;
     } else {
-      $mpbin = "mpost --mem=mpost" ;
+      $mpbin = "mpost $numsys --mem=mpost" ;
     }
     my $runner = "$mpbin $rest $pattern" ;
     print "\n$program : running '$runner'\n" ;

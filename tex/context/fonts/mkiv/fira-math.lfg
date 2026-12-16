@@ -13,10 +13,10 @@ return {
         },
         tweaks = {
             aftercopying = {
-                presets.moveintegrals        { },
-                presets.moveitalics          { correct = true },
-                presets.wipeanchors          { },
-                presets.wipeitalics          { },
+                presets.moveintegrals { },
+                presets.moveitalics   { correct = true, corners = "balanced", pairs = true },
+                presets.wipeanchors   { },
+                presets.wipeitalics   { },
             },
         },
     },

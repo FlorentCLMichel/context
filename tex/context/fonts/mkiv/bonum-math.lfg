@@ -82,7 +82,7 @@ return {
                 presets.xitsarabic           { rscale  = 1    },
                 presets.fallbacks            { },
                 presets.moveintegrals        { factor  = 1.5  },
-                presets.moveitalics          { correct = true },
+                presets.moveitalics          { correct = true, corners = "balanced", pairs = true },
                 presets.wipeanchors          { },
                 presets.wipeitalics          { },
                 {
@@ -113,26 +113,26 @@ return {
                     list  = {
                         [0x002F]                = { topleft  = -0.2,  bottomright = -0.2  },
                         ["0x002F.variants.*"]   = { topleft  = -0.2,  bottomright = -0.2  },
-                        [0x007D]                = { topright = -0.05, bottomright = -0.05 }, -- right brace variants
-                        ["0x7D.variants.*"]     = { topright = -0.05, bottomright = -0.05 }, -- right brace variants
-                        ["0x7D.parts.top"]      = { topright = -0.15,                     }, -- right brace top
-                        ["0x7D.parts.bottom"]   = {                   bottomright = -0.15 }, -- right brace bottom
-                        [0x0029]                = { topright = -0.15, bottomright = -0.15 }, -- right parenthesis variants
-                        ["0x29.variants.*"]     = { topright = -0.15, bottomright = -0.15 }, -- right parenthesis variants
-                        ["0x29.parts.top"]      = { topright = -0.15,                     }, -- right parenthesis top
-                        ["0x29.parts.bottom"]   = {                   bottomright = -0.15 }, -- right parenthesis bottom
+--                      [0x007D]                = { topright = -0.05, bottomright = -0.05 }, -- right brace variants
+--                      ["0x7D.variants.*"]     = { topright = -0.05, bottomright = -0.05 }, -- right brace variants
+--                      ["0x7D.parts.top"]      = { topright = -0.15,                     }, -- right brace top
+--                      ["0x7D.parts.bottom"]   = {                   bottomright = -0.15 }, -- right brace bottom
+--                      [0x0029]                = { topright = -0.15, bottomright = -0.15 }, -- right parenthesis variants
+--                      ["0x29.variants.*"]     = { topright = -0.15, bottomright = -0.15 }, -- right parenthesis variants
+--                      ["0x29.parts.top"]      = { topright = -0.15,                     }, -- right parenthesis top
+--                      ["0x29.parts.bottom"]   = {                   bottomright = -0.15 }, -- right parenthesis bottom
                         [0x221A]                = { topright =  0.2,  bottomright =  0.2  }, -- radical
                         ["0x221A.variants.*"]   = { topright =  0.2,  bottomright =  0.2  },
                         ["0x221A.parts.top"]    = { topright =  0.2,                      },
                         ["0x221A.parts.bottom"] = {                   bottomright =  0.2  },
-                        [0x27E9]                = { topright = -0.1,  bottomright = -0.1  }, -- angle
-                        ["0x27E9.variants.*"]   = { topright = -0.2,  bottomright = -0.2  },
-                        [0x27EB]                = { topright = -0.1,  bottomright = -0.1  },
-                        ["0x27EB.variants.*"]   = { topright = -0.2,  bottomright = -0.2  },
+--                      [0x27E9]                = { topright = -0.1,  bottomright = -0.1  }, -- angle
+--                      ["0x27E9.variants.*"]   = { topright = -0.2,  bottomright = -0.2  },
+--                      [0x27EB]                = { topright = -0.1,  bottomright = -0.1  },
+--                      ["0x27EB.variants.*"]   = { topright = -0.2,  bottomright = -0.2  },
                         --
-                        [0x1D465]               = { bottomright = -0.05 }, -- italic x (ic is too large)
-                        [0x00393]               = { bottomright = -0.30 }, -- upright Gamma
-                        [0x1D43F]               = { bottomright =  0.01 }, -- upright L
+--                      [0x1D465]               = { bottomright = -0.05 }, -- italic x (ic is too large)
+--                      [0x00393]               = { bottomright = -0.30 }, -- upright Gamma
+--                      [0x1D43F]               = { bottomright =  0.01 }, -- upright L
                         ["0x222B.parts.bottom"] = { bottomright = -0.20 }, -- int
                         ["0x222C.parts.bottom"] = { bottomright = -0.15 }, -- iint
                         ["0x222D.parts.bottom"] = { bottomright = -0.10 }, -- iiint
@@ -229,13 +229,13 @@ return {
                         [0x1D44B] = { left = -.05, right = -.05 }, -- italic X
                     },
                 },
-                {
-                    -- The v could have a bit more sidebearing
-                    tweak = "dimensions",
-                    list  = {
-                        ["0x1D463"] = { width = 1.075, }, -- italic v
-                    },
-                },
+             -- {
+             --     -- The v could have a bit more sidebearing
+             --     tweak = "dimensions",
+             --     list  = {
+             --         ["0x1D463"] = { width = 1.075, }, -- italic v
+             --     },
+             -- },
                 {
                     tweak = "addprivates",
                 },
@@ -268,40 +268,39 @@ return {
                     list  = { [0x3D] = { squeeze = .85, yoffset = .0975 } }
                 },
                 {
-                    -- Do we need these in the future?
-                    -- Maybe a more general setup?
-                    -- Maybe "reset llx"
+                    -- The pairs with f and j are measured now (pairs of moveitalics); a pair
+                    -- here would win over the measured one.
                     tweak = "kernpairs",
                     list = {
-                        [mathematics.tweaks.subsets.acenorsuvxz] = {
-                            [0x1D453] = -.1, -- f
-                            [0x1D457] = -.1, -- j
-                        },
-                        [mathematics.tweaks.subsets.bhklt] = {
-                            [0x1D453] = -.1, -- f
-                            [0x1D457] = -.1, -- j
-                        },
-                        [mathematics.tweaks.subsets.d] = {
-                            [0x1D453] = -.075, -- f
-                            [0x1D457] = -.075, -- j
-                        },
-                        [mathematics.tweaks.subsets.f] = {
-                            -- [mathematics.tweaks.subsets.aceimnorsuvwxz] = -.05,
-                            [mathematics.tweaks.subsets.gjqy] = -.15,
-                            [0x1D453] = -.2, -- ff
-                        },
-                        [mathematics.tweaks.subsets.i] = {
-                            [0x1D453] = -.2, -- f
-                            [0x1D457] = -.2, -- j
-                        },
-                        [mathematics.tweaks.subsets.mw] = {
-                            [0x1D453] = -.05, -- f
-                            [0x1D457] = -.05, -- j
-                        },
-                        [mathematics.tweaks.subsets.p] = {
-                            [0x1D453] = -.05, -- f
-                            [0x1D457] = -.05, -- j
-                        },
+                     -- [mathematics.tweaks.subsets.acenorsuvxz] = {
+                     --     [0x1D453] = -.1, -- f
+                     --     [0x1D457] = -.1, -- j
+                     -- },
+                     -- [mathematics.tweaks.subsets.bhklt] = {
+                     --     [0x1D453] = -.1, -- f
+                     --     [0x1D457] = -.1, -- j
+                     -- },
+                     -- [mathematics.tweaks.subsets.d] = {
+                     --     [0x1D453] = -.075, -- f
+                     --     [0x1D457] = -.075, -- j
+                     -- },
+                     -- [mathematics.tweaks.subsets.f] = {
+                     --     -- [mathematics.tweaks.subsets.aceimnorsuvwxz] = -.05,
+                     --     [mathematics.tweaks.subsets.gjqy] = -.15,
+                     --     [0x1D453] = -.2, -- ff
+                     -- },
+                     -- [mathematics.tweaks.subsets.i] = {
+                     --     [0x1D453] = -.2, -- f
+                     --     [0x1D457] = -.2, -- j
+                     -- },
+                     -- [mathematics.tweaks.subsets.mw] = {
+                     --     [0x1D453] = -.05, -- f
+                     --     [0x1D457] = -.05, -- j
+                     -- },
+                     -- [mathematics.tweaks.subsets.p] = {
+                     --     [0x1D453] = -.05, -- f
+                     --     [0x1D457] = -.05, -- j
+                     -- },
                         [0x1D45F] = { -- r
                             [0x1D460] = -.1, -- s
                         },

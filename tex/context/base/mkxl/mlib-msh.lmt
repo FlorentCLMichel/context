@@ -213,6 +213,11 @@ contour.show        = contourshow
 -- local newbytemap  = mp.newbytemap
 -- local fillbytemap = mp.fillbytemap
 
+local f_shade <const> = formatting("MpMs%s")
+local f_sh    <const> = formatting("/%s sh")
+
+local nofshades = 0
+
 local function mesh_convert(current,kind)
 
     local state = current.substate or current.state or { }
@@ -289,7 +294,65 @@ local function mesh_convert(current,kind)
     n = n + 1 ; t[n] = formatted(f_line,line)
     n = n + 1 ; t[n] = formatted(f_cm,rx,0,0,ry,tx,ty)
 
-    if granularity == 0 then
+    if kind == "gouraud" and (granularity == 3 or granularity == 4) then
+
+        -- One shading (type 4) for all elements, so every vertex gets its own color and the
+        -- viewer blends them, instead of one color (the average) per element. A quad becomes
+        -- two triangles. The values of the vertices go beyond those of the averages (vmin and
+        -- vmax), so we map them over their own range.
+        --
+        -- Like the other kinds (rg) the colors are rgb, whatever the color model of the
+        -- document; to be extended when needed.
+
+        local elements = meshtotable(list)
+        local corners  = granularity == 3 and { 1, 2, 3 } or { 1, 2, 3, 1, 3, 4 }
+        local coords   = { }
+        local colors   = { }
+        local nx       = 0
+        local nc       = 0
+        local zmin     = false
+        local zmax     = false
+
+        for p=1,#points do
+            local x, y, z = vectorgetrow(points,p)
+            if not zmin or z < zmin then zmin = z end
+            if not zmax or z > zmax then zmax = z end
+        end
+
+        local zdelta = zmax and zmax - zmin or 0
+
+        for i=first,last do
+            local e = elements[i]
+            if e and e[1] > 0 and (not hash or not hash[i] or keep[i]) then -- quad lists have empty slots
+                for j=1,#corners do
+                    local x, y, c = vectorgetrow(points,e[corners[j]])
+                    if zdelta ~= 0 then
+                        c = (c - zmin) / zdelta
+                    end
+                    local r, g, b = color(c,i)
+                    coords[nx+1], coords[nx+2] = x, y
+                    colors[nc+1], colors[nc+2], colors[nc+3] = r, g, b
+                    nx = nx + 2
+                    nc = nc + 3
+                end
+            end
+        end
+
+        if nx > 0 then
+            nofshades = nofshades + 1
+            local name = formatted(f_shade,nofshades)
+            lpdf.meshshade {
+                name       = name,
+                type       = 4,
+                points     = coords,
+                colors     = colors,
+                components = 3,
+                colorspace = "DeviceRGB",
+            }
+            n = n + 1 ; t[n] = formatted(f_sh,name)
+        end
+
+    elseif granularity == 0 then
 
         for i=1,#points do
          -- if not hash or not hash[i] or keep[i] then

@@ -1,5 +1,4 @@
-
-local kerns = {}
+local kerns                 = { }
 mathematics.tweaks.kernsets = kerns
 
 local punctuation = table.setmetatableindex(function(t,k)
@@ -169,6 +168,8 @@ return {
                     return {
                         tweak   = "moveitalics",
                         correct = parameters.correct,
+                        corners = parameters.corners,
+                        pairs   = parameters.pairs,
                         list    = (parameters.all and "all") or (parameters.letters and "letters") or {
                             --
                             "lowercasenormal",

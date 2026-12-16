@@ -1,5 +1,12 @@
 % language=en runpath=texruns:manuals/beyond
 
+% author    : Hans Hagen & Mikael Sundqvist
+% copyright : PRAGMA ADE & ConTeXt Development Team
+% license   : Creative Commons Attribution ShareAlike 4.0 International
+% origin    : the ConTeXt distribution
+% comment   : see mreadme.pdf for details
+% comment   : this also applies to embedded (typeset) files
+
 % \justimageoffset 1ES
 % \justimages
 
@@ -1773,9 +1780,9 @@ are not kept, except for the demerits, but those are recalculated as we go.
 When we add more passes we don't know in advance what is the final pass, but we
 need one because in the end we must have a result. We could of course always add
 a final one automatically but then we might just as well take the last one
-anyway. The multiple pass mechanism will always do the regular pretolerance and
-tolerance passes but we can set the values in a par pass definition. We have two
-situations:
+anyway. The multiple pass mechanism either starts with the regular pretolerance
+and tolerance passes, or lets par passes take their place, in which case we can
+set the values in a par pass definition. We have two situations:
 
 \startitemize[n,packed]
   \startitem

@@ -140,8 +140,7 @@ excursion-en.pdf             documents/general/manuals/mkxl/excursion-en.pdf
 little-context-book.pdf      documents/general/manuals/mkxl/little-context-book.pdf
 luametafun.pdf               documents/general/manuals/mkxl/luametafun.pdf
 luametatex.pdf               documents/general/manuals/mkxl/luametatex.pdf
-mathincontext-paper.pdf      documents/general/manuals/mkxl/mathincontext-paper.pdf
-mathincontext-screen.pdf     documents/general/manuals/mkxl/mathincontext-screen.pdf
+mathincontext.pdf            documents/general/manuals/mkxl/mathincontext.pdf
 moretocome.pdf               documents/general/manuals/mkxl/moretocome.pdf
 mwe.pdf                      documents/general/manuals/mkxl/mwe.pdf
 ontarget.pdf                 documents/general/manuals/mkxl/ontarget.pdf

@@ -1,0 +1,50 @@
+-- ideeën copiën beïnvloeden continuüm coöperatie
+
+local lpegmatch   = lpeg.match
+
+local find        = string.find
+local gsub        = string.gsub
+local onlyascii   = string.onlyascii
+
+local hyphenate   = languages.hyphenate
+
+local replacer = lpeg.replacer {
+    ["-ä"] = "{-}{a}{ä}", -- [S0]
+    ["-ë"] = "{-}{e}{ë}", -- [S0]
+    ["-ï"] = "{-}{i}{ï}", -- [S0]
+    ["-ö"] = "{-}{o}{ö}", -- [S0]
+    ["-ü"] = "{-}{u}{ü}", -- [S0]
+}
+
+local checker = (
+    lpeg.utfchartabletopattern { "ä", "ë", "ï", "ö", "ü" } + lpeg.P(1)
+)^1
+
+local treated = { }
+
+local function checkcompound(word)
+    local result = treated[word]
+    if result == nil then
+        if onlyascii(word) then
+            result = false
+        elseif lpegmatch(checker,word) then
+            local broken = hyphenate("nl",word) -- ,2,2)
+            result = lpegmatch(replacer,broken)
+            treated[word] = result
+         -- print(word,broken,result)
+        else
+            result = false
+        end
+    end
+    return result
+end
+
+return {
+    name      = "dutch",
+    version   = "1.00",
+    author    = "Hans",
+    copyright = "ConTeXt development team",
+    options   = {
+        { experiments = checkcompound },
+    },
+}

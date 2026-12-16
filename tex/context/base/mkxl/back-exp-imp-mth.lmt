@@ -300,16 +300,19 @@ do
 
 --     ," ",nbsp
 
+    -- a list, so that ": " is tried before ":" (a hash has no fixed order, and when
+    -- ":" came first a ": " got an extra nbsp in some runs and not in others)
+
     local replacer = lpeg.replacer {
-        [", "] = ",".. mbsp,
-        [". "] = ".".. mbsp,
-        [": "] = ":".. mbsp,
-        ["; "] = ";".. mbsp,
-        [","]  = ",".. mbsp,
-        ["."]  = ".".. mbsp,
-        [":"]  = ":".. mbsp,
-        [";"]  = ";".. mbsp,
-        [" "]  =       nbsp,
+        { ", ", ",".. mbsp },
+        { ". ", ".".. mbsp },
+        { ": ", ":".. mbsp },
+        { "; ", ";".. mbsp },
+        { ",",  ",".. mbsp },
+        { ".",  ".".. mbsp },
+        { ":",  ":".. mbsp },
+        { ";",  ";".. mbsp },
+        { " ",        nbsp },
     }
 
 

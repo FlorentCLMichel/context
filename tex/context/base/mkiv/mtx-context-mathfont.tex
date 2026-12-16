@@ -1,0 +1,2220 @@
+% nofruns=1
+%D \module
+%D   [       file=mtx-context-mathfont,
+%D        version=2026.12.10,
+%D          title=\CONTEXT\ Math Font Analysis,
+%D       subtitle=Goodie Checkup,
+%D         author={Hans Hagen, Mikael Sundqvist &    Claude},
+%D           date=\currentdate,
+%D      copyright={PRAGMA ADE \& \CONTEXT\ Development Team}]
+%C
+%C This module is part of the \CONTEXT\ macro||package and is
+%C therefore copyrighted by \PRAGMA. See mreadme.pdf for
+%C details.
+
+% The following code is a byproduct of the track Mikael and Hans started early December 2026 as
+% part of the Identfy project. Using Claude we went through several iterations and many fonts
+% were tested. We could use code that evolved when we dealt with expansion, protrusion and
+% character kerning. After we were done, we let Claude combine the tests (that in the meantime
+% resulted in more than 1300 files in the work tree) into the setup below. When we run into a
+% new math font we can runs tests and let the code generate the (likely few) exceptions that
+% we need to add to the goodie file.
+%
+% Only corner kerns inter-character kerns are handled. We decided after some experiments that
+% it made no sense to automate top and bottom anchors, specific corrections to dimensions,
+% margins and some more.
+%
+% Because we do these projects in the reference \CONTEXT\ tree it can use code that is can
+% locate that does similar things. There is no real reason to cleanup and optimize, at least
+% not now.
+
+% begin help
+%
+% usage: context --extra=mathfont [options]
+%
+% --mathfont=name : a math typeface, as in \setupbodyfont (stixtwo, pagella, ...; default modern)
+% --mathfile=name : or a math font file (an otf, also one that is not installed), with
+% --goodie=name   : its goodie (default generic-math, the starting point for a new font)
+% --quick         : italic Latin, digits and italic Greek only, seconds instead of minutes
+% --compare=name  : the data file of an earlier run, for a font that was updated
+% --pairkerns     : letters set one after the other, as the font is made and as used
+% --sidebearings  : the side bearings of the alphabets, as the font is made and as used
+% --corners       : formulas with scripts, as the font is made and as used
+%
+% example: context --extra=mathfont --mathfont=stixtwo
+%          context --extra=mathfont --mathfont=stixtwo --pairkerns --sidebearings --corners
+%
+% fonts  : modern  concrete  [newcomputermodern]  [mlmodern]
+%          bonum  pagella  schola  termes  xcharter  euleroverpagella
+%          dejavu  plex
+%          pennstander  [somerville]
+%          kpfonts  erewhon
+%          ebgaramond
+%          [fira]  [gfsneohellenic]
+%          [cambria]  [lucidaot]
+%          [libertinus]  stixtwo
+%
+% end help
+
+% Checking a math font (11 Dec 2026) as ConTeXt uses it: with its goodie and the corner kerns and
+% kern pairs measured from the shapes. In three parts:
+%
+%   test run  the font is loaded (measured once, then from the cache) and two sets of pairs are
+%             measured from the ink of their glyphs (the rows of the corner kerns):
+%             scripts  every nucleus with every script, typeset (sub, super, pre, both; also in
+%                      script size and cramped): the least white between nucleus and script
+%             letters  every two letters (and digits) of an alphabet that follow each other,
+%                      placed as the engine places them (the width and the kern pair)
+%   see odds  the PDF: page 1 has the font, what is measured, the counts and what to do; then the
+%             pairs that come closest, at 24pt with their boxes
+%   patch     mtx-context-mathfont-<font>-fixes.lua: a pair closer than 0.005 em gets a kern
+%             that keeps 0.010 em: a kerns tweak (the corner of the nucleus) to merge into the
+%             goodie, and a kernpairs tweak (the two letters) with its entries commented, to take
+%             what looks right (such pairs are often so in the font as made); empty when nothing
+%             clashes
+%
+% The corner kerns and kern pairs as used go to mtx-context-mathfont-<font>-<version>-data.lua,
+% which --compare takes after an update of the font.
+%
+% What to run when:
+%
+%   a new math font   a typescript and a goodie (start from generic-math.lfg), then the check;
+%                     merge the kerns tweak into the goodie and run it again until no script
+%                     clashes, and look at the letters; page 1 also has the white of two italic n
+%                     against the x-height (the goodies of the fonts under 0.2 have pairs = 0.75)
+%   an updated font   the check with --compare=<the data file of the old version>: what changed,
+%                     and what clashes now (without --compare it compares with the run before)
+%   a font designer   --mathfile=<the otf>, with --goodie=<its goodie> when there is one; --quick
+%                     while working, the whole check at the end; two letters that clash as used
+%                     are best fixed in the font (side bearings, italic correction)
+%   a curious user    --mathfont=<name>
+%
+% The whole check takes some minutes (STIX Two: 1.8 million pairs of nucleus and script in about
+% 8 minutes, 66 thousand pairs of letters in 10 seconds), --quick some seconds. The tests in
+% ../tests are the explorations that this check comes from; its scripts are those of
+% corner-clash-stats.tex with the modes more, upright, scriptsize, cramped and both.
+%
+% The examples (--pairkerns, --sidebearings, --corners, also together) are pages of those tests
+% for the font, instead of the check: a row font has the font as it is made (the -nt typeface of
+% --mathfont, which most have, or --mathfile without its goodie), a row used the font as ConTeXt
+% uses it (the goodie, the corner kerns, the kern pairs). They take some seconds.
+
+\input mtx-context-common.tex
+
+% \setuppapersize[A4]
+% \setuplayout[backspace=15mm,width=middle,topspace=10mm,header=0pt,footer=8mm,height=middle]
+% \setupwhitespace[medium]
+
+\startluacode
+    local arguments = document.arguments
+    token.setmacro("mathcheckfile",arguments.mathfile or "")
+    token.setmacro("mathcheckgoodie",arguments.goodie or "generic-math")
+    token.setmacro("mathcheckbodyfont",arguments.mathfile and "mathcheck" or arguments.mathfont or "modern")
+    token.setmacro("mathcheckname",arguments.mathfile and file.nameonly(arguments.mathfile) or arguments.mathfont or "modern")
+    token.setmacro("mathcheckntbodyfont",arguments.mathfile and "mathcheck-nt" or (arguments.mathfont or "modern") .. "-nt")
+    local examples = { }
+    for i, name in ipairs { "pairkerns", "sidebearings", "corners" } do
+        if arguments[name] then
+            examples[#examples+1] = name
+        end
+    end
+    token.setmacro("mathcheckexamples",table.concat(examples,","))
+\stopluacode
+
+% a math font file gets a typeface of its own, with Latin Modern for the text, and one without
+% its goodie for the examples
+
+\starttypescript [math] [mathcheck] [name]
+    \definefontsynonym [MathRoman] [file:\mathcheckfile] [features={math\mathsizesuffix,mathextra},goodies=\mathcheckgoodie]
+\stoptypescript
+
+\starttypescript [mathcheck]
+    \definetypeface [mathcheck] [rm] [serif] [modern]    [default]
+    \definetypeface [mathcheck] [mm] [math]  [mathcheck] [default]
+\stoptypescript
+
+\starttypescript [math] [mathcheck-nt] [name]
+    \definefontsynonym [MathRoman] [file:\mathcheckfile] [features={math\mathsizesuffix,mathextra}]
+\stoptypescript
+
+\starttypescript [mathcheck-nt]
+    \definetypeface [mathcheck-nt] [rm] [serif] [modern]       [default]
+    \definetypeface [mathcheck-nt] [mm] [math]  [mathcheck-nt] [default]
+\stoptypescript
+
+\setupbodyfont[\mathcheckbodyfont,10pt]
+
+\setupfootertexts[math font check: \mathcheckname][page \pagenumber]
+
+% the examples are pages of the tests, landscape
+
+\doifsomething{\mathcheckexamples}
+  {\setuppapersize[A4,landscape]
+   \setuplayout[backspace=10mm,width=middle,topspace=8mm,height=middle,header=0pt,footer=6mm]
+   \setupwhitespace[small]
+   \setupfootertexts[math font examples: \mathcheckname][page \pagenumber]}
+
+\newbox \mathcheckbox
+\newtoks\mathchecktoks
+
+\mathchecktoks{\global\setbox\mathcheckbox\hbox{\mathcheckformula}}
+
+\def\mathcheckform#1{\global\setbox\mathcheckbox\hpack{\im{#1}}}
+
+% a glyph and two glyphs with a kern, by slot (no math alphabets in between), at 24pt
+
+\def\mathcheckglyph#1%
+  {{\setfontid\mathcheckfont\relax\glyphscale\mathcheckscale\relax\showglyphs\char#1\relax}}
+
+\def\mathcheckpair#1#2#3%
+  {{\setfontid\mathcheckfont\relax\glyphscale\mathcheckscale\relax\showglyphs\char#1\relax\kern#3sp\char#2\relax}}
+
+% a glyph for the side bearings (--sidebearings): red its ink (#2, #3), gray the box of the view
+% (#4, #5), blue the other one (#6, #7), from the origin of the typeset box in thousandths of an
+% em; below lsb and rsb of the view (#8)
+
+\newbox  \mathchecksidebox
+\newbox  \mathchecksidetext
+\newdimen\mathchecksidewidth
+
+\def\mathchecksidesize{28pt}
+\def\mathchecksideat#1{\dimexpr\mathchecksidesize*#1/1000\relax}
+\def\mathchecksiderule#1#2{\color[#1]{\vrule width #2 height \mathchecksideat{850} depth \mathchecksideat{280}}}
+
+\def\mathchecksidecell#1#2#3#4#5#6#7#8%
+  {\setbox\mathchecksidebox\hbox{\switchtobodyfont[\mathchecksidesize]\m{#1}}%
+   \mathchecksidewidth\wd\mathchecksidebox
+   \setbox\mathchecksidebox\hbox
+     {\rlap{\hskip\mathchecksideat{#6}\mathchecksiderule{blue}{.2pt}}%
+      \rlap{\hskip\mathchecksideat{#7}\mathchecksiderule{blue}{.2pt}}%
+      \rlap{\hskip\mathchecksideat{#2}\mathchecksiderule{red}{.3pt}}%
+      \rlap{\hskip\mathchecksideat{#3}\mathchecksiderule{red}{.3pt}}%
+      \rlap{\hskip\mathchecksideat{#4}\mathchecksiderule{middlegray}{.4pt}}%
+      \rlap{\hskip\mathchecksideat{#5}\mathchecksiderule{middlegray}{.4pt}}%
+      \box\mathchecksidebox}%
+   \setbox\mathchecksidetext\hbox{\switchtobodyfont[6pt]#8}%
+   \ifdim\wd\mathchecksidetext>\mathchecksidewidth \mathchecksidewidth\wd\mathchecksidetext \fi
+   \vtop{\hbox to \mathchecksidewidth{\hss\box\mathchecksidebox\hss}\hbox to \mathchecksidewidth{\hss\box\mathchecksidetext\hss}}%
+   \hskip 7pt plus 4pt\relax}
+
+\startluacode
+local check          = { }
+moduledata.mathcheck = check
+
+local nuts              = nodes.nuts
+local tonut             = nuts.tonut
+local getid             = nuts.getid
+local getnext           = nuts.getnext
+local getlist           = nuts.getlist
+local getwhd            = nuts.getwhd
+local getwidth          = nuts.getwidth
+local getkern           = nuts.getkern
+local getshift          = nuts.getshift
+local getfield          = nuts.getfield
+local getfont           = nuts.getfont
+local getchar           = nuts.getchar
+local getcharspec       = nuts.getcharspec
+local getscales         = nuts.getscales
+local getoffsets        = nuts.getoffsets
+local effectiveglue     = nuts.effectiveglue
+local nextnode          = nuts.traversers.node
+local getlistdimensions = nuts.getlistdimensions
+
+local glyph_code        = nodes.nodecodes.glyph
+local hlist_code        = nodes.nodecodes.hlist
+local vlist_code        = nodes.nodecodes.vlist
+local kern_code         = nodes.nodecodes.kern
+local glue_code         = nodes.nodecodes.glue
+local rule_code         = nodes.nodecodes.rule
+
+local corners           = fonts.rendering.corners
+local fontdata          = fonts.hashes.identifiers
+local fontshapes        = fonts.hashes.shapes
+local fontchars         = fonts.hashes.characters
+
+local gaps              = mathematics.gaps
+
+local abs, sqrt, huge = math.abs, math.sqrt, math.huge
+local floor, ceil     = math.floor, math.ceil
+local min, max        = math.min, math.max
+local round           = math.round
+local formatters      = string.formatters
+local formatted       = string.formatted
+local concat          = table.concat
+local sort            = table.sort
+local sortedhash      = table.sortedhash
+local utfchar         = utf.char
+
+
+local context  = context
+local setmacro = token.setmacro
+local runlocal = tex.runlocal
+local getbox   = tex.getbox
+
+local report   = logs.reporter("mathfont")
+
+-- the limits of the counts (em), the first is a clash, the second the white that a fix keeps,
+-- found in steps of 0.001 em (as in corner-clash-stats.tex)
+
+local limits = { 0.005, 0.010, 0.020 }
+local clash  = limits[1]
+local safe   = limits[2]
+local step   = 0.001
+local quick  = document.arguments.quick
+local em
+
+-- The glyphs of a box with the origin of each (x, y up), in scaled points, walked as the
+-- backend does: a box can be shifted and, with its geometry, offset.
+
+local walkh, walkv
+
+walkh = function(head,x,y,list,parent)
+    for n, id in nextnode, head do
+        if id == glyph_code then
+            local xo, yo = getoffsets(n)
+            list[#list+1] = { n, x + xo, y + yo }
+            x = x + getwidth(n)
+        elseif id == hlist_code or id == vlist_code then
+            local w, h, d, s, l = getlistdimensions(n)
+            local xo, yo = getoffsets(n)
+            if id == hlist_code then
+                walkh(l,x+xo,y-s+yo,list,n)
+            else
+                walkv(l,x+xo,y-s+yo,h,list,n)
+            end
+            x = x + w
+        elseif id == kern_code then
+            x = x + getkern(n)
+        elseif id == glue_code then
+            x = x + effectiveglue(n,parent)
+        elseif id == rule_code then
+            x = x + getwidth(n)
+        end
+    end
+end
+
+walkv = function(head,x,y,height,list,parent)
+    local top = y + height
+    for n, id in nextnode, head do
+        if id == glyph_code then
+            -- the parts of an extensible can be glyphs in a vertical list
+            local w, h, d = getwhd(n)
+            local xo, yo  = getoffsets(n)
+            top = top - h
+            list[#list+1] = { n, x + xo, top + yo }
+            top = top - d
+        elseif id == hlist_code or id == vlist_code then
+            local w, h, d, s, l = getlistdimensions(n)
+            top = top - h
+            local xo, yo = getoffsets(n)
+            if id == hlist_code then
+                walkh(l,x+s+xo,top+yo,list,n)
+            else
+                walkv(l,x+s+xo,top+yo,h,list,n)
+            end
+            top = top - d
+        elseif id == kern_code then
+            top = top - getkern(n)
+        elseif id == glue_code then
+            top = top - effectiveglue(n,parent)
+        elseif id == rule_code then
+            local w, h, d = getwhd(n)
+            top = top - h - d
+        end
+    end
+end
+
+-- The ink rows of a character of a font, placed in its box as the backend draws it, in font
+-- units of that font (as the corner kerns are measured). A glyph that the font shares between
+-- characters has an index beyond the glyphs of the font and the one in the font as dupindex.
+
+local measuring = { target_height = 270, grid = 4, steps = 12, ink_threshold = 0.50 }
+local inkcache  = { }
+
+local function outline(glyphs,index,description)
+    return glyphs and (glyphs[index] or (description and description.index == index and glyphs[description.dupindex]))
+end
+
+local ink
+
+-- The rows of a glyph that is made of others, like the fallback double bar of two bars, as its
+-- commands place them (a char or slot advances by its width), in font units of the font; nil
+-- when it has something else.
+
+local function composed(font,tfm,commands)
+    local factor = tfm.parameters.factor
+    local rows   = { }
+    local stack  = { }
+    local x, y   = 0, 0
+    for i=1,#commands do
+        local command = commands[i]
+        local what    = command[1]
+        if what == "char" or what == "slot" then
+            local f = font
+            local u = command[2]
+            if what == "slot" then
+                local s = tfm.fonts and tfm.fonts[command[2]]
+                f = s and s.id
+                u = command[3]
+                if f == 0 then
+                    f = font
+                end
+            end
+            local r = f and f > 0 and ink(f,u)
+            if not r then
+                return
+            end
+            local scale = r.factor / factor
+            for k=1,#r.rows do
+                local row = r.rows[k]
+                rows[#rows+1] = { y + scale * row[1], x + scale * row[2], x + scale * row[3] }
+            end
+            x = x + (fontchars[f][u].width or 0) / factor
+        elseif what == "left" then
+            x = x - command[2] / factor
+        elseif what == "right" then
+            x = x + command[2] / factor
+        elseif what == "up" then
+            y = y + command[2] / factor
+        elseif what == "down" then
+            y = y - command[2] / factor
+        elseif what == "push" then
+            stack[#stack+1] = { x, y }
+        elseif what == "pop" then
+            x, y = stack[#stack][1], stack[#stack][2]
+            stack[#stack] = nil
+        elseif what == "rule" then
+            local step = 1.35 * tfm.parameters.units / measuring.target_height
+            local w    = command[3] / factor
+            for v=y,y+command[2]/factor,step do
+                rows[#rows+1] = { v, x, x + w }
+            end
+            x = x + w
+        else
+            return
+        end
+    end
+    return rows
+end
+
+ink = function(font,char)
+    local key = font * 0x200000 + char
+    local r   = inkcache[key]
+    if r == nil then
+        r = false
+        local tfm = fontdata[font]
+        local c   = tfm.characters[char]
+        if c then
+            local glyph, units, frame
+            local commands = c.commands
+            if not commands then
+                local shapes = fontshapes[font]
+                glyph = c.index and shapes and outline(shapes.glyphs,c.index,tfm.descriptions[char])
+                units = 1
+                frame = tfm.parameters.units
+            elseif #commands == 1 and commands[1][1] == "slot" then
+                local f  = tfm.fonts and tfm.fonts[commands[1][2]]
+                local id = f and f.id
+                if id and id > 0 then
+                    local chr = fontchars[id][commands[1][3]]
+                    local shp = chr and chr.index and fontshapes[id]
+                    glyph = shp and outline(shp.glyphs,chr.index,fontdata[id].descriptions[commands[1][3]])
+                    units = fontdata[id].parameters.factor / tfm.parameters.factor
+                    frame = fontdata[id].parameters.units
+                end
+            end
+            if glyph then
+                -- the frame of a letter, or more for a taller glyph (a fence), with as many pixels
+                -- per unit
+                local factor = tfm.parameters.factor
+                local effect = c.effect
+                local bbox   = glyph.boundingbox
+                local lo     = min(- 0.35 * frame,bbox and bbox[2] or 0)
+                local hi     = max(frame,bbox and bbox[4] or 0)
+                local rows   = corners.rows(glyph,{
+                    target_height = math.round(measuring.target_height * (hi - lo) / (1.35 * frame)),
+                    grid          = measuring.grid,
+                    steps         = measuring.steps,
+                    ink_threshold = measuring.ink_threshold,
+                    max_height    = hi,
+                    max_depth     = - lo,
+                })
+               r = {
+                    factor = factor,
+                    rows   = corners.place(rows,{
+                        xoffset = (c.xoffset or 0) / factor,
+                        yoffset = (c.yoffset or 0) / factor,
+                        units   = units,
+                        scale   = c.scale or 1,
+                        extend  = effect and effect.extend  or 1,
+                        squeeze = effect and effect.squeeze or 1,
+                        slant   = effect and effect.slant   or 0,
+                    }),
+                }
+            elseif commands then
+                -- made of other glyphs, like the fallback double bar of two bars
+                local rows = composed(font,tfm,commands)
+                if rows then
+                    r = { factor = tfm.parameters.factor, rows = rows }
+                end
+            end
+        end
+        inkcache[key] = r
+    end
+    return r
+end
+
+-- The rows of a glyph as the engine draws it at its scale: y, left and right, in scaled points
+-- from its origin, by height. They are made once per glyph and scale (a glyph comes in a few
+-- sizes only); the distance adds where the glyphs are.
+
+local scaledcache = { }
+
+local function scaled(n)
+    local s, xs, ys = getscales(n)
+ -- local font = getfont(n)
+ -- local char = getchar(n)
+    local char,
+          font = getcharspec(n)
+    local key  = font * 0x200000 + char
+    local list = scaledcache[key]
+    if not list then
+        list = { }
+        scaledcache[key] = list
+    end
+    local size = (s * 0x10000 + xs) * 0x10000 + ys
+    local rows = list[size]
+    if rows == nil then
+        rows = false
+        local r = ink(font,char)
+        if r then
+            local fs = r.factor * s / 1000000
+            local fx = fs * xs
+            local fy = fs * ys
+            local rr = r.rows
+            rows = { }
+            for i=1,#rr do
+                local row = rr[i]
+                rows[i] = { fy * row[1], fx * row[2], fx * row[3] }
+            end
+            sort(rows,function(a,b) return a[1] < b[1] end)
+        end
+        list[size] = rows
+    end
+    return rows, s
+end
+
+-- The least distance between two inks, per row of b with the rows of a within the window:
+-- the horizontal gap between their spans, or the vertical one when they overlap. The rows are
+-- those of the glyphs, b is moved by dx and dy against a. Both are sorted by height, so the
+-- first row of a not below a row of b minus the window only goes up (it stays at the last row
+-- of a when all are below, as a search would).
+
+local function distance(a,b,window,dx,dy)
+    local best = huge
+    local na   = #a
+    local lo   = 1
+    for i=1,#b do
+        local rb = b[i]
+        local yb = rb[1] + dy
+        local yl = yb - window
+        while lo < na and a[lo][1] < yl do
+            lo = lo + 1
+        end
+        local l = rb[2] + dx
+        local r = rb[3] + dx
+        for j=lo,na do
+            local ra = a[j]
+            local dv = ra[1] - yb
+            if dv > window then
+                break
+            end
+            local dh = l - ra[3]
+            local dz = ra[2] - r
+            if dz > dh then
+                dh = dz
+            end
+            if dh <= 0 then
+                local d = abs(dv)
+                if d < best then
+                    best = d
+                end
+            elseif dh < best then -- else the root is not smaller
+                local d = sqrt(dh*dh + dv*dv)
+                if d < best then
+                    best = d
+                end
+            end
+        end
+    end
+    return best
+end
+
+
+-- The cases of the scripts, those of the clash test: italic Latin, digits, italic Greek and a
+-- few others as nucleus, italic Latin and digits as script, in the four positions (--quick);
+-- else also bold, bold italic, script, fraktur, double-struck, calligraphic, upright Latin, sans
+-- serif and upright Greek capitals, the partial, nabla and increment as nucleus, italic Greek,
+-- upright Latin and sans serif as script, a subscript with a superscript, and all of it with the
+-- nucleus in script size (the superscript of nothing) and in the cramped style. The upright is
+-- as a user types it: mathrm{V} as nucleus, {mathrm{V}} as script. What the font lacks is
+-- left out.
+
+local function cases(font)
+    local chars = fontchars[font]
+    local function range(t,first,last,f)
+        for u=first,last do
+            local s = gaps[u] or u
+            if chars[s] then
+                local c = utfchar(s)
+                t[#t+1] = f and formatted(f,c) or c
+            end
+        end
+        return t
+    end
+    local nuclei    = range(range(range(range({ },0x1D434,0x1D44D),0x1D44E,0x1D467),0x30,0x39),0x1D6FC,0x1D714)
+    local scripts   = range(range(range({ },0x1D434,0x1D44D),0x1D44E,0x1D467),0x30,0x39)
+    local positions = {
+        { name = "sub",    format = "%s _ %s",   corner = "bottomright" },
+        { name = "sup",    format = "%s ^ %s",   corner = "topright"    },
+        { name = "presub", format = "%s ___ %s", corner = "bottomleft",  pre = true },
+        { name = "presup", format = "%s ^^^ %s", corner = "topleft",     pre = true },
+    }
+    local wrappers  = { { name = "", format = "%s" } }
+    nuclei[#nuclei+1] = "]"
+    nuclei[#nuclei+1] = ")"
+    nuclei[#nuclei+1] = "\\int"
+    if not quick then
+        range(nuclei,0x1D400,0x1D433) -- bold
+        range(nuclei,0x1D468,0x1D49B) -- bold italic
+        range(nuclei,0x1D49C,0x1D4CF) -- script
+        range(nuclei,0x1D504,0x1D537) -- fraktur
+        range(nuclei,0x1D538,0x1D56B) -- double-struck
+        range(nuclei,0x41,0x5A,"\\mathcal{%s}") -- calligraphic (private slots)
+        range(nuclei,0x00391,0x003A1) -- upright Greek capitals (0x3A2 is no character)
+        range(nuclei,0x003A3,0x003A9)
+        range(scripts,0x1D6FC,0x1D714) -- italic Greek
+        -- partial and nabla: italic, bold, bold italic, sans serif bold and bold italic; increment
+        local symbols = { 0x1D715, 0x1D6DB, 0x1D74F, 0x1D789, 0x1D7C3, 0x1D6FB, 0x1D6C1, 0x1D735, 0x1D76F, 0x1D7A9, 0x2206 }
+        for i=1,#symbols do
+            range(nuclei,symbols[i],symbols[i])
+        end
+        range(range(nuclei,0x41,0x5A,"\\mathrm{%s}"),0x61,0x7A,"\\mathrm{%s}")
+        range(range(scripts,0x41,0x5A,"{\\mathrm{%s}}"),0x61,0x7A,"{\\mathrm{%s}}")
+        range(nuclei,0x1D5A0,0x1D5D3) -- sans serif
+        range(scripts,0x1D5A0,0x1D5D3)
+        range(nuclei,0x2202,0x2202,"\\mathrm{%s}") -- upright partial and nabla
+        range(nuclei,0x2207,0x2207,"\\mathrm{%s}")
+        positions[5] = { name = "subsup", format = "%s _ %s ^ %s", both = true }
+        wrappers[2]  = { name = "s:", format = "{}^{%s}" }
+        wrappers[3]  = { name = "c:", format = "{\\crampedtextstyle %s}" }
+    end
+    return nuclei, scripts, positions, wrappers
+end
+
+local corner = { sub = "bottomright", sup = "topright" }
+
+-- What a clash asks of the corner of the nucleus that the script meets: the kern that the
+-- engine uses there now, for a top right one the larger of the two on the right when the
+-- superscript reaches below the band (as in texmlist.c), plus how far the script has to go to
+-- keep the safe white, in the units of the font. The list is not in the order of the page (a
+-- prescript comes after the nucleus), so the script goes away from the nucleus by the origins.
+-- Of a built up fence the engine takes the top part for a superscript and the bottom part for a
+-- subscript.
+
+local function needed(kernel,script,a,b,window,d,position)
+    local dx        = script[2] - kernel[1].entry[2]
+    local dy        = script[3] - kernel[1].entry[3]
+    local direction = dx > 0 and 1 or -1
+    local shift     = 0
+    while d < safe * em and shift < em do
+        shift = shift + step * em
+        d     = distance(a,b,window,dx + direction * shift,dy)
+    end
+    if d < safe * em then
+        return -- nothing sensible within an em
+    end
+    local corner = position.corner
+    local top    = corner == "topright" or corner == "topleft"
+    local k      = kernel[1]
+    for i=2,#kernel do
+        local c = kernel[i]
+        if         top and c.rows[#c.rows][1] + c.entry[3] > k.rows[#k.rows][1] + k.entry[3]
+            or not top and c.rows[1]      [1] + c.entry[3] < k.rows[1]      [1] + k.entry[3] then
+            k = c
+        end
+    end
+    local n    = k.entry[1]
+ -- local font = getfont(n)
+ -- local slot = getchar(n)
+    local slot,
+          font = getcharspec(n)
+    local tfm  = fontdata[font]
+    local chr  = tfm.characters[slot]
+    local kern = chr[corner] or 0
+    if corner == "topright" then
+        local m          = script[1]
+        local s, xs, ys  = getscales(m)
+        local char, font = getcharspec(m)
+        local bottom     = script[3] - (fontchars[font][char].depth or 0) * s * ys / 1000000
+        local mp         = tfm.mathparameters
+        local band       = mp.TopRightKernBottom or ((mp.SuperscriptShiftUp or 0) + (mp.SuperscriptBottomMin or 0)) / 2
+        if bottom < band then
+            kern = max(kern,chr.bottomright or 0)
+        end
+    end
+    return { font = font, slot = slot, corner = corner, kern = kern + shift * tfm.parameters.quad / em }
+end
+
+-- The glyphs of a formula: the nucleus are those of the largest scale (a built up fence has
+-- several), with their rows together, the scripts the others, each with its rows.
+
+local function split(list)
+    if #list < 2 then
+        return
+    end
+    local rows   = { }
+    local scales = { }
+    local large  = 1
+    for i=1,#list do
+        local r, s = scaled(list[i][1])
+        if not r then
+            return
+        end
+        rows[i]   = r
+        scales[i] = s
+        if s > scales[large] then
+            large = i
+        end
+    end
+    local kernel  = { }
+    local scripts = { }
+    local nk      = 0
+    local ns      = 0
+    for i=1,#list do
+        local si = scales[i]
+        if si == scales[large] then
+            nk = nk + 1 ; kernel[nk] = { entry = list[i], rows = rows[i], scale = si }
+        else
+            ns = ns + 1 ; scripts[ns] = { entry = list[i], rows = rows[i] }
+        end
+    end
+    if ns == 0 then
+        return
+    end
+    -- the rows of the nucleus are those of its first glyph, others are added where they are
+    local nucleus = kernel[1].rows
+    if nk > 1 then
+        local entry = kernel[1].entry
+        local x = entry[2]
+        local y = entry[3]
+        local n = 0
+        nucleus = { }
+        for k=1,nk do
+            local c  = kernel[k]
+            local e  = c.entry
+            local dx = e[2] - x
+            local dy = e[3] - y
+            local r  = c.rows
+            for i=1,#r do
+                local row = r[i]
+                n = n + 1 ; nucleus[n] = { row[1] + dy, row[2] + dx, row[3] + dx }
+            end
+        end
+        sort(nucleus,function(a,b) return a[1] < b[1] end)
+    end
+    return nucleus, kernel, scripts
+end
+
+
+-- The scripts: every formula typeset in a box that is walked, the least distance between the
+-- ink of the nucleus and that of each script, and the fix of a clash (see needed).
+
+local n_getbox    = nuts.getbox
+local expandmacro = token.expandmacro
+
+local emwidths    = fonts.hashes.emwidths
+
+local madename    = table.setmetatableindex(function(t1,k1)
+    local v1 = table.setmetatableindex(function(t2,k2)
+        local v2 = k1 .. k2
+        t2[k2] = v2
+        return v2
+    end)
+    t1[k1] = v1
+    return v1
+end)
+
+local function scriptpairs(font)
+    local nuclei, scripts, positions, wrappers = cases(font)
+    local results = { }
+    local names   = { }
+    local rounds  = #wrappers * #positions
+    report("scripts: %i nuclei with %i scripts in %i rounds, this might take a while",#nuclei,#scripts,rounds)
+    io.flush()
+    local mathcheckbox = tex.getcount("mathcheckbox")
+    for w=1,#wrappers do
+        local wrapper = wrappers[w]
+        local wformat = wrapper.format
+        local wnames  = madename[wrapper.name]
+        for p=1,#positions do
+            local position = positions[p]
+            local pformat  = position.format
+            local clock    = os.clock()
+            local done     = #results
+            for i=1,#nuclei do
+                local nucleus = nuclei[i]
+                for j=1,#scripts do
+                    local script  = scripts[j]
+                    local formula = formatted(pformat,nucleus,script,script)
+                    formula = formatted(wformat,formula)
+                 -- setmacro("mathcheckformula","\\m{" .. formula .. "}")
+                 -- runlocal("mathchecktoks")
+                    expandmacro("mathcheckform",true,formula)
+                    local list = { nil, nil }
+                 -- walkh(getlist(tonut(getbox("mathcheckbox"))),0,0,list)
+                    walkh(getlist(n_getbox(mathcheckbox)),0,0,list)
+                    local a, kernel, found = split(list)
+                    if a and (#found == 1 or (position.both and #found == 2)) then
+                        local first = kernel[1]
+                        local entry = first.entry
+                        local n     = entry[1]
+                        local x     = entry[2] -- the origin of the rows of the nucleus
+                        local y     = entry[3]
+--                        em = fontdata[getfont(n)].parameters.quad * kernel[1].scale / 1000
+                        em = emwidths[getfont(n)] * first.scale / 1000
+                        local window = 0.05 * em
+                        for k=1,#found do
+                            local script = found[k]
+                            local where  = position
+                            if position.both then
+                                -- the higher one is the superscript
+                                local first  = found[1]
+                                local second = found[2]
+                                local s = first.entry[3] > second.entry[3] and first or second
+                             -- s = s == script and "sup" or "sub"
+                             -- where = {
+                             --     name   = "subsup-" .. s,
+                             --     corner = corner[s]
+                             -- }
+                                if s == script then
+                                    where = {
+                                        name   = "subsup-sup",
+                                        corner = corner["sup"]
+                                    }
+                                else
+                                    where = {
+                                        name   = "subsup-sub",
+                                        corner = corner["sub"]
+                                    }
+                                end
+                            end
+                         -- local name = wrappername .. wherename
+                            local name = wnames[where.name]
+                            if not names[name] then -- could move in wnames
+                                names[name] = true
+                                names[#names+1] = name
+                            end
+                            local entry = script.entry
+                            local rows  = script.rows
+                            local d     = distance(a,rows,window,entry[2] - x,entry[3] - y)
+                            results[#results+1] = {
+                                formula  = formula,
+                                position = name,
+                                distance = d / em,
+                                fix      = d < clash * em and needed(kernel,entry,a,rows,window,d,where) or nil,
+                            }
+                        end
+                    end
+                end
+            end
+            report("scripts: round %i of %i (%s%s), %i pairs in %0.1f seconds",(w-1)*#positions+p,rounds,wrapper.name,position.name,#results-done,os.clock()-clock)
+            io.flush()
+        end
+    end
+    sort(results,function(a,b) return a.distance < b.distance end)
+    return results, names
+end
+
+-- The letters: every two letters (and digits) of an alphabet, placed as the engine places two
+-- characters that follow each other (the second at the width of the first plus their kern pair),
+-- and the least distance between their inks, in font units. The first four alphabets are the
+-- groups of the measured kern pairs (math-act.lmt), each with its n (the white of two n is t).
+
+local alphabets = {
+    { "italic",        0x1D45B, { 0x1D434, 0x1D467 }, { 0x1D6E2, 0x1D71B }, { 0x30, 0x39 } },
+    { "upright",       0x0006E, { 0x00041, 0x0005A }, { 0x00061, 0x0007A }, { 0x391, 0x3A9 }, { 0x3B1, 0x3C9 }, { 0x30, 0x39 } },
+    { "bold",          0x1D427, { 0x1D400, 0x1D433 }, { 0x1D6A8, 0x1D6E1 }, { 0x1D7CE, 0x1D7D7 } },
+    { "bold italic",   0x1D48F, { 0x1D468, 0x1D49B }, { 0x1D71C, 0x1D755 }, { 0x1D7CE, 0x1D7D7 } },
+    { "sans",          0x1D5C7, { 0x1D5A0, 0x1D5D3 } },
+    { "script",        0x1D4C3, { 0x1D49C, 0x1D4CF } },
+    { "fraktur",       0x1D52B, { 0x1D504, 0x1D537 } },
+    { "double-struck", 0x1D55F, { 0x1D538, 0x1D56B } },
+}
+
+local function letterrows(font,slot) -- by height
+    local r = ink(font,slot)
+    if r and not r.sorted then
+        sort(r.rows,function(a,b) return a[1] < b[1] end)
+        r.sorted = true
+    end
+    return r and #r.rows > 0 and r.rows
+end
+
+-- The white of two n as the kern pairs measure it (math-act.lmt): the least horizontal white
+-- between rows of the same hundredth of an em or a neighbouring one, here n placed at its width.
+
+local function white(font,n)
+    local rows  = letterrows(font,n)
+    local size  = fontdata[font].parameters.units / 100
+    local bins  = { }
+    local best  = huge
+    local width = fontchars[font][n].width / fontdata[font].parameters.factor
+    for i=1,rows and #rows or 0 do
+        local r = rows[i]
+        local k = floor(r[1] / size)
+        local b = bins[k]
+        if b then
+            b[1] = min(b[1],r[2])
+            b[2] = max(b[2],r[3])
+        else
+            bins[k] = { r[2], r[3] }
+        end
+    end
+    for k, a in next, bins do
+        for j=k-1,k+1 do
+            local b = bins[j]
+            if b then
+                best = min(best,width - a[2] + b[1])
+            end
+        end
+    end
+    return best / fontdata[font].parameters.units
+end
+
+local function letterpairs(font)
+    local tfm     = fontdata[font]
+    local chars   = tfm.characters
+    local factor  = tfm.parameters.factor
+    local units   = tfm.parameters.units
+    local window  = 0.05 * units
+    local results = { }
+    local names   = { }
+    local whites  = { }
+    local function kern(a,b)
+        local k = chars[a].kerns
+        return (k and k[b] or 0) / factor
+    end
+    local function gap(a,b,shift)
+        return distance(letterrows(font,a),letterrows(font,b),window,chars[a].width / factor + kern(a,b) + (shift or 0),0)
+    end
+    for g=1,quick and 1 or #alphabets do
+        local alphabet = alphabets[g]
+        local name     = alphabet[1]
+        local list     = { }
+        for i=3,#alphabet do
+            local a = alphabet[i]
+            for u=a[1],a[2] do
+                local s = gaps[u] or u
+                if chars[s] and letterrows(font,s) then
+                    list[#list+1] = s
+                end
+            end
+        end
+        if #list > 0 then
+            names[#names+1] = name
+            local a = alphabet[2]
+            local n = gaps[a] or a
+            whites[name] = chars[n] and letterrows(font,n) and white(font,n)
+            for i=1,#list do
+                local a = list[i]
+                for j=1,#list do
+                    local b = list[j]
+                    local d = gap(a,b)
+                    local r = { first = a, second = b, alphabet = name, distance = d / units }
+                    if d < clash * units then
+                        -- the kern pair that keeps the safe white
+                        local shift = 0
+                        while d < safe * units and shift < units do
+                            shift = shift + step * units
+                            d     = gap(a,b,shift)
+                        end
+                        if d >= safe * units then
+                            r.fix = kern(a,b) + shift
+                        end
+                    end
+                    results[#results+1] = r
+                end
+            end
+        end
+    end
+    sort(results,function(a,b) return a.distance < b.distance end)
+    return results, names, whites
+end
+
+local function xheight(font) -- the top of the ink of the italic x
+    local rows = letterrows(font,gaps[0x1D465] or 0x1D465)
+    local top  = 0
+    for i=1,rows and #rows or 0 do
+        top = max(top,rows[i][1])
+    end
+    return top / fontdata[font].parameters.units
+end
+
+-- per position or alphabet and in all: how many come closer than each limit
+
+local function counted(results,field)
+    local counts = { }
+    for i=1,#results do
+        local r = results[i]
+        for k=1,#limits do
+            if r.distance < limits[k] then
+                local key = r[field] .. k
+                counts[key] = (counts[key] or 0) + 1
+                counts[k]   = (counts[k]   or 0) + 1
+            end
+        end
+    end
+    return counts
+end
+
+-- The fixes of the scripts, a kerns tweak for the goodie: per nucleus the corners that clash,
+-- each with the largest kern its clashes ask for, as a fraction of the width rounded up (the
+-- tweak skips a zero), and as a comment the closest pair and the number of pairs.
+
+local order = { "topleft", "topright", "bottomleft", "bottomright" }
+
+-- A goodie names a glyph without a slot of its own by its character: the size variants and
+-- parts of a fence as 0x29.variants.2 and 0x29.parts.top, a glyph in script size as
+-- 0x1D45E.smaller, the way the kerns tweak knows them (not from the private slots that get a
+-- number when the font loads).
+
+local function goodiekeys(tfm)
+    local keys  = { }
+    local chars = tfm.characters
+    for u, chr in sortedhash(chars) do
+        if u < 0xF0000 or u >= 0x100000 then
+            if chr.smaller then
+                keys[chr.smaller] = keys[chr.smaller] or formatted("0x%X.smaller",u)
+            end
+            if chr.next then
+                local c = chr
+                local i = 0
+                while c.next and chars[c.next] do
+                    i = i + 1
+                    keys[c.next] = keys[c.next] or formatted("0x%X.variants.%i",u,i)
+                    c = chars[c.next]
+                end
+                local p = c.parts
+                if p then
+                    keys[p[#p].glyph] = keys[p[#p].glyph] or formatted("0x%X.parts.top",u)
+                    keys[p[1].glyph]  = keys[p[1].glyph]  or formatted("0x%X.parts.bottom",u)
+                end
+            end
+        end
+    end
+    return keys
+end
+
+
+local function scriptfixes(results)
+    local slots = { }
+    local tfm   = nil
+    for i=1,#results do -- the closest first
+        local r = results[i]
+        local f = r.fix
+        if f then
+            local s = slots[f.slot] or { }
+            local c = s[f.corner]
+            if c then
+                c.count = c.count + 1
+                c.kern  = max(c.kern,f.kern)
+            else
+                s[f.corner] = { formula = r.formula, distance = r.distance, kern = f.kern, count = 1 }
+            end
+            slots[f.slot] = s
+            tfm = fontdata[f.font]
+        end
+    end
+    local fixes = { }
+    local lines = { }
+    local keys  = tfm and goodiekeys(tfm)
+    for slot, s in sortedhash(slots) do
+        local chr    = tfm.characters[slot]
+        local quad   = tfm.parameters.quad
+        local values = { }
+        local notes  = { }
+        for i=1,#order do
+            local corner = order[i]
+            local c      = s[corner]
+            if c then
+                local value = ceil(1000 * c.kern / chr.width) / 1000
+                if value == 0 then
+                    value = 0.001
+                end
+                values[#values+1] = formatted("%s = %.3f",corner,value)
+                notes[#notes+1]   = formatted("%s %.4f em (%i %s)",c.formula,c.distance,c.count,c.count == 1 and "pair" or "pairs")
+                fixes[#fixes+1]   = { formula = c.formula, corner = corner, count = c.count, old = (chr[corner] or 0) / quad, new = value * chr.width / quad }
+            end
+        end
+        local key = keys[slot] and formatted('["%s"]',keys[slot]) or formatted("[0x%05X]",slot)
+        lines[#lines+1] = formatted("            %s = { %s }, -- %s",key,concat(values,", "),concat(notes,"; "))
+    end
+    return fixes, lines
+end
+
+-- The fixes of the letters, a kernpairs tweak for the goodie: per first letter the ones after it
+-- that clash, with the kern that keeps the safe white as a fraction of the width of the first (as
+-- used), rounded up, and as a comment the pair and how close it came.
+
+local function letterfixes(results,font)
+    local tfm    = fontdata[font]
+    local chars  = tfm.characters
+    local factor = tfm.parameters.factor
+    local units  = tfm.parameters.units
+    local firsts = { }
+    local fixes  = { }
+    for i=1,#results do
+        local r = results[i]
+        if r.fix then
+            local first  = r.first
+            local second = r.second
+            local width  = chars[first].width / factor
+            local value  = ceil(1000 * r.fix / width) / 1000
+            local kerns  = chars[first].kerns
+            local f      = firsts[first]
+            if not f then
+                f = { values = { }, notes = { } }
+                firsts[first] = f
+            end
+            f.values[#f.values+1] = formatted("[0x%05X] = %.3f",second,value)
+            f.notes[#f.notes+1]   = formatted("%s%s %.4f em",utfchar(first),utfchar(second),r.distance)
+            fixes[#fixes+1] = {
+                first    = first,
+                second   = second,
+                distance = r.distance,
+                old      = (kerns and kerns[second] or 0) / factor / units,
+                new      = value * width / units,
+            }
+        end
+    end
+    local lines = { }
+    for first, f in sortedhash(firsts) do
+        lines[#lines+1] = formatted("         -- [0x%05X] = { %s }, -- %s",first,concat(f.values,", "),concat(f.notes,", "))
+    end
+    return fixes, lines
+end
+
+-- The patch: the two tweaks, to merge into the goodie.
+
+local function writepatch(info,scriptlines,letterlines)
+    local key  = type(info.preset) == "string" and info.preset ~= "none" and info.preset or "list"
+    local text = {
+        formatted("-- %s, %s (%s, %s): what to add to the tweaks of %s",tex.jobname,info.name,info.fullname,info.version,info.goodies),
+        "",
+    }
+    if #scriptlines == 0 and #letterlines == 0 then
+        text[#text+1] = formatted("-- Nothing came closer than %.3f em, so there is nothing to add.",clash)
+        text[#text+1] = ""
+        text[#text+1] = "return { }"
+    else
+        text[#text+1] = "return {"
+        if #scriptlines > 0 then
+            text[#text+1] = formatted("    -- A corner of a nucleus that came closer than %.3f em to a script gets the kern (a",clash)
+            text[#text+1] = formatted("    -- fraction of the width) that keeps %.3f em.",safe)
+            if key == "list" then
+                text[#text+1] = "    -- Without corner kerns: at the end of the aftercopying tweaks, where the width is final."
+            else
+                text[#text+1] = formatted("    -- The measurement of %s applies these after its own kerns, so the tweak can stand",key)
+                text[#text+1] = "    -- anywhere in the tweaks, or the set can go into a kerns tweak of the goodie."
+            end
+            text[#text+1] = "    {"
+            text[#text+1] = '        tweak    = "kerns",'
+            text[#text+1] = formatted("        %-8s = {",key)
+            for i=1,#scriptlines do
+                text[#text+1] = scriptlines[i]
+            end
+            text[#text+1] = "        },"
+            text[#text+1] = "    },"
+        end
+        if #letterlines > 0 then
+            text[#text+1] = formatted("    -- Two letters that came closer than %.3f em, with the kern pair (a fraction of the width",clash)
+            text[#text+1] = formatted("    -- of the first) that keeps %.3f em, commented: take those that look right (under Letters in",safe)
+            text[#text+1] = "    -- the check), a font that is being made is better fixed itself. A kernpairs tweak wins over"
+            text[#text+1] = "    -- the measured pairs; it goes after presets.moveitalics, where the width is as used."
+            text[#text+1] = "    {"
+            text[#text+1] = '        tweak = "kernpairs",'
+            text[#text+1] = "        list  = {"
+            for i=1,#letterlines do
+                text[#text+1] = letterlines[i]
+            end
+            text[#text+1] = "        },"
+            text[#text+1] = "    },"
+        end
+        text[#text+1] = "}"
+    end
+    io.savedata(info.fixfile,concat(text,"\n") .. "\n")
+end
+
+-- The corner kerns and kern pairs as used, in thousandths of an em, per character (a slot that a
+-- tweak adds by its name), and what differs from an earlier run by 0.005 em or more.
+
+local function fontdump(font)
+    local tfm   = fontdata[font]
+    local quad  = tfm.parameters.quad
+    local named = table.swapped(fonts.helpers.sharedprivates or { })
+    local kerns = { }
+    local plist = { }
+    local function key(slot)
+        return slot < 0xF0000 and slot or named[slot]
+    end
+    local function value(v)
+        return round(1000 * (v or 0) / quad)
+    end
+    for slot, c in next, tfm.characters do
+        local k = key(slot)
+        if k then
+            if c.topleft or c.topright or c.bottomleft or c.bottomright then
+                kerns[k] = { value(c.topleft), value(c.topright), value(c.bottomleft), value(c.bottomright) }
+            end
+            if c.kerns then
+                local p = { }
+                for s, v in next, c.kerns do
+                    local ks = key(s)
+                    if ks then
+                        p[ks] = value(v)
+                    end
+                end
+                plist[k] = p
+            end
+        end
+    end
+    return { kerns = kerns, pairs = plist }
+end
+
+local function differences(old,new)
+    local list = { }
+    local zero = { 0, 0, 0, 0 }
+    for k in next, table.merged(old.kerns,new.kerns) do
+        local o, n = old.kerns[k] or zero, new.kerns[k] or zero
+        for i=1,4 do
+            if abs(o[i] - n[i]) >= 5 then
+                list[#list+1] = { key = k, what = order[i], old = o[i], new = n[i] }
+            end
+        end
+    end
+    local corners = #list
+    for k in next, table.merged(old.pairs,new.pairs) do
+        local o, n = old.pairs[k] or { }, new.pairs[k] or { }
+        for s in next, table.merged(o,n) do
+            if abs((o[s] or 0) - (n[s] or 0)) >= 5 then
+                list[#list+1] = { key = k, second = s, old = o[s] or 0, new = n[s] or 0 }
+            end
+        end
+    end
+    sort(list,function(a,b) return abs(a.new - a.old) > abs(b.new - b.old) end)
+    return list, corners, #list - corners
+end
+
+-- The run: the font is that of a formula.
+
+function check.run()
+    setmacro("mathcheckformula","\\m{x}")
+    runlocal("mathchecktoks")
+    local list = { }
+    walkh(getlist(tonut(getbox("mathcheckbox"))),0,0,list)
+    local font = list[1] and getfont(list[1][1])
+    if not font then
+        return
+    end
+    local tfm      = fontdata[font]
+    local props    = tfm.properties or { }
+    local shared   = tfm.shared
+    local metadata = shared and shared.rawdata and shared.rawdata.metadata or { }
+    local features = tfm.specification and tfm.specification.features and tfm.specification.features.normal or { }
+    local mathfile = document.arguments.mathfile
+    local info     = {
+        font     = font,
+        name     = mathfile and file.nameonly(mathfile) or document.arguments.mathfont or "modern",
+        fullname = props.fullname or "?",
+        filename = file.basename(props.filename or "?"),
+        version  = metadata.version or "?",
+        goodies  = features.goodies and (string.gsub(features.goodies,"[^, ]+","%0.lfg")) or "none",
+        preset   = tfm.cornerkerns,
+        pairs    = tfm.cornerpairs,
+        glyphs   = 0,
+        kerns    = 0,
+    }
+    for slot, c in next, tfm.characters do
+        if c.topleft or c.topright or c.bottomleft or c.bottomright then
+            info.glyphs = info.glyphs + 1
+        end
+        if c.kerns then
+            info.kerns = info.kerns + table.count(c.kerns)
+        end
+    end
+    local version = string.match(info.version,"%d[%d%.]*") or "0"
+    info.fixfile  = formatted("%s-%s-fixes.lua",tex.jobname,info.name)
+    info.datafile = formatted("%s-%s-%s-data.lua",tex.jobname,info.name,version)
+    info.previous = formatted("%s-%s-%s-data-previous.lua",tex.jobname,info.name,version)
+    -- test run
+    local clock = os.clock()
+    info.scripts, info.positions = scriptpairs(font)
+    info.scripttime = os.clock() - clock
+    clock = os.clock()
+    info.letters, info.alphabets, info.whites = letterpairs(font)
+    info.lettertime   = os.clock() - clock
+    report("letters: %i pairs in %0.1f seconds",#info.letters,info.lettertime)
+    info.xheight      = xheight(font)
+    info.scriptcounts = counted(info.scripts,"position")
+    info.lettercounts = counted(info.letters,"alphabet")
+    -- patch
+    local scriptlines, letterlines
+    info.scriptfixed, scriptlines = scriptfixes(info.scripts)
+    info.letterfixed, letterlines = letterfixes(info.letters,font)
+    writepatch(info,scriptlines,letterlines)
+    -- the data, with what changed since the run before or since the one asked for; the data of
+    -- the run before is kept
+    local data = fontdump(font)
+    if lfs.isfile(info.datafile) then
+        os.remove(info.previous)
+        os.rename(info.datafile,info.previous)
+    end
+    local compare = document.arguments.compare or (lfs.isfile(info.previous) and info.previous)
+    local old     = compare and table.load(compare)
+    if old and old.kerns and old.pairs then
+        info.compared = compare
+        info.differences, info.differentkerns, info.differentpairs = differences(old,data)
+    end
+    io.savedata(info.datafile,table.serialize(data,true))
+    report("patch %a, data %a",info.fixfile,info.datafile)
+    check.info = info
+end
+
+-- See odds: the pages.
+
+local function header(...)
+    context.NC()
+    for i=1,select("#",...) do
+        context.bold((select(i,...)))
+        context.NC()
+    end
+    context.NR()
+end
+
+local function below(k)
+    return formatted("< %.3f em",limits[k])
+end
+
+local function shown(key) -- a character of the data by slot, or by name
+    local slot = key
+    if type(key) == "string" then
+        slot = fonts.helpers.privateslot(key) -- nil when this run has no such glyph
+    end
+    if slot then
+        context.mathcheckglyph(slot)
+    else
+        context.type(key)
+    end
+end
+
+local function pages()
+    local info   = check.info
+    local tfm    = fontdata[info.font]
+    local scale  = round(24 * 65536 * 1000 / tfm.parameters.size)
+    local sc, lc = info.scriptcounts, info.lettercounts
+    local w      = info.whites
+    setmacro("mathcheckfont",tostring(info.font))
+    setmacro("mathcheckscale",tostring(scale))
+    -- test run
+    context.startsubject { title = formatted("Math font check: %s",info.name) }
+    context.starttabulate { "|l|p|" }
+    context.NC() context("font") context.NC() context.verbatim(formatted("%s, %s, %s",info.fullname,info.filename,info.version)) context.NC() context.NR()
+    context.NC() context("goodie") context.NC() context.verbatim(info.goodies) context.NC() context.NR()
+    context.NC() context("corner kerns") context.NC() context("%i glyphs, preset %s",info.glyphs,info.preset or "none") context.NC() context.NR()
+    context.NC() context("kern pairs") context.NC() context("%i, pairs = %s",info.kerns,tostring(info.pairs or "none")) context.NC() context.NR()
+    local t = { }
+    for i=1,#info.alphabets do
+        local name = info.alphabets[i]
+        if w[name] then
+            t[#t+1] = formatted("%s %.3f",name,w[name])
+        end
+    end
+    context.NC() context("white of two n") context.NC() context("%s em",concat(t,", ")) context.NC() context.NR()
+    context.NC() context("x-height") context.NC() context("%.3f em (the ink of the italic x); the white of two italic n is %.2f of it",info.xheight,(w.italic or 0) / info.xheight) context.NC() context.NR()
+    context.NC() context("scripts") context.NC() context("%i pairs of nucleus and script in %.0f seconds; closer than %.3f, %.3f, %.3f em: %i, %i, %i",#info.scripts,info.scripttime,limits[1],limits[2],limits[3],sc[1] or 0,sc[2] or 0,sc[3] or 0) context.NC() context.NR()
+    context.NC() context("letters") context.NC() context("%i pairs of letters in %.0f seconds; closer than %.3f, %.3f, %.3f em: %i, %i, %i",#info.letters,info.lettertime,limits[1],limits[2],limits[3],lc[1] or 0,lc[2] or 0,lc[3] or 0) context.NC() context.NR()
+    if info.compared then
+        context.NC() context("compared with") context.NC() context.type(info.compared) context(": %i corner kerns and %i kern pairs differ by 0.005 em or more",info.differentkerns,info.differentpairs) context.NC() context.NR()
+    end
+    context.stoptabulate()
+    context.stopsubject()
+    -- what to do
+    context.startsubject { title = "What to do" }
+    context.startitemize { "packed" }
+    context.startitem()
+    if #info.scriptfixed > 0 then
+        context("%i corners of nuclei come closer than %.3f em to a script (see Scripts). The kerns tweak in ",#info.scriptfixed,clash)
+        context.type(info.fixfile)
+        context(" keeps %.3f em: merge it into the goodie and run the check again.",safe)
+    else
+        context("No script comes closer than %.3f em to its nucleus.",clash)
+    end
+    context.stopitem()
+    context.startitem()
+    if #info.letterfixed > 0 then
+        context("%i pairs of letters come closer than %.3f em (see Letters). The kernpairs tweak in ",#info.letterfixed,clash)
+        context.type(info.fixfile)
+        context(" has them with a kern pair that keeps %.3f em, commented: take those that look right; a font that is being made is better fixed itself.",safe)
+    else
+        context("No two letters come closer than %.3f em.",clash)
+    end
+    context.stopitem()
+    context.startitem()
+    context("The white of two italic n is %.2f of the x-height. The goodies of the fonts under 0.2 (STIX Two, Termes, Libertinus) have pairs = 0.75, the others pairs = true.",(w.italic or 0) / info.xheight)
+    context.stopitem()
+    if info.compared then
+        context.startitem()
+        if #info.differences > 0 then
+            context("Against the run of ")
+            context.type(info.compared)
+            context(" %i corner kerns and %i kern pairs differ by 0.005 em or more (see What changed).",info.differentkerns,info.differentpairs)
+        else
+            context("Nothing differs from the run of ")
+            context.type(info.compared)
+            context(".")
+        end
+        context.stopitem()
+    end
+    context.startitem()
+    context("The corner kerns and kern pairs as used are in ")
+    context.type(info.datafile)
+    context(" (the one of the run before in ")
+    context.type(info.previous)
+    context("), to compare with after an update of the font.")
+    context.stopitem()
+    context.stopitemize()
+    context.stopsubject()
+    -- see odds: the scripts
+    context.page()
+    context.startsubject { title = "Scripts" }
+    context("Every nucleus with every script, typeset: the least white between their inks. Closer than %.3f em is a clash, and the corner of the nucleus gets a kern that keeps %.3f em.",clash,safe)
+    context.par()
+    context.starttabulate { "|l|r|r|r|" }
+    header("position",below(1),below(2),below(3))
+    for _, name in ipairs(info.positions) do
+        context.NC() context(name) context.NC() context(sc[name.."1"] or 0) context.NC() context(sc[name.."2"] or 0) context.NC() context(sc[name.."3"] or 0) context.NC() context.NR()
+    end
+    context.stoptabulate()
+    if #info.scriptfixed > 0 then
+        context.starttabulate { "|l|l|r|r|r|" }
+        header("clash","corner","kern","fix","pairs")
+        for i=1,#info.scriptfixed do
+            local f = info.scriptfixed[i]
+            context.NC() context("{\\switchtobodyfont[24pt]\\showglyphs\\m{%s}}",f.formula)
+            context.NC() context(f.corner)
+            context.NC() context("%.3f em",f.old)
+            context.NC() context("%.3f em",f.new)
+            context.NC() context(f.count)
+            context.NC() context.NR()
+        end
+        context.stoptabulate()
+    end
+    context.starttabulate { "|l|r|l|" }
+    header("closest","white","position")
+    for i=1,min(20,#info.scripts) do
+        local r = info.scripts[i]
+        context.NC() context("{\\switchtobodyfont[24pt]\\showglyphs\\m{%s}}",r.formula)
+        context.NC() context("%.3f em",r.distance)
+        context.NC() context(r.position)
+        context.NC() context.NR()
+    end
+    context.stoptabulate()
+    context.stopsubject()
+    -- see odds: the letters
+    context.page()
+    context.startsubject { title = "Letters" }
+    context("Every two letters (and digits) of an alphabet that follow each other, placed as the engine places them: the second at the width of the first plus their kern pair. Closer than %.3f em is a clash, and the pair gets a kern that keeps %.3f em.",clash,safe)
+    context.par()
+    context.starttabulate { "|l|r|r|r|r|" }
+    header("alphabet","two n",below(1),below(2),below(3))
+    for _, name in ipairs(info.alphabets) do
+        context.NC() context(name) context.NC() context(w[name] and formatted("%.3f em",w[name]) or "")
+        context.NC() context(lc[name.."1"] or 0) context.NC() context(lc[name.."2"] or 0) context.NC() context(lc[name.."3"] or 0) context.NC() context.NR()
+    end
+    context.stoptabulate()
+    local quad = tfm.parameters.quad
+    if #info.letterfixed > 0 then
+        if #info.letterfixed > 40 then
+            context("The closest 40 of the %i clashes (all are in the patch):",#info.letterfixed)
+            context.par()
+        end
+        context.starttabulate { "|l|l|r|r|r|" }
+        header("clash","fixed","white","kern","fix")
+        for i=1,min(40,#info.letterfixed) do
+            local f = info.letterfixed[i]
+            context.NC() context.mathcheckpair(f.first,f.second,round(f.old * quad * scale / 1000))
+            context.NC() context.mathcheckpair(f.first,f.second,round(f.new * quad * scale / 1000))
+            context.NC() context("%.3f em",f.distance)
+            context.NC() context("%.3f em",f.old)
+            context.NC() context("%.3f em",f.new)
+            context.NC() context.NR()
+        end
+        context.stoptabulate()
+    end
+    context.starttabulate { "|l|r|r|l|" }
+    header("closest","white","kern","alphabet")
+    for i=1,min(20,#info.letters) do
+        local r = info.letters[i]
+        local k = tfm.characters[r.first].kerns
+        k = k and k[r.second] or 0
+        context.NC() context.mathcheckpair(r.first,r.second,round(k * scale / 1000))
+        context.NC() context("%.3f em",r.distance)
+        context.NC() context("%.3f em",k / quad)
+        context.NC() context(r.alphabet)
+        context.NC() context.NR()
+    end
+    context.stoptabulate()
+    context.stopsubject()
+    -- see odds: what changed
+    if info.compared and #info.differences > 0 then
+        context.page()
+        context.startsubject { title = "What changed" }
+        context("Against the run of ")
+        context.type(info.compared)
+        context(", in thousandths of an em, the largest first.")
+        context.par()
+        context.starttabulate { "|l|l|r|r|" }
+        header("","","before","now")
+        for i=1,min(40,#info.differences) do
+            local d = info.differences[i]
+            context.NC() shown(d.key)
+            if d.second then
+                shown(d.second)
+                context.NC() context("kern pair")
+            else
+                context.NC() context(d.what)
+            end
+            context.NC() context(d.old)
+            context.NC() context(d.new)
+            context.NC() context.NR()
+        end
+        context.stoptabulate()
+        context.stopsubject()
+    end
+end
+
+function check.pages()
+    if check.info then
+        pages()
+    else
+        context("There is no math font to check.")
+    end
+end
+
+-- Examples: pages of the tests that this check comes from (../tests), for the font of the
+-- check: --pairkerns (pairkerns.tex), --sidebearings (sidebearings.tex) and --corners
+-- (corner-fonts.tex, corner-tune.tex, corner-clashes.tex). A row font has the font as it is
+-- made (the -nt typeface), a row used the font as ConTeXt uses it.
+
+local examples = { }
+
+local function exampleform(bodyfont,size,formula)
+    return formatted("\\switchtobodyfont[%s,%s]\\m{%s}",bodyfont,size,formula)
+end
+
+local function examplerows()
+    return {
+        { "font", token.getmacro("mathcheckntbodyfont") },
+        { "used", token.getmacro("mathcheckbodyfont")   },
+    }
+end
+
+local ntnote = "" -- set when there is no -nt typeface
+
+local function ntname()
+    return token.getmacro("mathcheckntbodyfont") .. ntnote
+end
+
+-- The white of two n of the style of a character (italic, upright, bold, bold italic, sans;
+-- Greek takes that of its Latin), as an em, of the font as used.
+
+local nstyles = {
+    { 0x00041, 0x0005A, 0x0006E }, { 0x00061, 0x0007A, 0x0006E }, -- upright
+    { 0x00391, 0x003A9, 0x0006E }, { 0x003B1, 0x003C9, 0x0006E },
+    { 0x1D400, 0x1D433, 0x1D427 }, { 0x1D6A8, 0x1D6E1, 0x1D427 }, -- bold
+    { 0x1D468, 0x1D49B, 0x1D48F }, { 0x1D71C, 0x1D755, 0x1D48F }, -- bold italic
+    { 0x1D5A0, 0x1D5D3, 0x1D5C7 },                                -- sans
+    { 0x1D434, 0x1D467, 0x1D45B }, { 0x1D6E2, 0x1D71B, 0x1D45B }, -- italic
+    { 0x0210E, 0x0210E, 0x1D45B },
+}
+
+local nwhites = { }
+
+local function whiteof(font,u)
+    for i=1,#nstyles do
+        local s = nstyles[i]
+        if u >= s[1] and u <= s[2] then
+            local n = s[3]
+            local w = nwhites[n]
+            if w == nil then
+                w = fontchars[font][n] and letterrows(font,n) and white(font,n) or false
+                nwhites[n] = w
+            end
+            return w
+        end
+    end
+end
+
+-- Letter pairs (pairkerns.tex): samples at 24pt, under each the least white between the inks of
+-- two characters that follow each other on the baseline (or close to it, as a fence on the
+-- axis), as the kern pairs measure it (between rows of the same hundredth of an em or a
+-- neighbouring one), in thousandths of an em, red when one is under half the white of two n of
+-- their style (pairs that touch open to 0.010 em, two letters of a group to half of that white).
+
+local function rowbins(rows,size,dy) -- the ink per row of a hundredth em
+    local bins = { }
+    for i=1,#rows do
+        local r = rows[i]
+        local k = floor((r[1] + dy) / size)
+        local b = bins[k]
+        if b then
+            b[1] = min(b[1],r[2])
+            b[2] = max(b[2],r[3])
+        else
+            bins[k] = { r[2], r[3] }
+        end
+    end
+    return bins
+end
+
+local function rowgap(ra,rb,dx,dy,size)
+    local a, b = rowbins(ra,size,0), rowbins(rb,size,dy)
+    local best
+    for k, x in next, a do
+        for j=k-1,k+1 do
+            local y = b[j]
+            if y then
+                local w = dx + y[1] - x[2]
+                if not best or w < best then
+                    best = w
+                end
+            end
+        end
+    end
+    return best
+end
+
+local function sampletext(sample) -- characters, also as { u, "^{2}" }, and strings
+    local t = { }
+    for i=1,#sample do
+        local item = sample[i]
+        if type(item) == "number" then
+            t[#t+1] = utfchar(item)
+        elseif type(item) == "table" then
+            t[#t+1] = utfchar(item[1]) .. item[2]
+        else
+            t[#t+1] = item
+        end
+    end
+    return concat(t)
+end
+
+local pairlines = { } -- also written to <jobname>-<font>-pairkerns.txt
+
+local function paircell(font,row,bodyfont,sample,width)
+    local text    = sampletext(sample)
+    local formula = exampleform(bodyfont,"24pt",text)
+    setmacro("mathcheckformula",formula)
+    runlocal("mathchecktoks")
+    local list = { }
+    walkh(getlist(tonut(getbox("mathcheckbox"))),0,0,list)
+    local numbers = { }
+    local red     = false
+    for i=2,#list do
+        local a, b   = list[i-1], list[i]
+        local ra, sa = scaled(a[1])
+        local rb, sb = scaled(b[1])
+        if ra and rb and sa == sb then
+            local em = fontdata[getfont(a[1])].parameters.quad * sa / 1000
+            local dy = b[3] - a[3]
+            if abs(dy) < 0.05 * em then
+                local d = rowgap(ra,rb,b[2]-a[2],dy,em/100)
+                if d then
+                    local t = whiteof(font,getchar(a[1])) or whiteof(font,getchar(b[1])) or whiteof(font,0x1D45B)
+                    d = d / em
+                    numbers[#numbers+1] = round(1000*d)
+                    if t and d < t/2 then
+                        red = true
+                    end
+                end
+            end
+        end
+    end
+    local n = concat(numbers," ")
+    pairlines[#pairlines+1] = formatted("%-5s %-24s %s",row,text,n)
+    context("\\dontleavehmode\\vtop{\\hbox to %s{\\hss\\hbox{%s}\\hss}\\hbox to %s{\\hss\\switchtobodyfont[5pt]%s\\hss}}",
+        width,formula,width,red and ("\\color[red]{" .. n .. "}") or n)
+end
+
+local function pairgroup(font,title,samples,width,perline)
+    local rows = examplerows()
+    context.startsubject { title = title }
+    for first=1,#samples,perline do
+        for r=1,#rows do
+            local row = rows[r]
+            context("\\dontleavehmode\\hbox to 16mm{\\switchtobodyfont[7pt]%s\\hss}",row[1])
+            for i=first,min(first+perline-1,#samples) do
+                paircell(font,row[1],row[2],samples[i],width)
+            end
+            context.par()
+        end
+        context.blank { "medium" }
+    end
+    context.stopsubject()
+end
+
+local f, j, i, g, q, y, a, b, d, l, x, p =
+    0x1D453, 0x1D457, 0x1D456, 0x1D454, 0x1D45E, 0x1D466, 0x1D44E, 0x1D44F, 0x1D451, 0x1D459, 0x1D465, 0x1D45D
+
+local function triplets(c)
+    local t = { }
+    for u=0x1D44E,0x1D467 do
+        local v = gaps[u] or u
+        t[#t+1] = { v, c, v }
+    end
+    return t
+end
+
+local products = {
+    { a, f, b }, { f, f }, { i, f, j }, { g, f, g }, { q, f, q }, { y, f, y },
+    { d, f, d }, { l, f, l }, { f, j }, { j, f }, { p, f, p }, { x, f, x },
+    { 0x32, f }, { 0x31, f }, { 0x1D434, f }, { f, 0x1D434 }, { 0x1D447, f }, { f, 0x1D447 },
+    { 0x1D6FC, f, 0x1D6FC }, { 0x1D449, 0x1D44E }, { 0x1D44E, 0x1D449 }, { x, y, 0x1D467 },
+}
+
+local greek = {
+    { 0x1D6FC, 0x1D6FD, 0x1D6FE }, { 0x1D701, 0x1D6FC }, { 0x1D6FD, 0x1D6FC }, { 0x1D6FF, 0x1D6FC },
+    { 0x1D709, 0x1D6FC }, { 0x1D6FC, 0x1D712 }, { 0x1D6FC, 0x1D70C }, { 0x1D6FC, 0x1D707 },
+    { 0x1D702, 0x1D70C }, { 0x1D706, 0x1D707 }, { 0x1D713, 0x1D711 }, { 0x1D712, 0x1D712 },
+}
+
+local contexts = {
+    { { f, "^{2}" }, a }, { a, { f, "_{i}" } }, { a, { f, "'" } }, { a, f, "(", x, ")" },
+    { "(", f, ")" }, { "|", f, "|" }, { "\\hat{" .. utfchar(f) .. "}", a }, { a, "\\hat{" .. utfchar(f) .. "}" },
+    { "\\left(", f, "\\right)" }, { a, f, "^{2}" }, { "2", f, "(", x, ")" }, { "\\mathrm{d}", f },
+}
+
+-- upright f with every upright lowercase letter, bold and sans f with some
+
+local function upright(base,c,list)
+    local t = { }
+    for i=1,#list do
+        local u = base + list[i] - 0x61
+        if base == 0x61 then
+            t[#t+1] = { "\\mathrm{", u, c, u, "}" }
+        else
+            t[#t+1] = { u, c, u }
+        end
+    end
+    return t
+end
+
+local uprightcontexts = {
+    { "\\mathrm{", 0x66, "})" }, { "(\\mathrm{", 0x66, "})" }, { "|\\mathrm{", 0x66, "}|" },
+    { "\\mathrm{", 0x66, "}(x)" }, { "\\mathrm{", 0x66, 0x6C, "}(x)" }, { "\\mathrm{", 0x64, 0x69, 0x66, 0x66, "}" },
+    { "\\mathrm{", { 0x66, "^{2}" }, "}" }, { "\\mathrm{", 0x66, "}+1" }, { "\\mathrm{", 0x66, "}/2" },
+    { "\\hat{\\mathrm{f}}" }, { "\\mathrm{", 0x66, "}\\,\\mathrm{", 0x62, "}" },
+}
+
+-- capitals as a text font kerns them, Latin and Greek given to the slots of a group (A, a, Α, α
+-- of it), wrapped in mathrm for upright
+
+local capitals = {
+    "AVA", "AWA", "AYA", "ATA", "OVO", "OWO", "OYO", "OTO", "LT", "LV", "LW",
+    "LY", "PA", "FA", "RT", "RV", "KO", "TJ", "To", "Ta", "Yo", "Wa",
+}
+
+local greekcapitals = { -- upright as math sets them, lowercase Greek italic (also in mathrm)
+    "ΑΛΑ", "ΑΥΑ", "ΑΤΑ", "ΑΔΑ", "ΟΥΟ", "ΟΤΟ", "ΓΑ", "ΡΑ", "ΤΑ", "ΛΑ", "ΓΟ",
+    "ΤΟ", "Γα", "Τα", "Υο", "Ρα", "Τω", "αΥ", "Δx", "Δt", "Γa", "aΓ",
+}
+
+local function letters(list,upright,bases)
+    bases = bases or (upright and { 0x41, 0x61, 0x391, 0x3B1 } or { 0x1D434, 0x1D44E, 0x1D6E2, 0x1D6FC })
+    local t = { }
+    for i=1,#list do
+        local s = { }
+        for u in string.utfvalues(list[i]) do
+            local v = u
+            if u >= 0x41 and u <= 0x5A then
+                v = bases[1] + u - 0x41
+            elseif u >= 0x61 and u <= 0x7A then
+                v = bases[2] + u - 0x61
+            elseif u >= 0x391 and u <= 0x3A9 then
+                v = bases[3] + u - 0x391
+            elseif u >= 0x3B1 and u <= 0x3C9 then
+                v = bases[4] + u - 0x3B1
+            end
+            s[#s+1] = gaps[v] or v
+        end
+        if upright then
+            table.insert(s,1,"\\mathrm{")
+            s[#s+1] = "}"
+        end
+        t[i] = s
+    end
+    return t
+end
+
+local alllower  = { }
+for u=0x61,0x7A do alllower[#alllower+1] = u end
+local somelower = { 0x61, 0x62, 0x64, 0x66, 0x68, 0x69, 0x6A, 0x6B, 0x6C, 0x6F, 0x74, 0x78, 0x79 }
+
+function examples.pairkerns(font)
+    local function w(u)
+        local t = whiteof(font,u)
+        return t and tostring(round(1000*t)) or "-"
+    end
+    context.startsubject { title = formatted("Letter pairs: %s",token.getmacro("mathcheckname")) }
+    context("Rows: font, the font as it is made (%s); used, as ConTeXt uses it, with the boxes of moveitalics and the kern pairs (measured ones when the goodie asks for them). ",ntname())
+    context("Under each sample the least white between the inks of two characters that follow each other on the baseline, as the kern pairs measure it, in thousandths of an em, red when one is under half the white of two n of their style: italic %s, upright %s, bold %s, bold italic %s, sans %s.",
+        w(0x1D45B),w(0x6E),w(0x1D427),w(0x1D48F),w(0x1D5C7))
+    context.stopsubject()
+    pairgroup(font,"\\m{xfx}",triplets(f),"20mm",13)
+    pairgroup(font,"\\m{xjx}",triplets(j),"20mm",13)
+    context.page()
+    pairgroup(font,"products",products,"24mm",11)
+    pairgroup(font,"greek",greek,"24mm",11)
+    pairgroup(font,"where kern pairs do not apply, or only between some",contexts,"24mm",11)
+    pairgroup(font,"capitals",letters(capitals),"24mm",11)
+    pairgroup(font,"bold italic capitals",letters(capitals,false,{ 0x1D468, 0x1D482, 0x1D71C, 0x1D736 }),"24mm",11)
+    pairgroup(font,"greek capitals",letters(greekcapitals,false,{ 0x1D434, 0x1D44E, 0x391, 0x1D6FC }),"24mm",11)
+    context.page()
+    pairgroup(font,"upright f",upright(0x61,0x66,alllower),"20mm",13)
+    pairgroup(font,"bold f",upright(0x1D41A,0x1D41F,somelower),"20mm",13)
+    pairgroup(font,"sans f",upright(0x1D5BA,0x1D5BF,somelower),"20mm",13)
+    pairgroup(font,"upright f with fences, operators and scripts",uprightcontexts,"24mm",11)
+    pairgroup(font,"upright capitals",letters(capitals,true),"24mm",11)
+    pairgroup(font,"bold capitals",letters(capitals,false,{ 0x1D400, 0x1D41A, 0x1D6A8, 0x1D6C2 }),"24mm",11)
+    pairgroup(font,"greek capitals with upright letters",letters(greekcapitals,true,{ 0x41, 0x61, 0x391, 0x1D6FC }),"24mm",11)
+    io.savedata(formatted("%s-%s-pairkerns.txt",tex.jobname,token.getmacro("mathcheckname")),concat(pairlines,"\n") .. "\n")
+end
+
+-- Side bearings (sidebearings.tex): per glyph of an alphabet the white between its box and its
+-- ink, left and right (negative when the ink sticks out), and the mean white over its body (up
+-- to the x-height for lowercase, else up to the top of its ink); per alphabet the means, how
+-- many sit in the middle (left and right within 20), how many stick out, the outliers (40 or
+-- more from the median) and the white between the inks of two of its glyphs set one after the
+-- other. In thousandths of an em, in two views: font, the font as it is made (its advance and
+-- outline, of the font that has the glyph when the goodie takes an alphabet from another font,
+-- in its em; the italic correction on its own), and used, as ConTeXt uses it after the goodie.
+
+local function sidebearingrange(first,last,skip)
+    local t = { }
+    for u=first,last do
+        if u ~= skip then
+            t[#t+1] = gaps[u] or u
+        end
+    end
+    return t
+end
+
+local sidealphabets = { -- name, slots, lowercase (the body ends at the x-height), as typeset
+    { "italic lowercase",        sidebearingrange(0x1D44E,0x1D467),   true,  "%s"           },
+    { "italic uppercase",        sidebearingrange(0x1D434,0x1D44D),   false, "%s"           },
+    { "upright lowercase",       sidebearingrange(0x61,0x7A),         true,  "\\mathrm{%s}" },
+    { "upright uppercase",       sidebearingrange(0x41,0x5A),         false, "\\mathrm{%s}" },
+    { "bold lowercase",          sidebearingrange(0x1D41A,0x1D433),   true,  "%s"           },
+    { "bold uppercase",          sidebearingrange(0x1D400,0x1D419),   false, "%s"           },
+    { "bold italic lowercase",   sidebearingrange(0x1D482,0x1D49B),   true,  "%s"           },
+    { "bold italic uppercase",   sidebearingrange(0x1D468,0x1D481),   false, "%s"           },
+    { "sans lowercase",          sidebearingrange(0x1D5BA,0x1D5D3),   true,  "%s"           },
+    { "sans uppercase",          sidebearingrange(0x1D5A0,0x1D5B9),   false, "%s"           },
+    { "script uppercase",        sidebearingrange(0x1D49C,0x1D4B5),   false, "%s"           },
+    { "fraktur lowercase",       sidebearingrange(0x1D51E,0x1D537),   true,  "%s"           },
+    { "fraktur uppercase",       sidebearingrange(0x1D504,0x1D51D),   false, "%s"           },
+    { "double-struck uppercase", sidebearingrange(0x1D538,0x1D551),   false, "%s"           },
+    { "greek italic lowercase",  sidebearingrange(0x1D6FC,0x1D714),   true,  "%s"           },
+    { "greek italic uppercase",  sidebearingrange(0x1D6E2,0x1D6FA),   false, "%s"           },
+    { "greek upright lowercase", sidebearingrange(0x3B1,0x3C9),       true,  "\\mathrm{%s}" },
+    { "greek upright uppercase", sidebearingrange(0x391,0x3A9,0x3A2), false, "\\mathrm{%s}" },
+    { "digits",                  sidebearingrange(0x30,0x39),         false, "%s"           },
+}
+
+local function median(t)
+    local s = table.copy(t)
+    sort(s)
+    local n = #s
+    if n == 0 then
+        return 0
+    elseif n % 2 == 1 then
+        return s[(n+1)//2]
+    else
+        return (s[n//2] + s[n//2+1]) / 2
+    end
+end
+
+local function mean(t)
+    local s = 0
+    for i=1,#t do
+        s = s + t[i]
+    end
+    return #t > 0 and s / #t or 0
+end
+
+-- the font that has the glyph of a slot: the font itself or, for an alphabet from another font,
+-- the font of the slot command (as cornersource in math-act.lmt), with the ratio of its units
+-- to ours
+
+local function sidesource(id,u)
+    local tfm      = fontdata[id]
+    local c        = tfm.characters[u]
+    local commands = c and c.commands
+    if not commands then
+        return id, u, 1
+    elseif #commands == 1 and commands[1][1] == "slot" then
+        local f   = tfm.fonts and tfm.fonts[commands[1][2]]
+        local fid = f and f.id
+        if fid and fid > 0 and fontdata[fid] then
+            return fid, commands[1][3], fontdata[fid].parameters.factor / tfm.parameters.factor
+        end
+    end
+end
+
+-- one view of a glyph: rows { y, left, right } and the advance in the units of the em that the
+-- values are in (scale to thousandths), the band of the body: lsb, rsb, white and the bins of
+-- a hundredth em for the gaps
+
+local function sidevalues(rows,w,scale,band)
+    local x0, x1 = huge, - huge
+    local n, sl, sr = 0, 0, 0
+    local bins = { }
+    for i=1,#rows do
+        local y, l, r = rows[i][1], rows[i][2], rows[i][3]
+        x0 = min(x0,l)
+        x1 = max(x1,r)
+        if y >= 0 and y <= band then
+            n, sl, sr = n + 1, sl + l, sr + (w - r)
+        end
+        local k = floor(y * scale / 10)
+        local b = bins[k]
+        if b then
+            b[1] = min(b[1],l * scale)
+            b[2] = max(b[2],r * scale)
+        else
+            bins[k] = { l * scale, r * scale }
+        end
+    end
+    return {
+        w    = round(w * scale),
+        lsb  = round(x0 * scale),
+        rsb  = round((w - x1) * scale),
+        wl   = n > 0 and round(sl / n * scale) or nil,
+        wr   = n > 0 and round(sr / n * scale) or nil,
+        bins = bins,
+    }
+end
+
+local function sidemeasure(id,u,lower,xheight)
+    local tfm  = fontdata[id]
+    local d    = tfm.characters[u] and mathematics.cornerdetails(id,u)
+    local rows = d and d.rows
+    local fid, fu, s = sidesource(id,u)
+    local desc = fid and fontdata[fid].descriptions[fu]
+    if not rows or #rows == 0 or not desc then
+        return
+    end
+    local scale = 1000 / tfm.parameters.units
+    local xo    = d.box.xoffset or 0
+    local top   = - huge
+    for i=1,#rows do
+        top = max(top,rows[i][1])
+    end
+    local band   = lower and xheight or top
+    local used   = sidevalues(rows,d.box.width,scale,band) -- as placed in the box of ConTeXt
+    local fscale = 1000 / fontdata[fid].parameters.units
+    local frows  = { }
+    for i=1,#rows do
+        local r = rows[i]
+        frows[i] = { r[1] / s, (r[2] - xo) / s, (r[3] - xo) / s } -- back in the font that has it
+    end
+    local font = sidevalues(frows,desc.width or 0,fscale,band / s)
+    local ic   = desc.italic or (desc.math and desc.math.italic) or 0
+    return {
+        u     = u,
+        used  = used,
+        font  = font,
+        ic    = round(ic * fscale),
+        other = fid ~= id and fontdata[fid].properties.fontname or nil,
+        -- for the picture, from the origin of the typeset box, in our thousandths
+        x0    = round((xo + font.lsb / fscale * s) * scale),
+        x1    = round((xo + (font.w - font.rsb) / fscale * s) * scale),
+        fl    = round(xo * scale),
+        fr    = round((xo + (desc.width or 0) * s) * scale),
+        ul    = 0,
+        ur    = used.w,
+    }
+end
+
+local function sidegap(a,b) -- over bins of a hundredth em and their neighbours
+    local best
+    for k, ra in next, a.bins do
+        for j=k-1,k+1 do
+            local rb = b.bins[j]
+            if rb then
+                local g = (a.w - ra[2]) + rb[1]
+                if not best or g < best then
+                    best = g
+                end
+            end
+        end
+    end
+    return best
+end
+
+local function sidecollect(id,view)
+    local x       = mathematics.cornerdetails(id,0x1D465)
+    local xheight = 0
+    for i=1,x and #x.rows or 0 do
+        xheight = max(xheight,x.rows[i][1])
+    end
+    local result = { }
+    for a=1,#sidealphabets do
+        local name, list, lower, fmt = table.unpack(sidealphabets[a])
+        local glyphlist = { }
+        for i=1,#list do
+            local e = sidemeasure(id,list[i],lower,xheight)
+            if e then
+                glyphlist[#glyphlist+1] = e
+            end
+        end
+        local lsb, rsb, asym, wl, wr, ic = { }, { }, { }, { }, { }, { }
+        local centered, outside, others = 0, 0, { }
+        for i=1,#glyphlist do
+            local e = glyphlist[i]
+            local v = e[view]
+            lsb[#lsb+1]   = v.lsb
+            rsb[#rsb+1]   = v.rsb
+            asym[#asym+1] = v.lsb - v.rsb
+            ic[#ic+1]     = e.ic
+            if v.wl then wl[#wl+1] = v.wl wr[#wr+1] = v.wr end
+            if abs(v.lsb - v.rsb) <= 20 then centered = centered + 1 end
+            if v.lsb < 0 or v.rsb < 0 then outside = outside + 1 end
+            if e.other then others[e.other] = true end
+        end
+        local ml, mr = median(lsb), median(rsb)
+        local outliers = { }
+        for i=1,#glyphlist do
+            local e = glyphlist[i]
+            local v = e[view]
+            if abs(v.lsb - ml) >= 40 or abs(v.rsb - mr) >= 40 then
+                e.outlier = true
+                outliers[#outliers+1] = e.u
+            end
+        end
+        local pairlist = { }
+        for i=1,#glyphlist do
+            for j=1,#glyphlist do
+                local g = sidegap(glyphlist[i][view],glyphlist[j][view])
+                if g then
+                    pairlist[#pairlist+1] = { round(g), glyphlist[i].u, glyphlist[j].u }
+                end
+            end
+        end
+        sort(pairlist,function(p,q) return p[1] < q[1] end)
+        local gaplist = { }
+        for i=1,#pairlist do
+            gaplist[i] = pairlist[i][1]
+        end
+        local closest = { }
+        for i=1,min(6,#pairlist) do
+            closest[i] = pairlist[i]
+        end
+        result[a] = {
+            name     = name,
+            format   = fmt,
+            glyphs   = glyphlist,
+            n        = #glyphlist,
+            lsb      = round(mean(lsb)),
+            rsb      = round(mean(rsb)),
+            asym     = round(mean(asym)),
+            wl       = round(mean(wl)),
+            wr       = round(mean(wr)),
+            ic       = round(mean(ic)),
+            centered = centered,
+            outside  = outside,
+            outliers = outliers,
+            gapmin   = gaplist[1],
+            gapmed   = #gaplist > 0 and round(median(gaplist)) or nil,
+            closest  = closest,
+            others   = table.sortedkeys(others),
+        }
+    end
+    return result
+end
+
+local function sidechars(list,fmt) -- as the alphabet is typeset
+    local t = { }
+    for i=1,#list do
+        t[i] = formatted(fmt,utfchar(list[i]))
+    end
+    return #t > 0 and ("\\m{" .. concat(t,"\\,") .. "}") or ""
+end
+
+local function sidepairs(closest,fmt)
+    local t = { }
+    for i=1,#closest do
+        local p = closest[i]
+        t[i] = "\\m{" .. formatted(fmt,utfchar(p[2])) .. formatted(fmt,utfchar(p[3])) .. "}~" .. p[1]
+    end
+    return concat(t,", ")
+end
+
+local function sidevalue(v)
+    return v and tostring(v) or "-"
+end
+
+local sidelegend = {
+    font = "the font as it is made: its advance and outline (of the font that has the glyph, in its em), the italic correction (ic) on its own",
+    used = "as ConTeXt uses it after the goodie: the italic correction in the width where moveitalics puts it, glyphs moved that stick out to the left",
+}
+
+local function sidebearings(font,view)
+    local alphabets = sidecollect(font,view)
+    context.startsubject { title = formatted("Side bearings: %s, %s",token.getmacro("mathcheckname"),view == "used" and "as used" or "the font") }
+    context("In thousandths of an em, %s. lsb, rsb: from the box to the ink, negative when the ink sticks out; white: the mean over the body; mid: lsb and rsb within 20; out: ink outside the box; gap: between the inks of two glyphs of the alphabet set one after the other. Outliers: lsb or rsb 40 or more from the median of the alphabet (red below).",sidelegend[view])
+    context.blank()
+    context.starttabulate { "|l|r|r|r|r|r|r|r|r|r|r|r|p|" }
+    header("alphabet","n","lsb","rsb","l-r","mid","out","white l","white r","ic","gap min","gap med","outliers")
+    context.HL()
+    for a=1,#alphabets do
+        local s = alphabets[a]
+        context.NC() context(s.name) context.NC() context(s.n)
+        context.NC() context(sidevalue(s.lsb)) context.NC() context(sidevalue(s.rsb)) context.NC() context(sidevalue(s.asym))
+        context.NC() context(s.centered) context.NC() context(s.outside)
+        context.NC() context(sidevalue(s.wl)) context.NC() context(sidevalue(s.wr)) context.NC() context(sidevalue(s.ic))
+        context.NC() context(sidevalue(s.gapmin)) context.NC() context(sidevalue(s.gapmed))
+        context.NC() context(sidechars(s.outliers,s.format))
+        context.NC() context.NR()
+    end
+    context.stoptabulate()
+    context.blank()
+    context("Closest pairs per alphabet: ")
+    for a=1,#alphabets do
+        local s = alphabets[a]
+        context("%s: %s. ",s.name,sidepairs(s.closest,s.format))
+    end
+    context.stopsubject()
+    local gray = view == "used" and "the box as used" or "the box of the font"
+    local blue = view == "used" and "of the font" or "as used"
+    for a=1,#alphabets do
+        local s = alphabets[a]
+        context.testpage { 4 }
+        context.blank { "big" }
+        context.noindent()
+        context("%s (lsb rsb; gray: %s, blue: %s, red: the ink)%s",s.name,gray,blue,
+            #s.others > 0 and (", from " .. concat(s.others,", ")) or "")
+        context.par()
+        context.dontleavehmode()
+        for i=1,#s.glyphs do
+            local e = s.glyphs[i]
+            local v = e[view]
+            local n = formatted("%i %i",v.lsb,v.rsb)
+            if e.outlier then
+                n = "\\color[red]{" .. n .. "}"
+            end
+            if view == "used" then
+                context.mathchecksidecell(formatted(s.format,utfchar(e.u)),e.x0,e.x1,e.ul,e.ur,e.fl,e.fr,n)
+            else
+                context.mathchecksidecell(formatted(s.format,utfchar(e.u)),e.x0,e.x1,e.fl,e.fr,e.ul,e.ur,n)
+            end
+        end
+        context.par()
+    end
+end
+
+function examples.sidebearings(font)
+    sidebearings(font,"font")
+    context.page()
+    sidebearings(font,"used")
+end
+
+-- Formulas with scripts (corner-fonts.tex, corner-tune.tex, corner-clashes.tex) at 20pt, with
+-- the boxes of the glyphs: the corner kerns of a nucleus and its scripts, and prescripts.
+
+local cornerformulas = {
+    "V _ A + V ^ A  + V ___ A + V ^^^ A",
+    "A _ V + A ^ V  + A ___ V + A ^^^ V",
+    "A _ A + A _ B + A _ C + A _ D",
+    "A _ 2 + A ^ 2 + A ___ 2 + A ^^^ 2",
+    "P _ x + T _ x + f _ x + W _ j + F ^ 2 + x ^ 7 + y _ 4 + L ^ y",
+    "a _ 1 + r _ i + \\Gamma _ 0 + \\beta _ i + y _ k ^ 2 + T _ A ^ A",
+    "a _ n + a _ x + d _ i + u _ n + h _ i + k _ x + R _ x + P _ A + P _ B",
+    "b ^ 2 + d ^ 2 + f ^ 2 + p ^ 2 + y ^ n + 2 ^ 7 + Y ^ 2 + A ^ y + J _ n",
+    "\\mathfrak{f} _ x + \\mathfrak{A} ^ 2 + \\mathscr{P} _ k + \\mathscr{L} ^ 2 + \\mathbb{R} ^ n + \\mathbf{V} _ A + \\alpha _ i + \\gamma ^ 2",
+    "\\mathrm{V} _ x + \\mathrm{T} _ a + \\mathrm{m} ^ 2 + \\mathrm{H} _ 2 + \\mathss{V} _ A + \\mathss{T} ^ 2 + V _ {\\mathrm{max}} + T _ {\\mathrm{eff}}",
+    "V _ A \\quad V _ i \\quad P _ x \\quad P _ 1 \\quad T _ a \\quad T _ j \\quad F _ x \\quad Y _ k \\quad W _ n",
+    "r _ i \\quad f _ x \\quad f _ 2 \\quad y _ k \\quad q _ A \\quad g _ A \\quad \\Gamma _ i \\quad \\Gamma _ 0 \\quad \\chi _ A",
+    "\\mathscr{P} _ k \\quad \\mathscr{W} _ n \\quad \\mathscr{T} _ 2 \\quad \\mathfrak{f} _ x \\quad \\mathbf{V} _ A \\quad \\beta _ i \\quad \\nu _ j \\quad \\gamma _ 1 \\quad 7 _ x",
+    "A ^ V \\quad A ^ 2 \\quad L ^ 2 \\quad L ^ y \\quad x ^ A \\quad f ^ 2 \\quad P ^ 2 \\quad d ^ 2 \\quad b ^ 2",
+    "y ^ n \\quad \\beta ^ 2 \\quad 2 ^ 7 \\quad 4 ^ 2 \\quad 7 ^ 2 \\quad \\mathscr{L} ^ 2 \\quad \\mathfrak{A} ^ 2 \\quad \\mathbb{R} ^ n \\quad J ^ n",
+    "V ___ A \\quad A ^^^ V \\quad x ^^^ V \\quad L ___ 2 \\quad V _ A ^ A \\quad P _ x ^ 2 \\quad f _ x ^ 2 \\quad T _ A ^ A \\quad a _ n ^ 2",
+    "\\mathrm{V} _ x \\quad \\mathrm{P} _ 1 \\quad \\mathrm{T} _ a \\quad \\mathrm{f} ^ 2 \\quad \\mathrm{m} ^ 2 \\quad \\mathss{V} _ A \\quad \\mathss{T} _ x \\quad V _ {\\mathrm{max}} \\quad T _ {\\mathrm{eff}}",
+    "g _ A \\quad q _ B \\quad ] _ P \\quad P ^^^ P \\quad F ^^^ T \\quad |x| _ A",
+    "𝐯 ^^^ 𝑙 \\quad 𝐮 ^^^ 𝑡 \\quad 𝐰 ^^^ 𝑧 \\quad 𝑚 _ 0 \\quad 𝑨 _ 9",
+}
+
+function examples.corners(font)
+    local rows = examplerows()
+    context.startsubject { title = formatted("Scripts: %s",token.getmacro("mathcheckname")) }
+    context("Each formula as the font is made (font: %s) and as ConTeXt uses it (used: the goodie with its corner kerns), with the boxes of the glyphs.",ntname())
+    context.stopsubject()
+    for i=1,#cornerformulas do
+        context.testpage { 2 }
+        for r=1,#rows do
+            context("\\dontleavehmode\\hbox to 16mm{\\switchtobodyfont[7pt]%s\\hss}\\hbox{\\showglyphs %s}\\par",
+                rows[r][1],exampleform(rows[r][2],"20pt",cornerformulas[i]))
+        end
+        context.blank { "medium" }
+    end
+end
+
+-- the examples asked for, each on pages of its own
+
+function check.examples()
+    setmacro("mathcheckformula","\\m{x}")
+    runlocal("mathchecktoks")
+    local list = { }
+    walkh(getlist(tonut(getbox("mathcheckbox"))),0,0,list)
+    local font = list[1] and getfont(list[1][1])
+    if not font then
+        context("There is no math font to show.")
+        return
+    end
+    -- a typeface that is not there falls back to the one as used, which has a goodie
+    setmacro("mathcheckformula",exampleform(token.getmacro("mathcheckntbodyfont"),"10pt","x"))
+    runlocal("mathchecktoks")
+    list = { }
+    walkh(getlist(tonut(getbox("mathcheckbox"))),0,0,list)
+    local nt = list[1] and fontdata[getfont(list[1][1])].specification
+    if nt and nt.features and nt.features.normal and nt.features.normal.goodies then
+        ntnote = ", which is not there, so as used"
+        report("there is no typeface %s, the rows font are as used",token.getmacro("mathcheckntbodyfont"))
+    end
+    local asked = utilities.parsers.settings_to_array(token.getmacro("mathcheckexamples"))
+    for i=1,#asked do
+        context.page()
+        examples[asked[i]](font)
+    end
+end
+\stopluacode
+
+\starttext
+
+    \doifelsenothing{\mathcheckexamples}
+      {\ctxlua{moduledata.mathcheck.run()}
+       \ctxlua{moduledata.mathcheck.pages()}}
+      {\ctxlua{moduledata.mathcheck.examples()}}
+
+\stoptext

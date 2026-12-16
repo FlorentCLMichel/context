@@ -17,6 +17,7 @@ return {
         ["animation"]         = { url = "modules", zips = { "t-animation.zip" } },         -- probably obsolete
         ["annotation"]        = { url = "modules", zips = { "t-annotation.zip" } },
      -- ["aquamints"]         = { url = "modules", zips = { "aquamints.zip" } },           -- obsolete (fonts)
+        ["basicexam"]         = { url = "modules", zips = { "basicexam.zip" } },
         ["bibmod-doc"]        = { url = "modules", zips = { "bibmod-doc.zip" } },
      -- ["bnf-0.3"]           = { url = "modules", zips = { "t-bnf-0.3.zip" } },
         ["bnf"]               = { url = "modules", zips = { "t-bnf.zip" } },
@@ -29,6 +30,7 @@ return {
         ["enigma"]            = { url = "modules", zips = { "enigma.zip" } },
         ["fancybreak"]        = { url = "modules", zips = { "t-fancybreak.zip" } },
         ["filter"]            = { url = "modules", zips = { "t-filter.zip" } },
+        ["folders"]           = { url = "modules", zips = { "folders.zip" } },
         ["french"]            = { url = "modules", zips = { "t-french.zip" } },            -- probably obsolete
         ["fullpage"]          = { url = "modules", zips = { "t-fullpage.zip" } },
         ["gantt"]             = { url = "modules", zips = { "t-gantt.zip" } },

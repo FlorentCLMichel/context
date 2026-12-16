@@ -8,10 +8,12 @@ if not modules then modules = { } end modules ['mlib-pdf'] = {
 
 local gsub = string.gsub
 local concat, insert, remove, sortedkeys = table.concat, table.insert, table.remove, table.sortedkeys
-local sqrt, round = math.sqrt, math.round
+local sqrt, round, abs, max = math.sqrt, math.round, math.abs, math.max
 local setmetatable, rawset, tostring, tonumber, type = setmetatable, rawset, tostring, tonumber, type
 local P, S, C, Ct, Cc, Cg, Cf, Carg = lpeg.P, lpeg.S, lpeg.C, lpeg.Ct, lpeg.Cc, lpeg.Cg, lpeg.Cf, lpeg.Carg
 local lpegmatch = lpeg.match
+
+local huge <const> = math.huge
 
 ----- formatters = string.formatters
 local formatting = string.formatting
@@ -29,6 +31,7 @@ local allocate          = utilities.storage.allocate
 local getfields         = mplib.getfields or mplib.fields -- todo: in lmtx get them once and then use gettype
 local getobjectdata     = mplib.getobjectdata
 local getobjectstacking = mplib.getobjectstacking
+local getobjectpath     = mplib.getobjectpath
 
 local save_table        = false
 local force_stroke      = false
@@ -60,6 +63,84 @@ local f_J  <const> = formatting("%i J")
 local f_d  <const> = formatting("[%s] %.6N d")
 local f_w  <const> = formatting("%.6N w")
 local f_r  <const> = formatting("%.6N %.6N %.6N %.6N re")
+
+local formatters_by_precision = {
+    [3] = {
+        f  = formatting("%.3N"),
+        m  = formatting("%.3N %.3N m"),
+        c  = formatting("%.3N %.3N %.3N %.3N %.3N %.3N c"),
+        l  = formatting("%.3N %.3N l"),
+        cm = formatting("%.3N %.3N %.3N %.3N %.3N %.3N cm"),
+        M  = formatting("%.3N M"),
+        d  = formatting("[%s] %.3N d"),
+        w  = formatting("%.3N w"),
+        r  = formatting("%.3N %.3N %.3N %.3N re"),
+    },
+    [4] = {
+        f  = formatting("%.4N"),
+        m  = formatting("%.4N %.4N m"),
+        c  = formatting("%.4N %.4N %.4N %.4N %.4N %.4N c"),
+        l  = formatting("%.4N %.4N l"),
+        cm = formatting("%.4N %.4N %.4N %.4N %.4N %.4N cm"),
+        M  = formatting("%.4N M"),
+        d  = formatting("[%s] %.4N d"),
+        w  = formatting("%.4N w"),
+        r  = formatting("%.4N %.4N %.4N %.4N re"),
+    },
+    [5] = {
+        f  = formatting("%.5N"),
+        m  = formatting("%.5N %.5N m"),
+        c  = formatting("%.5N %.5N %.5N %.5N %.5N %.5N c"),
+        l  = formatting("%.5N %.5N l"),
+        cm = formatting("%.5N %.5N %.5N %.5N %.5N %.5N cm"),
+        M  = formatting("%.5N M"),
+        d  = formatting("[%s] %.5N d"),
+        w  = formatting("%.5N w"),
+        r  = formatting("%.5N %.5N %.5N %.5N re"),
+    },
+    [6] = {
+        f  = f_f,
+        m  = f_m,
+        c  = f_c,
+        l  = f_l,
+        cm = f_cm,
+        M  = f_M,
+        d  = f_d,
+        w  = f_w,
+        r  = f_r,
+    },
+}
+
+table.setmetatableindex(formatters_by_precision, function(t,k)
+    if k < 3 then
+        local v = t[3]
+        t[k] = v
+        return v
+    else
+        local v = t[6]
+        t[k] = v
+        return v
+    end
+end)
+
+local function precision_step(precision)
+    if precision <= 3 then
+        return 0.001
+    elseif precision == 4 then
+        return 0.0001
+    elseif precision == 5 then
+        return 0.00001
+    else
+        return 0.000001
+    end
+end
+
+local function snap_zero(v, eps)
+    if v and v ~= 0 and abs(v) <= eps then
+        return 0
+    end
+    return v
+end
 
 directives.register("metapost.savetable",function(v)
     if type(v) == "string" then
@@ -127,6 +208,35 @@ function pdfflusher.flushfigure(pdfliterals) -- table
     end
 end
 
+-- A group that contains TeX material continues in a box (see metapost.flush) that becomes a
+-- form in an object that we reserve at the start, so that the group can draw it right away.
+-- The form has its origin in the lower left corner of the box.
+
+local f_groupbox <const> = formatting("1 0 0 1 %.6N %.6N cm %s")
+
+function pdfflusher.startgroup()
+    context.MPLIBstartgroupbox()
+    return lpdf.reserveobject()
+end
+
+function pdfflusher.stopgroup(objnum,bbox)
+    context.MPLIBstopgroupbox(objnum,
+        formatted(f_f,bbox[1]),
+        formatted(f_f,bbox[2]),
+        formatted(f_f,bbox[3]),
+        formatted(f_f,bbox[4])
+    )
+    return formatted(f_groupbox,bbox[1],bbox[2],lpdf.registergroupform(objnum))
+end
+
+interfaces.implement {
+    name      = "mpsavegroupbox",
+    arguments = { "integer", "integer" },
+    actions   = function(box,objnum)
+        tex.boxresources.save(box,nil,nil,true,0,0,objnum)
+    end,
+}
+
 function pdfflusher.textfigure(font,size,text,width,height,depth) -- we could save the factor
     text = gsub(text,".","\\hbox{%1}") -- kerning happens in metapost (i have to check if this is true for mplib)
     context.MPtextext(font,size,text,0,-number.dimenfactors.bp*depth)
@@ -152,37 +262,294 @@ end
 local getbendtolerance = metapost.getbendtolerance
 local curved           = metapost.hascurvature
 
-local function flushrectangularpath(path,t)
+local defaultprecision <const> = 6
+
+----- optimize_lines = false  experiments.register("metapost.optimizelines", function(v) optimize_lines = v end)
+----- use_pdfpath    = false  experiments.register("metapost.pdfpath",       function(v) use_pdfpath    = v end)
+
+-- We now trust these so they became directives.
+
+local optimize_lines = true   directives.register("metapost.optimizelines", function(v) optimize_lines = v end)
+local use_pdfpath    = ftrue  directives.register("metapost.pdfpath",       function(v) use_pdfpath    = v end)
+
+-- Not used any more: C does the same (mp_choose_pdf_precision) and passes it as accuracy, unless
+-- a withaccuracy wins over it. We keep it as the reference.
+
+-- local function choose_precision(path)
+--     local n = #path
+--     if n == 0 then
+--         return defaultprecision
+--     end
+--     local minx, maxx, miny, maxy
+--     local min_step_sq = huge
+--     local prevx, prevy
+--
+--     for i=1,n do
+--         local p = path[i]
+--         local x = p.x_coord
+--         local y = p.y_coord
+--         if x and y then
+--             if not minx then
+--                 minx, maxx, miny, maxy = x, x, y, y
+--             else
+--                 if x < minx then minx = x elseif x > maxx then maxx = x end
+--                 if y < miny then miny = y elseif y > maxy then maxy = y end
+--             end
+--             if prevx then
+--                 local dx = x - prevx
+--                 local dy = y - prevy
+--                 local d2 = dx * dx + dy * dy
+--                 if d2 > 0 and d2 < min_step_sq then
+--                     min_step_sq = d2
+--                 end
+--             end
+--             prevx, prevy = x, y
+--         end
+--     end
+--
+--     if not minx then
+--         return defaultprecision
+--     end
+--
+--     local span = max(maxx - minx, maxy - miny)
+--     local min_step = min_step_sq < huge and sqrt(min_step_sq) or span
+--
+--     -- Large graphic with non-tiny steps: 3 decimals is usually plenty
+--     if span >= 20 and min_step >= 0.05 then
+--         return 3
+--     elseif span >= 5 and min_step >= 0.01 then
+--         return 4
+--     end
+--     return defaultprecision
+-- end
+
+local function flushrectangularpath(path, t)
     if not t then
         t = { }
     end
-    --
-    local p1 = path[1]
-    local p3 = path[3]
-    local p1x = p1.x_coord
-    local p1y = p1.y_coord
-    local p3x = p3.x_coord
-    local p3y = p3.y_coord
-    --
-    t[#t+1] = formatted(f_r,p1x,p1y,p3x-p1x,p3y-p1y)
+    local prec = path.accuracy
+    local fmt  = formatters_by_precision[prec]
+    local eps  = precision_step(prec) * 0.5
+    local p1   = path[1]
+    local p3   = path[3]
+    local p1x  = p1.x_coord
+    local p1y  = p1.y_coord
+    local p3x  = p3.x_coord
+    local p3y  = p3.y_coord
+    t[#t + 1] = formatted(fmt.r, p1x, p1y, snap_zero(p3x - p1x, eps), snap_zero(p3y - p1y, eps))
     return t
 end
 
-local function flushrectangularlist(path,t)
+local function flushrectangularlist(path, t)
     if not t then
         t = { }
     end
-    --
-    local p1x = p[1]
-    local p1y = p[2]
-    local p3x = p[5]
-    local p3y = p[6]
-    --
-    t[#t+1] = formatted(f_r,p1x,p1y,p3x-p1x,p3y-p1y)
+    local prec = path.accuracy
+    local fmt  = formatters_by_precision[prec]
+    local eps  = precision_step(prec) * 0.5
+    local p1x  = path[1]
+    local p1y  = path[2]
+    local p3x  = path[5]
+    local p3y  = path[6]
+    t[#t + 1] = formatted(fmt.r, p1x, p1y, snap_zero(p3x - p1x, eps), snap_zero(p3y - p1y, eps))
     return t
 end
 
-local optimize_lines = false  experiments.register("metapost.optimizelines", function(v) optimize_lines = v end)
+-- We normally delegate top the C end now but we keep this around because we started from a
+-- pure Lua approach. It was a so called experimental feature and thereby not enabled by
+-- default. When we ran into huge paths that exceeded the flate 32K buffer, a draw + fill no
+-- longer compressed well, so I picked up this thread. A dialogue with Gemini gave some
+-- improvements (as in the meantime we also have segmented paths), then accuracy came into
+-- the game and combined with delegating some to a C Helper, we had a better prototype. As
+-- the reason for all this was that Mikael was making the tile module (with help from
+-- Claude) we then shifted testing there and in a few iterations we ended up with a well
+-- tested "optimize" & "adaptive accuracy" & "faster pdf conversion" solution. This is a
+-- good example where usign an \LLM\ framework helps because (esp Claude and Codex) can do
+-- massive tests and compare results where differences are traced back to the source. And,
+-- we have plenty comples graphics in the distribution so that helps. It all means that we
+-- now are more confident to enabel what was for long experimental. The comment below is
+-- from Claude that identified an issue with segmented path (not the easiest code as it had
+-- to be build on top of older code).
+
+-- When metapost.optimizelines is enabled we write the path as mplib_aux_push_pdfpath in
+-- lmtmplib.c does, so that the Lua and C routes give the same stream (a test compares them).
+-- We skip a line that prints as the current point, but not right after a moveto, because then
+-- it can be a dot. A line that continues a horizontal or vertical run in the same direction
+-- replaces the previous one, as long as it stays within the tolerance of where the run started
+-- (so the run can't drift). A curve becomes a line when both control points are within the
+-- tolerance of the segment between its end points; the curve then stays that close to the line.
+-- A cycle with one subpath ends with h, which also draws a straight closing segment.
+--
+-- A knot that ends a cycle that && opened (MetaPost marks it as closed) gets an h after its
+-- segment, so the subpath gets a join where it starts instead of two caps. We only do that when
+-- the knot is the last of its subpath and lies on its start. When optimizing, a straight (or
+-- flat) segment into that knot is left to the h.
+
+local flushoptimizedpath  do
+
+    local function point_to_segment_dist_sq(px, py, x0, y0, x3, y3)
+        local dx = x3 - x0
+        local dy = y3 - y0
+        local len_sq = dx * dx + dy * dy
+        if len_sq == 0 then
+            local ex = px - x0
+            local ey = py - y0
+            return ex * ex + ey * ey
+        end
+        local t = ((px - x0) * dx + (py - y0) * dy) / len_sq
+        if t < 0 then
+            t = 0
+        elseif t > 1 then
+            t = 1
+        end
+        local ex = px - x0 - t * dx
+        local ey = py - y0 - t * dy
+        return ex * ex + ey * ey
+    end
+
+    local function is_flat_cubic(x0, y0, x1, y1, x2, y2, x3, y3, tol_sq)
+        if tol_sq <= 0 then
+            return false
+        end
+        return point_to_segment_dist_sq(x1, y1, x0, y0, x3, y3) <= tol_sq
+           and point_to_segment_dist_sq(x2, y2, x0, y0, x3, y3) <= tol_sq
+    end
+
+    local o_t, o_n, o_fmt, o_skip, o_tol
+    local o_x, o_y, o_bx, o_by, o_op, o_ax, o_ay, o_dx, o_dy, o_moves
+
+    local function o_direction(a,b)
+        local d = b - a
+        if d > o_tol then
+            return 1
+        elseif d < -o_tol then
+            return -1
+        else
+            return 0
+        end
+    end
+
+    local function o_start(t,fmt,precision,tolerance)
+        local half = precision_step(precision) * 0.5
+        o_t     = t
+        o_n     = #t
+        o_fmt   = fmt
+        o_skip  = half * half
+        o_tol   = tolerance or 0
+        o_moves = 0
+        o_op    = false
+    end
+
+    local function o_moveto(x,y)
+        o_n = o_n + 1
+        o_t[o_n] = formatted(o_fmt.m,x,y)
+        o_x, o_y, o_op, o_moves = x, y, "m", o_moves + 1
+        o_bx, o_by = x, y
+    end
+
+    local function o_lineto(x,y)
+        local ex = x - o_x
+        local ey = y - o_y
+        if o_op ~= "m" and ex * ex + ey * ey <= o_skip then
+            return
+        end
+        local dx = o_direction(o_x,x)
+        local dy = o_direction(o_y,y)
+        if o_op == "l" and (
+            (o_dy == 0 and o_dx ~= 0 and dx == o_dx and o_direction(o_ay,y) == 0) or
+            (o_dx == 0 and o_dy ~= 0 and dy == o_dy and o_direction(o_ax,x) == 0)
+        ) then
+            -- the run goes on, so this line replaces its last one
+        else
+            o_ax, o_ay, o_dx, o_dy = o_x, o_y, dx, dy
+            o_n = o_n + 1
+        end
+        o_t[o_n] = formatted(o_fmt.l,x,y)
+        o_x, o_y, o_op = x, y, "l"
+    end
+
+    local function o_dot(x,y)
+        o_n = o_n + 1
+        o_t[o_n] = formatted(o_fmt.l,x,y)
+        o_op, o_dx, o_dy = "l", 0, 0
+    end
+
+    local function o_curveto(x1,y1,x2,y2,x,y)
+        if is_flat_cubic(o_x,o_y,x1,y1,x2,y2,x,y,o_tol*o_tol) then
+            o_lineto(x,y)
+        else
+            o_n = o_n + 1
+            o_t[o_n] = formatted(o_fmt.c,x1,y1,x2,y2,x,y)
+            o_x, o_y, o_op = x, y, "c"
+        end
+    end
+
+    flushoptimizedpath = function(path,t,open,tolerance,fmt,precision)
+        local length = #path
+        local pth, ith
+        o_start(t,fmt,precision,tolerance)
+        for i=1,length do
+            pth = path[i]
+            local state = pth.state
+            local x     = pth.x_coord
+            local y     = pth.y_coord
+            if not ith or state == state_begin or state == state_single then
+                o_moveto(x,y)
+                if state == state_single then
+                    o_dot(x,y)
+                end
+            else
+                local closing = pth.closed and (state == state_end or i == length) and x == o_bx and y == o_by
+                if closing and (not pth.curved or is_flat_cubic(o_x,o_y,ith.right_x,ith.right_y,pth.left_x,pth.left_y,x,y,o_tol*o_tol)) then
+                    -- the h draws this segment
+                elseif pth.curved then
+                    o_curveto(ith.right_x,ith.right_y,pth.left_x,pth.left_y,x,y)
+                else
+                    o_lineto(x,y)
+                end
+                if closing then
+                    o_n = o_n + 1
+                    o_t[o_n] = "h"
+                    o_x, o_y, o_op = o_bx, o_by, "h"
+                end
+            end
+            ith = pth
+        end
+        local one = path[1]
+        if open then
+            if length == 1 then
+                o_dot(one.x_coord,one.y_coord)
+            end
+        elseif pth.state == state_end then
+            -- nothing to close (potrace-001.tex)
+        elseif one.state == state_begin then
+            -- the other branch adds a moveto here that draws nothing
+        elseif one.state == state_single then
+            o_moveto(one.x_coord,one.y_coord)
+            o_dot(one.x_coord,one.y_coord)
+        else
+            -- With one subpath h goes back to the first point, otherwise to the last moveto. A
+            -- single knot keeps its line, because not all renderers paint "m h" as a dot.
+            local closes = o_moves == 1 and length > 1
+            local x = one.x_coord
+            local y = one.y_coord
+            if one.curved then
+                if not (closes and is_flat_cubic(o_x,o_y,pth.right_x,pth.right_y,one.left_x,one.left_y,x,y,o_tol*o_tol)) then
+                    o_curveto(pth.right_x,pth.right_y,one.left_x,one.left_y,x,y)
+                end
+            elseif not closes then
+                o_lineto(x,y)
+            end
+            if closes then
+                o_n = o_n + 1
+                o_t[o_n] = "h"
+            end
+        end
+        o_t = nil
+        return t
+    end
+
+end
 
 local function flushnormalpath(path,t,open,tolerance,reduce)
     local pth, ith, nt
@@ -193,121 +560,46 @@ local function flushnormalpath(path,t,open,tolerance,reduce)
         t = { }
         nt = 0
     end
-    if reduce and length == 4 and path.cycle then
-        local p1 = path[1]
-        local p2 = path[2]
-        local p3 = path[3]
-        local p4 = path[4]
-        if not p1.curved and not p2.curved and not p3.curved and not p4.curved then
-            local p1x = p1.x_coord
-            local p1y = p1.y_coord
-            local p3x = p3.x_coord
-            local p3y = p3.y_coord
-            if p1y == p2.y_coord and p1x == p4.x_coord and p2.x_coord == p3x and p3y == p4.y_coord then
-                nt = nt + 1
-                t[nt] = formatted(f_r,p1x,p1y,p3x-p1x,p3y-p1y)
-                path.rectangle = true
-                return t
-            end
-        end
+    if reduce and path.rectangle then
+        return flushrectangularpath(path,t)
     end
-    if optimize_lines then -- unchecked for single
-        -- todo : use direction so that we can also do slopes
-        local lastx  = false
-        local lasty  = false
-        local lastm  = false
-        local lastd  = false
-        local lastdx = false
-        local lastdy = false
-        for i=1,length do
-            pth = path[i]
-            local x = pth.x_coord
-            local y = pth.y_coord
-            local state = pth.state
-            if not ith or state == state_begin or state == state_single then
-                nt = nt + 1
-                t[nt] = formatted(f_m,x,y)
-                lastx = x
-                lasty = y
-                if state == state_single then
-                    nt = nt + 1
-                    t[nt] = formatted(f_l,x,y)
-                    lastm = true -- check this
-                    lastdx = "stay"
-                    lastdy = "stay"
-                else
-                    lastm = true
-                    lastdx = "move"
-                    lastdy = "move"
-                end
-            elseif pth.curved then -- curved(ith,pth,tolerance)
-                nt = nt + 1
-                t[nt] = formatted(f_c,ith.right_x,ith.right_y,pth.left_x,pth.left_y,x,y)
-                lastx = false
-                lasty = false
-                lastm = false
-            elseif lastm  then
-                local dx, dy
-                if x > lastx then
-                    dx = "right"
-                elseif x < lastx then
-                    dx = "left"
-                else
-                    dx = "stay"
-                end
-                if y > lasty then
-                    dy = "up"
-                elseif y < lasty then
-                    dy = "down"
-                else
-                    dy = "stay"
-                end
-                if dy == "stay" and lastdx == dx then
-                    t[nt] = formatted(f_l,x,y)
-                    lastx = x
-                elseif dx == "stay" and lasty == dy then
-                    t[nt] = formatted(f_l,x,y)
-                    lasty = y
-                else
-                    nt = nt + 1
-                    t[nt] = formatted(f_l,x,y)
-                    lastx = x
-                    lasty = y
-                end
-                lastdx = dx
-                lastdy = dy
-            else
+
+    local precision   = path.accuracy
+    local fmt         = formatters_by_precision[precision]
+    if optimize_lines then
+        return flushoptimizedpath(path,t,open,tolerance,fmt,precision)
+    end
+    local f_m = fmt.m
+    local f_l = fmt.l
+    local f_c = fmt.c
+    local bx, by
+    for i=1,length do
+        nt = nt + 1
+        pth = path[i]
+        local state = pth.state
+        local x     = pth.x_coord
+        local y     = pth.y_coord
+        if not ith or state == state_begin or state == state_single then
+            t[nt] = formatted(f_m,x,y)
+            bx, by = x, y
+            if state == state_single then
                 nt = nt + 1
                 t[nt] = formatted(f_l,x,y)
-                lastx = x
-                lasty = y
             end
-            ith = pth
-        end
-        -- also below
-    else
-        for i=1,length do
-            nt = nt + 1
-            pth = path[i]
-            local state = pth.state
-            local x     = pth.x_coord
-            local y     = pth.y_coord
-            if not ith or state == state_begin or state == state_single then
-                t[nt] = formatted(f_m,x,y)
-                if state == state_single then
-                    nt = nt + 1
-                    t[nt] = formatted(f_l,x,y)
-                end
-            elseif pth.curved then -- curved(ith,pth,tolerance)
+        else
+            if pth.curved then -- curved(ith,pth,tolerance)
                 t[nt] = formatted(f_c,ith.right_x,ith.right_y,pth.left_x,pth.left_y,x,y)
             else
                 t[nt] = formatted(f_l,x,y)
             end
-            ith = pth
+            if pth.closed and (state == state_end or i == length) and x == bx and y == by then
+                nt = nt + 1
+                t[nt] = "h"
+            end
         end
+        ith = pth
     end
     if not open then
-        nt = nt + 1
         local one = path[1]
         local len = path[length]
         if len.state == state_end then
@@ -317,14 +609,18 @@ local function flushnormalpath(path,t,open,tolerance,reduce)
             local x = one.x_coord
             local y = one.y_coord
             if state == state_begin then
+                nt = nt + 1
                 t[nt] = formatted(f_m,x,y)
             elseif state == state_single then
+                nt = nt + 1
                 t[nt] = formatted(f_m,x,y)
                 nt = nt + 1
                 t[nt] = formatted(f_l,x,y)
             elseif one.curved then -- curved(pth,one,tolerance)
+                nt = nt + 1
                 t[nt] = formatted(f_c,pth.right_x,pth.right_y,one.left_x,one.left_y,x,y)
             else
+                nt = nt + 1
                 t[nt] = formatted(f_l,x,y)
             end
         end
@@ -337,17 +633,33 @@ local function flushnormalpath(path,t,open,tolerance,reduce)
     return t
 end
 
-local function flushnormallist(path,length,t,open)
+local function flushnormallist(path,length,t,open,tolerance)
     local n = #t
     local x = path[1]
     local y = path[2]
+    local fmt = formatters_by_precision[path.accuracy]
+    if optimize_lines then
+        o_start(t,fmt,path.accuracy,tolerance)
+        o_moveto(x,y)
+        if length == 2 then
+            o_dot(x,y)
+        else
+            for i=3,length,2 do
+                o_lineto(path[i],path[i+1])
+            end
+        end
+        o_t = nil
+        return
+    end
+    local f_m = fmt.m
+    local f_l = fmt.l
     n = n + 1 ; t[n] = formatted(f_m,x,y)
     for i=3,length,2 do
         n = n + 1 ; t[n] = formatted(f_l,path[i],path[i+1])
     end
  -- if not open or length == 2 then -- also handles dot
     if length == 2 then -- dot
-        n = n + 1 ; t[nt] = formatted(f_l,x,y)
+        n = n + 1 ; t[n] = formatted(f_l,x,y)
     end
 end
 
@@ -360,10 +672,16 @@ local function flushconcatpath(path,t,open,tolerance,transform)
         t = { }
         nt = 0
     end
+    local fmt  = formatters_by_precision[path.accuracy]
+    local f_cm = fmt.cm
+    local f_m  = fmt.m
+    local f_c  = fmt.c
+    local f_l  = fmt.l
     if transform then
         nt = nt + 1
         t[nt] = formatted(f_cm,sx,rx,ry,sy,tx,ty)
     end
+    local bx, by
     for i=1,length do
         nt = nt + 1
         pth = path[i]
@@ -372,16 +690,23 @@ local function flushconcatpath(path,t,open,tolerance,transform)
         local x, y  = mpconcat(pth.x_coord,pth.y_coord)
         if not ith or state == state_begin or state == state_single then
             t[nt] = formatted(f_m,x,y)
+            bx, by = pth.x_coord, pth.y_coord
             if state == state_single then
                 nt = nt + 1
                 t[nt] = formatted(f_l,x,y)
             end
-        elseif pth.curved then -- curved(ith,pth,tolerance)
-            local a, b = mpconcat(ith.right_x,ith.right_y)
-            local c, d = mpconcat(pth.left_x,pth.left_y)
-            t[nt] = formatted(f_c,a,b,c,d,x,y)
         else
-           t[nt] = formatted(f_l,x,y)
+            if pth.curved then -- curved(ith,pth,tolerance)
+                local a, b = mpconcat(ith.right_x,ith.right_y)
+                local c, d = mpconcat(pth.left_x,pth.left_y)
+                t[nt] = formatted(f_c,a,b,c,d,x,y)
+            else
+                t[nt] = formatted(f_l,x,y)
+            end
+            if pth.closed and (state == state_end or i == length) and pth.x_coord == bx and pth.y_coord == by then
+                nt = nt + 1
+                t[nt] = "h"
+            end
         end
         ith = pth
     end
@@ -393,9 +718,7 @@ local function flushconcatpath(path,t,open,tolerance,transform)
         else
             local one   = path[1]
             local state = one.state
-            local x     = one.x_coord
-            local y     = one.y_coord
-            -- here concat for some x y ...
+            local x, y  = mpconcat(one.x_coord,one.y_coord)
             if state == state_begin then
                 t[nt] = formatted(f_m,x,y)
             elseif state == state_single then
@@ -403,8 +726,6 @@ local function flushconcatpath(path,t,open,tolerance,transform)
                 nt = nt + 1
                 t[nt] = formatted(f_l,x,y)
             else
-                -- ... like here:
-                x, y = mpconcat(x,y)
                 if one.curved then -- curved(pth,one,tolerance)
                     local a, b = mpconcat(pth.right_x,pth.right_y)
                     local c, d = mpconcat(one.left_x,one.left_y)
@@ -421,6 +742,37 @@ local function flushconcatpath(path,t,open,tolerance,transform)
         t[nt] = formatted(f_l,mpconcat(one.x_coord,one.y_coord))
     end
     return t
+end
+
+-- Collected paths are tables, or with metapost.pdfpath the objects themselves, which C then
+-- serializes. A transformed pen gets one cm, before the first path of the run. We return true
+-- when we wrote something, so that the cm is out.
+
+local function flushsaved(saved,htap,result,tolerance,transformed)
+    local first = true
+    for i=1,#saved do
+        local path = saved[i]
+        if not path then
+            -- a plugin removed this one
+        elseif type(path) ~= "table" then
+            local s = getobjectpath(path,htap,true,optimize_lines,transformed and { sx, rx, ry, sy, tx, ty } or nil,not first)
+            if s then
+                result[#result+1] = s
+                first = false
+            end
+        else
+            local open = not path.cycle
+            if transformed then
+                flushconcatpath(path,result,open,tolerance,first)
+            elseif path.rectangle then
+                flushrectangularpath(path,result)
+            else
+                flushnormalpath(path,result,open,tolerance,false)
+            end
+            first = false
+        end
+    end
+    return not first
 end
 
 local function toboundingbox(path)
@@ -554,6 +906,24 @@ end
 
 local optimizecolor = false
 
+-- The path and htap tables are made when they are asked for (by the Lua flushers or by a
+-- plugin), so only once, and not at all when C serializes the path. A plugin can still set
+-- them to false. The same is true for the pen: the flush only needs its kind (pentype).
+
+local lazypaths = {
+    __index = function(t,k)
+        if k == "path" or k == "htap" then
+            local p = getobjectpath(rawget(t,"original"),k == "htap",false) or false
+            rawset(t,k,p)
+            return p
+        elseif k == "pen" then
+            local p = rawget(t,"original").pen or false
+            rawset(t,k,p)
+            return p
+        end
+    end
+}
+
 directives.register("metapost.optimizecolor", function(v)
     optimizecolor = v
 end)
@@ -576,6 +946,8 @@ function metapost.flush(specification,result)
             local stopfigure         = flusher.stopfigure
             local flushfigure        = flusher.flushfigure
             local textfigure         = flusher.textfigure
+            local startgroup         = flusher.startgroup
+            local stopgroup          = flusher.stopgroup
          -- local processspecial     = flusher.processspecial or metapost.processspecial
             local tocomment          = flusher.tocomment
             if type(filtering) ~= "table" or not next(filtering) then
@@ -615,6 +987,23 @@ function metapost.flush(specification,result)
 
                         local groupstack = { }
 
+                        -- Before text, a figure or other TeX material the code collected so far
+                        -- is flushed, but in a group that code has to stay in the group. So then
+                        -- the open groups continue in a box that the group draws (see stop_group).
+                        -- This local wraps the flushfigure of the flusher.
+
+                        local flushfigure = startgroup and function(t)
+                            for i=1,#groupstack do
+                                local data = groupstack[i]
+                                if data and not data.box then
+                                    flushfigure(data.result) -- what comes before the group
+                                    data.result = { }
+                                    data.box    = startgroup()
+                                end
+                            end
+                            flushfigure(t)
+                        end or flushfigure
+
                         local function processfigure()
                             if tocomment then
                                 result[#result+1] = tocomment("begin")
@@ -652,15 +1041,23 @@ function metapost.flush(specification,result)
                                     -- code for the old, more indirect approach depending on field asccessors.
                                     local stack = stacking[i]
                                     for o=1,#objects do
-                                        local object = objects[o]
+                                        local object   = objects[o]
+                                        local original = object
                                         if stack == getobjectstacking(object) then
-                                            object = getobjectdata(object)
+                                            object = getobjectdata(object,true) -- without path and htap
+                                            object.original = original
+                                            setmetatable(object,lazypaths)
                                             local objecttype = object.type
                                             if objecttype == "fill" or objecttype == "outline" then
                                                 if object.bytemap then
                                                     -- We trigger the bm plugin. There can be a prescript "bytemask=n" so we
                                                     -- need to preserve that. In that plugin we use object.bytemap directly.
-                                                    local bm_trigger = "bytemap=true"
+                                                    local bm_trigger
+                                                    if object.maskmap then
+                                                        bm_trigger = "bytemap=true\nmaskmap=true"
+                                                    else
+                                                        bm_trigger = "bytemap=true"
+                                                    end
                                                     if object.prescript and object.prescript ~= "" then
                                                         object.prescript = bm_trigger .. "\n" .. object.prescript
                                                     else
@@ -675,7 +1072,7 @@ function metapost.flush(specification,result)
                                                 local collect    = false
                                                 local both       = false
                                                 local flush      = false
-                                                local outline    = force_outline
+                                                local outline    = force_stroke
                                                 local envelope   = false
                                                 local postscript = object.postscript
                                                 local tolerance  = options and tonumber(options.tolerance) or tolerance
@@ -699,12 +1096,15 @@ function metapost.flush(specification,result)
                                                 if flush and not savedpath then
                                                     -- forget about it
                                                 elseif collect then
+                                                    -- with metapost.pdfpath we keep the object itself (see flushsaved)
+                                                    local path = use_pdfpath and rawget(object,"path") == nil and original or object.path or false
+                                                    local htap = use_pdfpath and rawget(object,"htap") == nil and original or object.htap or false
                                                     if not savedpath then
-                                                        savedpath = { object.path or false }
-                                                        savedhtap = { object.htap or false }
+                                                        savedpath = { path }
+                                                        savedhtap = { htap }
                                                     else
-                                                        savedpath[#savedpath+1] = object.path or false
-                                                        savedhtap[#savedhtap+1] = object.htap or false
+                                                        savedpath[#savedpath+1] = path
+                                                        savedhtap[#savedhtap+1] = htap
                                                     end
                                                 else
                                                     local objecttype = object.type -- can have changed
@@ -770,8 +1170,15 @@ function metapost.flush(specification,result)
                                                            dashed = false
                                                         end
                                                     end
-                                                    local path        = object.path -- newpath
-                                                    local pen         = object.pen
+                                                    -- With metapost.pdfpath C gives the string, whether the path is open and
+                                                    -- its kind, so no table is made.
+                                                    local pdfpath, pdfopen, pdfkind
+                                                    if use_pdfpath and rawget(object,"path") == nil then
+                                                        pdfpath, pdfopen, pdfkind = getobjectpath(original,false,true,optimize_lines)
+                                                    end
+                                                    local list        = pdfkind == "list" or pdfkind == "repeat"
+                                                    local path        = not pdfpath and object.path -- newpath
+                                                    local pen         = object.pentype
                                                     local transformed = false
                                                     local penwidth    = 1
                                                     local length      = path and #path or 0
@@ -779,15 +1186,21 @@ function metapost.flush(specification,result)
                                                     --
                                                     -- todo: also pass length to other constructors
                                                     --
-                                                    if path and type(last) == "string" then
+                                                    if list or (path and type(last) == "string") then
                                                         --
-                                                        -- We have a curvature 2 driven table here with a last entry being
-                                                        -- the key to what is needed: { x1, y1, ... xN, yN, kind }.
+                                                        -- We have a curvature 2 driven list here, from C or as a table with a last
+                                                        -- entry being the key to what is needed: { x1, y1, ... xN, yN, kind }.
                                                         --
-                                                        local mesh = path[length - 1] -- To be used as a plugin or so.
-                                                        local open = last == "open"
+                                                        local open
+                                                        if list then
+                                                            open = pdfopen
+                                                            last = pdfkind
+                                                        else
+                                                            local mesh = path[length - 1] -- To be used as a plugin or so.
+                                                            open = last == "open"
+                                                        end
                                                         --
-                                                        if pen and pen.type == "elliptical" or outline then
+                                                        if pen == "elliptical" or outline then
                                                             transformed, penwidth = pen_characteristics(object.peninfo) -- boolean, value
                                                             if penwidth ~= linewidth then
                                                                 result[#result+1] = formatted(f_w,penwidth)
@@ -803,10 +1216,12 @@ function metapost.flush(specification,result)
                                                             end
                                                         else
                                                             local start = #result + 1
-                                                            if last == "rectangle" then
+                                                            if list then
+                                                                result[start] = pdfpath
+                                                            elseif last == "rectangle" then
                                                                 flushrectangularlist(path,result)
                                                             else
-                                                                flushnormallist(path,length-2,result,open)
+                                                                flushnormallist(path,length-2,result,open,tolerance)
                                                             end
                                                             repeated = 0
                                                             for i=start,#result do
@@ -825,10 +1240,15 @@ function metapost.flush(specification,result)
                                                         transformed = false
                                                     else
                                                         -- at this moment only "end_point"
-                                                        local open = path and path[1].left_type and path[length].right_type
+                                                        local open
+                                                        if pdfpath then
+                                                            open = pdfopen
+                                                        else
+                                                            open = path and path[1].left_type and path[length].right_type
+                                                        end
                                                         --
                                                         if pen then
-                                                           if pen.type == "elliptical" or outline then
+                                                           if pen == "elliptical" or outline then
                                                                 transformed, penwidth = pen_characteristics(object.peninfo) -- boolean, value
                                                                 if penwidth ~= linewidth then
                                                                     result[#result+1] = formatted(f_w,penwidth)
@@ -845,31 +1265,37 @@ function metapost.flush(specification,result)
                                                         if transformed then
                                                             result[#result+1] = "q"
                                                         end
-                                                        if path then
+                                                        if path or pdfpath then
+                                                            -- With a transformed pen a rectangle is written as lines, so it needs the h.
+                                                            local rectangle = false
+                                                            if transformed then
+                                                                -- lines
+                                                            elseif pdfpath then
+                                                                rectangle = pdfkind == "rectangle"
+                                                            else
+                                                                rectangle = path.rectangle
+                                                            end
+                                                            local cm = true
                                                             if savedpath then
-                                                                for i=1,#savedpath do
-                                                                    local path = savedpath[i]
-                                                                    local open = not path.cycle
-                                                                    if transformed then
-                                                                        flushconcatpath(path,result,open,tolerance,i==1)
-                                                                    elseif path.rectangle then
-                                                                        flushrectangularpath(path,result)
-                                                                    else
-                                                                        flushnormalpath(path,result,open,tolerance,false)
-                                                                    end
-                                                                end
+                                                                cm = not flushsaved(savedpath,false,result,tolerance,transformed)
                                                                 savedpath = nil
                                                             end
                                                             if flush then
                                                                 -- ignore this path
+                                                            elseif pdfpath then
+                                                                if transformed then
+                                                                    -- C applies the pen transform, like flushconcatpath
+                                                                    pdfpath = getobjectpath(original,false,true,false,{ sx, rx, ry, sy, tx, ty },not cm)
+                                                                end
+                                                                result[#result+1] = pdfpath
                                                             elseif transformed then
-                                                                flushconcatpath(path,result,open,tolerance,true)
+                                                                flushconcatpath(path,result,open,tolerance,cm)
                                                             elseif path.rectangle then
                                                                 flushrectangularpath(path,result)
                                                             else
                                                                 flushnormalpath(path,result,open,tolerance,false)
                                                             end
-                                                            if path.rectangle then
+                                                            if rectangle then
                                                                 if outline or envelope then
                                                                     result[#result+1] = "S"
                                                                 elseif objecttype == "fill" then
@@ -896,28 +1322,29 @@ function metapost.flush(specification,result)
                                                         if transformed then
                                                             result[#result+1] = "Q"
                                                         end
-                                                        local path = object.htap
-                                                        if path then
+                                                        local path, pdfhtap
+                                                        if use_pdfpath and rawget(object,"htap") == nil then
+                                                            pdfhtap = getobjectpath(original,true,true,optimize_lines)
+                                                        else
+                                                            path = object.htap
+                                                        end
+                                                        if path or pdfhtap then
                                                             if transformed then
                                                                 result[#result+1] = "q"
                                                             end
+                                                            local cm = true
                                                             if savedhtap then
-                                                                for i=1,#savedhtap do
-                                                                    local path = savedhtap[i]
-                                                                    local open = not path.cycle
-                                                                    if transformed then
-                                                                        flushconcatpath(path,result,open,tolerance,i==1)
-                                                                    elseif path.rectangle then
-                                                                        flushrectangularpath(path,result)
-                                                                    else
-                                                                        flushnormalpath(path,result,open,tolerance,false)
-                                                                    end
-                                                                end
+                                                                cm = not flushsaved(savedhtap,true,result,tolerance,transformed)
                                                                 savedhtap = nil
                                                                 evenodd   = true
                                                             end
-                                                            if transformed then
-                                                                flushconcatpath(path,result,open,tolerance,true)
+                                                            if pdfhtap then
+                                                                if transformed then
+                                                                    pdfhtap = getobjectpath(original,true,true,false,{ sx, rx, ry, sy, tx, ty },not cm)
+                                                                end
+                                                                result[#result+1] = pdfhtap
+                                                            elseif transformed then
+                                                                flushconcatpath(path,result,open,tolerance,cm)
                                                             elseif path.rectangle then
                                                                 flushrectangularpath(path,result)
                                                             else
@@ -949,8 +1376,11 @@ function metapost.flush(specification,result)
                                              -- local evenodd = not object.istext and object.postscript == "evenodd"
                                                 local evenodd = object.postscript == "evenodd"
                                                 result[#result+1] = "q"
-                                                -- maybe also rectangle check
-                                                flushnormalpath(object.path,result,false,tolerance,true)
+                                                if use_pdfpath and rawget(object,"path") == nil then
+                                                    result[#result+1] = getobjectpath(original,false,true,optimize_lines)
+                                                else
+                                                    flushnormalpath(object.path,result,false,tolerance,true)
+                                                end
                                                 result[#result+1] = evenodd and "W* n" or "W n"
                                             elseif objecttype == "stop_clip" then
                                                 result[#result+1] = "Q"
@@ -982,6 +1412,10 @@ function metapost.flush(specification,result)
                                             elseif objecttype == "stop_group" then
                                                 local data = remove(groupstack)
                                                 if data then
+                                                    if data.box then
+                                                        flushfigure(result)
+                                                        result = { stopgroup(data.box,data.bbox) }
+                                                    end
                                                     local reference = lpdf.flushgroup(concat(result,"\r"),data.bbox,data.detail)
                                                     -- crashes on after = false
                                                     result = data.result

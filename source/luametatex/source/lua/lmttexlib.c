@@ -131,7 +131,7 @@ static void texlib_aux_show_half_error(lua_State *L, int i)
 
     typedef union spindle_data {
         spindle_char c;
-        halfword      h;
+        halfword     h;
     } spindle_data;
     \stopttyping
 
@@ -757,7 +757,7 @@ static int texlib_isprintable(lua_State* L)
 
 /*tex We actually don't need to copy and could read from the string. */
 
-int lmt_cstring_input(halfword *result, int *cattable, int *partial, int *finalline)
+int lmt_cstring_input(spindle_state *state)
 {
     spindle_rope *rope = read_spindle.head;
     int type = eof_tex_input ;
@@ -783,9 +783,9 @@ int lmt_cstring_input(halfword *result, int *cattable, int *partial, int *finall
                             return type;
                         }
                     }
-                    *cattable = rope->cattable;
-                    *partial = rope->partial;
-                    *finalline = (rope->next == NULL);
+                    state->cattable  = rope->cattable;
+                    state->partial   = rope->partial;
+                    state->finalline = (rope->next == NULL);
                     type = string_tex_input;
                     break;
                 }
@@ -801,9 +801,9 @@ int lmt_cstring_input(halfword *result, int *cattable, int *partial, int *finall
                      //     lmt_fileio_state.io_buffer[lmt_fileio_state.io_last + i] = rope->data.c[i];
                      // }
                         lmt_fileio_state.io_last = newlast;
-                        *cattable = rope->cattable;
-                        *partial = rope->partial;
-                        *finalline = (rope->next == NULL);
+                        state->cattable  = rope->cattable;
+                        state->partial   = rope->partial;
+                        state->finalline = (rope->next == NULL);
                         type = string_tex_input;
                     } else {
                         return type;
@@ -812,19 +812,19 @@ int lmt_cstring_input(halfword *result, int *cattable, int *partial, int *finall
                 }
             case token_lua_input:
                 {
-                    *result = rope->data.h;
+                    state->result = rope->data.h;
                     type = token_tex_input;
                     break;
                 }
             case token_list_lua_input:
                 {
-                    *result = rope->data.h;
+                    state->result = rope->data.h;
                     type = token_list_tex_input;
                     break;
                 }
             case node_lua_input:
                 {
-                    *result = rope->data.h;
+                    state->result = rope->data.h;
                     type = node_tex_input;
                     break;
                 }
@@ -2235,24 +2235,24 @@ static int texlib_setlccode(lua_State *L)
     if (top >= 2) {
         quarterword level;
         int slot = lmt_check_for_level(L, 1, &level, cur_level);
-        int ch1 = lmt_checkinteger(L, slot++);
-        if lmt_likely(character_in_range(ch1)) {
-            halfword ch2 = lmt_checkhalfword(L, slot++);
-            if lmt_likely(character_in_range(ch2)) {
-                tex_set_lc_code(ch1, ch2, level);
+        int character = lmt_checkinteger(L, slot++);
+        if lmt_likely(character_in_range(character)) {
+            halfword lowercase = lmt_checkhalfword(L, slot++);
+            if lmt_likely(character_in_range(lowercase)) {
+                tex_set_lc_code(character, lowercase, level);
                 if (slot <= top) {
-                    halfword ch3 = lmt_checkhalfword(L, slot);
-                    if lmt_likely(character_in_range(ch3)) {
-                        tex_set_uc_code(ch1, ch3, level);
+                    halfword uppercase = lmt_checkhalfword(L, slot);
+                    if lmt_likely(character_in_range(uppercase)) {
+                        tex_set_uc_code(character, uppercase, level);
                     } else {
-                        texlib_aux_show_character_error(L, ch3);
+                        texlib_aux_show_character_error(L, uppercase);
                     }
                 }
             } else {
-                texlib_aux_show_character_error(L, ch2);
+                texlib_aux_show_character_error(L, lowercase);
             }
         } else {
-            texlib_aux_show_character_error(L, ch1);
+            texlib_aux_show_character_error(L, character);
         }
     }
     return 0;
@@ -2264,24 +2264,24 @@ static int texlib_setuccode(lua_State *L)
     if (top >= 2) {
         quarterword level;
         int slot = lmt_check_for_level(L, 1, &level, cur_level);
-        int ch1 = lmt_checkinteger(L, slot++);
-        if lmt_likely(character_in_range(ch1)) {
-            halfword ch2 = lmt_checkhalfword(L, slot++);
-            if lmt_likely(character_in_range(ch2)) {
-                tex_set_uc_code(ch1, ch2, level);
+        int character = lmt_checkinteger(L, slot++);
+        if lmt_likely(character_in_range(character)) {
+            halfword uppercase = lmt_checkhalfword(L, slot++);
+            if lmt_likely(character_in_range(uppercase)) {
+                tex_set_uc_code(character, uppercase, level);
                 if (slot <= top) {
-                    halfword ch3 = lmt_checkhalfword(L, slot);
-                    if lmt_likely(character_in_range(ch3)) {
-                        tex_set_lc_code(ch1, ch3, level);
+                    halfword lowercase = lmt_checkhalfword(L, slot);
+                    if lmt_likely(character_in_range(lowercase)) {
+                        tex_set_lc_code(character, lowercase, level);
                     } else {
-                        texlib_aux_show_character_error(L, ch3);
+                        texlib_aux_show_character_error(L, lowercase);
                     }
                 }
             } else {
-                texlib_aux_show_character_error(L, ch2);
+                texlib_aux_show_character_error(L, uppercase);
             }
         } else {
-            texlib_aux_show_character_error(L, ch1);
+            texlib_aux_show_character_error(L, character);
         }
     }
     return 0;
@@ -3314,7 +3314,7 @@ static int texlib_getmath(lua_State *L)
 
 */
 
-// todo when no argument then default to font.currnt()
+// todo when no argument then default to font.current()
 
 static int texlib_getfontname(lua_State *L)
 {
@@ -3471,6 +3471,7 @@ int lmt_push_specification(lua_State *L, halfword ptr, int onlycount)
             case orphan_penalties_code:
             case toddler_penalties_code:
             case orphan_line_factors_code:
+            case hyphen_demerits_code:
             case math_forward_penalties_code:
             case math_backward_penalties_code:
             case integer_list_code:
@@ -4029,12 +4030,12 @@ static int texlib_round(lua_State *L)
 
 static int texlib_scale(lua_State *L)
 {
-    double delta = luaL_checknumber(L, 2);
+    double factor = luaL_checknumber(L, 2);
     switch (lua_type(L, 1)) {
         case LUA_TTABLE:
             {
                 /*tex
-                    We could preallocate the table or maybe scale in-place. The new table is at 
+                    We could preallocate the table or maybe scale in-place. The new table is at
                     index 3.
                 */
                 lua_newtable(L);
@@ -4044,7 +4045,7 @@ static int texlib_scale(lua_State *L)
                     lua_pushvalue(L, -2);
                     lua_insert(L, -2);
                     if (lua_type(L, -2) == LUA_TNUMBER) {
-                        double m = (double) lua_tonumber(L, -1) * delta;
+                        double m = (double) lua_tonumber(L, -1) * factor;
                         lua_pop(L, 1);
                      /* lua_pushinteger(L, lmt_roundedfloat(m)); */
                         lua_pushinteger(L, clippedround(m));
@@ -4054,8 +4055,8 @@ static int texlib_scale(lua_State *L)
             }
             break;
         case LUA_TNUMBER:
-         /* lua_pushinteger(L, lmt_roundedfloat((double) lua_tonumber(L, 1) * delta)); */
-            lua_pushinteger(L, clippedround((double) lua_tonumber(L, 1) * delta));
+         /* lua_pushinteger(L, lmt_roundedfloat((double) lua_tonumber(L, 1) * factor)); */
+            lua_pushinteger(L, clippedround((double) lua_tonumber(L, 1) * factor));
             break;
         default:
             lua_pushnil(L);
@@ -4409,7 +4410,7 @@ static halfword texlib_tobalancepasses(lua_State *L, int i)
 
 static int texlib_getlinebreakparameterfields(lua_State *L)
 {
-    lua_createtable(L, 61, 0);
+    lua_createtable(L, 62, 0);
     lua_push_key_at_index(L, direction,              1);
     lua_push_key_at_index(L, tracingparagraphs,      2);
     lua_push_key_at_index(L, tracingfitness ,        3);
@@ -4471,6 +4472,7 @@ static int texlib_getlinebreakparameterfields(lua_State *L)
     lua_push_key_at_index(L, parfillrightskip,      59);
     lua_push_key_at_index(L, parinitleftskip,       60);
     lua_push_key_at_index(L, parinitrightskip,      61);
+    lua_push_key_at_index(L, hyphendemerits,        62);
     return 1;
 }
 
@@ -4539,6 +4541,11 @@ static int texlib_linebreak(lua_State *L)
         properties.sf_factor = 0;
         properties.sf_stretch_factor = 0;
         properties.raggedness = 0;
+        properties.ratio_demerits = 0;
+        properties.emergency_honest = 0;
+        properties.expansion_demerits = 0;
+        properties.expansion_demerits_stretch = 0;
+        properties.expansion_demerits_shrink = 0;
         while (tail) {
             switch (node_type(tail)) {
                 case glue_node:
@@ -4646,6 +4653,7 @@ static int texlib_linebreak(lua_State *L)
         get_integer_par      (properties.looseness,                    looseness,                 tex_get_par_par(par, par_looseness_code));
         get_integer_par      (properties.adjust_spacing,               adjustspacing,             tex_get_par_par(par, par_adjust_spacing_code));
         get_integer_par      (properties.protrude_chars,               protrudechars,             tex_get_par_par(par, par_protrude_chars_code));
+        get_integer_par      (properties.protrusion_factor,            protrusionfactor,          tex_get_par_par(par, par_protrusion_factor_code));
         get_integer_par      (properties.adj_demerits,                 adjdemerits,               tex_get_par_par(par, par_adj_demerits_code));
         get_integer_par      (properties.line_penalty,                 linepenalty,               tex_get_par_par(par, par_line_penalty_code));
         get_integer_par      (properties.last_line_fit,                lastlinefit,               tex_get_par_par(par, par_last_line_fit_code));
@@ -4689,6 +4697,7 @@ static int texlib_linebreak(lua_State *L)
         get_demerits_par     (properties.fitness_classes,              fitnessclasses,            tex_get_par_par(par, par_fitness_classes_code), fitness_classes_code);
         get_demerits_par     (properties.adjacent_demerits,            adjacentdemerits,          tex_get_par_par(par, par_adjacent_demerits_code), adjacent_demerits_code);
         get_penalties_par    (properties.orphan_line_factors,          orphanlinefactors,         tex_get_par_par(par, par_orphan_line_factors_code), orphan_line_factors_code);
+        get_penalties_par    (properties.hyphen_demerits,              hyphendemerits,            tex_get_par_par(par, par_hyphen_demerits_code), hyphen_demerits_code);
         get_par_passes_par   (properties.par_passes,                   parpasses,                 line_break_passes_par > 0 ? tex_get_par_par(par, par_par_passes_code) : null);
         get_line_snapping_par(properties.line_snapping,                linesnapping,              tex_get_par_par(par, par_line_snapping_code));
         get_integer_par      (properties.line_break_checks,            linebreakchecks,           tex_get_par_par(par, par_line_break_checks_code));
@@ -4766,6 +4775,7 @@ static int texlib_linebreak(lua_State *L)
         if (properties.fitness_classes         != tex_get_par_par(par, par_fitness_classes_code))         { tex_flush_specification_node(properties.fitness_classes); }
         if (properties.adjacent_demerits       != tex_get_par_par(par, par_adjacent_demerits_code))       { tex_flush_specification_node(properties.adjacent_demerits); }
         if (properties.orphan_line_factors     != tex_get_par_par(par, par_orphan_line_factors_code))     { tex_flush_specification_node(properties.orphan_line_factors); }
+        if (properties.hyphen_demerits         != tex_get_par_par(par, par_hyphen_demerits_code))         { tex_flush_specification_node(properties.hyphen_demerits); }
         if (properties.line_snapping           != tex_get_par_par(par, par_line_snapping_code))           { tex_flush_specification_node(properties.line_snapping); }
         return 2;
     } else {
@@ -4896,9 +4906,9 @@ static int texlib_shipout(lua_State *L)
 
 static int texlib_badness(lua_State *L)
 {
-    scaled t = lmt_roundnumber(L, 1);
-    scaled s = lmt_roundnumber(L, 2);
-    lua_pushinteger(L, tex_badness(t, s));
+    scaled total = lmt_roundnumber(L, 1);
+    scaled used  = lmt_roundnumber(L, 2);
+    lua_pushinteger(L, tex_badness(total, used));
     return 1;
 }
 
@@ -6117,6 +6127,7 @@ static int texlib_getnoadoptionvalues(lua_State *L)
     lua_set_string_by_index(L, noad_option_no_more_scripts,            "nomorescripts");
     lua_set_string_by_index(L, noad_option_carry_over_classes,         "carryoverclasses");
     lua_set_string_by_index(L, noad_option_use_callback,               "usecallback");
+    lua_set_string_by_index(L, noad_option_aligned_pre_scripts,        "alignedprescripts");
     return 1;
 }
 
@@ -6148,7 +6159,7 @@ static int texlib_getparagraphfillmodevalues(lua_State *L)
 
 static int texlib_getdiscoptionvalues(lua_State *L)
 {
-    lua_createtable(L, 2, 7);
+    lua_createtable(L, 2, 9);
     lua_set_string_by_index(L, disc_option_normal_word,               "normalword");
     lua_set_string_by_index(L, disc_option_pre_word,                  "preword");
     lua_set_string_by_index(L, disc_option_post_word,                 "postword");
@@ -6157,6 +6168,8 @@ static int texlib_getdiscoptionvalues(lua_State *L)
     lua_set_string_by_index(L, disc_option_no_italic_correction,      "noitaliccorrection");
     lua_set_string_by_index(L, disc_option_no_zero_italic_correction, "nozeroitaliccorrection");
     lua_set_string_by_index(L, disc_option_stand_alone,               "standalone");
+    lua_set_string_by_index(L, disc_option_exception,                 "exception");
+    lua_set_string_by_index(L, disc_option_compound,                  "compound");
     lua_set_string_by_index(L, disc_option_user_first,                "userfirst");
     lua_set_string_by_index(L, disc_option_user_last,                 "userlast");
     return 1;
@@ -6374,6 +6387,7 @@ static int texlib_getmathscriptsmodevalues(lua_State *L)
     lua_set_string_by_index(L, ignore_empty_super_script_code,  "ignoreemptysuper");
     lua_set_string_by_index(L, ignore_empty_sub_script_code,    "ignoreemptysub");
     lua_set_string_by_index(L, ignore_empty_prime_script_code,  "ignoreemptyprime");
+    lua_set_string_by_index(L, aligned_pre_scripts_code,        "alignedpre"); /* could be "prescript" but we leave script out above too */
     return 1;
 }
 
@@ -6551,30 +6565,32 @@ static int texlib_getkerneloptionvalues(lua_State *L)
 
 static int texlib_getcharactertagvalues(lua_State *L)
 {
-    lua_createtable(L, 2, 21);
-    lua_set_string_by_index(L, no_tag,               "normal");
-    lua_set_string_by_index(L, ligatures_tag,        "ligatures");
-    lua_set_string_by_index(L, kerns_tag,            "kerns");
-    lua_set_string_by_index(L, list_tag,             "list");
-    lua_set_string_by_index(L, callback_tag,         "callback");
-    lua_set_string_by_index(L, extensible_tag,       "extensible");
-    lua_set_string_by_index(L, horizontal_tag,       "horizontal");
-    lua_set_string_by_index(L, vertical_tag,         "vertical");
-    lua_set_string_by_index(L, inner_left_tag,       "innerleft");
-    lua_set_string_by_index(L, inner_right_tag,      "innerright");
-    lua_set_string_by_index(L, inner_top_tag,        "innertop");
-    lua_set_string_by_index(L, inner_bottom_tag,     "innerbottom");
-    lua_set_string_by_index(L, extend_last_tag,      "extendlast");
-    lua_set_string_by_index(L, italic_tag,           "italic");
-    lua_set_string_by_index(L, n_ary_tag,            "nary");
-    lua_set_string_by_index(L, radical_tag,          "radical");
-    lua_set_string_by_index(L, punctuation_tag,      "punctuation");
-    lua_set_string_by_index(L, keep_base_tag,        "keepbase");
-    lua_set_string_by_index(L, expansion_tag,        "expansion");
-    lua_set_string_by_index(L, protrusion_tag,       "protrusion");
-    lua_set_string_by_index(L, above_baseline_tag,   "abovebaseline");
-    lua_set_string_by_index(L, below_baseline_tag,   "belowbaseline");
-    lua_set_string_by_index(L, force_extensible_tag, "forceextensible");
+    lua_createtable(L, 2, 23);
+    lua_set_string_by_index(L, no_tag,                    "normal");
+    lua_set_string_by_index(L, ligatures_tag,             "ligatures");
+    lua_set_string_by_index(L, kerns_tag,                 "kerns");
+    lua_set_string_by_index(L, list_tag,                  "list");
+    lua_set_string_by_index(L, callback_tag,              "callback");
+    lua_set_string_by_index(L, extensible_tag,            "extensible");
+    lua_set_string_by_index(L, horizontal_tag,            "horizontal");
+    lua_set_string_by_index(L, vertical_tag,              "vertical");
+    lua_set_string_by_index(L, inner_left_tag,            "innerleft");
+    lua_set_string_by_index(L, inner_right_tag,           "innerright");
+    lua_set_string_by_index(L, inner_top_tag,             "innertop");
+    lua_set_string_by_index(L, inner_bottom_tag,          "innerbottom");
+    lua_set_string_by_index(L, extend_last_tag,           "extendlast");
+    lua_set_string_by_index(L, italic_tag,                "italic");
+    lua_set_string_by_index(L, n_ary_tag,                 "nary");
+    lua_set_string_by_index(L, radical_tag,               "radical");
+    lua_set_string_by_index(L, punctuation_tag,           "punctuation");
+    lua_set_string_by_index(L, keep_base_tag,             "keepbase");
+    lua_set_string_by_index(L, expansion_tag,             "expansion");
+    lua_set_string_by_index(L, protrusion_tag,            "protrusion");
+    lua_set_string_by_index(L, above_baseline_tag,        "abovebaseline");
+    lua_set_string_by_index(L, below_baseline_tag,        "belowbaseline");
+    lua_set_string_by_index(L, force_extensible_tag,      "forceextensible");
+    lua_set_string_by_index(L, protrusion_left_full_tag,  "protrusionleftfull");
+    lua_set_string_by_index(L, protrusion_right_full_tag, "protrusionrightfull");
     return 1;
 }
 
@@ -7066,8 +7082,10 @@ static int texlib_getparametermodevalues(lua_State *L)
 
 static int texlib_getcharactercontrolvalues(lua_State *L)
 {
-    lua_createtable(L, 1, 0);
-    lua_set_string_by_index(L, ignore_twin_character_control_code, "ignoretwin");
+    lua_createtable(L, 2, 1);
+    lua_set_string_by_index(L, ignore_twin_character_control_code,           "ignoretwin");
+    lua_set_string_by_index(L, protrusion_left_full_character_control_code,  "protrusionleftfull");
+    lua_set_string_by_index(L, protrusion_right_full_character_control_code, "protrusionrightfull");
     return 1;
 }
 

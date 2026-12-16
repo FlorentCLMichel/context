@@ -600,7 +600,7 @@ local initializesvg  do
                 local pdffile   = containers.read(otf.pdfcache,pdfhash)
                 local pdfshapes = pdffile and pdffile.pdfshapes
                 local pdftarget = file.join(otf.pdfcache.writable,file.addsuffix(pdfhash,"pdf"))
-                if not pdfshapes or pdffile.timestamp ~= timestamp or not next(pdfshapes) or not lfs.isfile(pdftarget) then
+                if not pdfshapes or pdffile.timestamp ~= timestamp or not next(pdfshapes) or not lfs.isfile(pdftarget) or not pdfshapes.boundingboxes then
                     local svgfile   = containers.read(otf.svgcache,hash)
                     local svgshapes = svgfile and svgfile.svgshapes
                     pdfshapes = svgshapes and metapost.svgshapestopdf(svgshapes,pdftarget,report_svg,tfmdata.parameters.units) or { }
@@ -612,7 +612,7 @@ local initializesvg  do
                 end
                 shapes   = pdfshapes
                 method   = "pdf"
-                fixdepth = true -- needed for svg
+                fixdepth = fixdepth or not next(pdfshapes.boundingboxes or { }) -- fit when asked or without boxes
             else
                 local mpsfile   = containers.read(otf.mpscache,hash)
                 local mpsshapes = mpsfile and mpsfile.mpsshapes

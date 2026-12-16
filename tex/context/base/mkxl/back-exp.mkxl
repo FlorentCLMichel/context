@@ -85,6 +85,13 @@
        \fi}%
 \to \everyenableelements
 
+\appendtoks
+    \enforced\permanent\protected\def\dotagunit
+      {\iftrialtypesetting\orelse\ifconditional\c_strc_tags_enabled
+         \clf_settagunit{\clf_lastunittext}%
+       \fi}%
+\to \everyenableelements
+
 \appendtoks % frozen and assumed global per highlight class
     \enforced\permanent\protected\def\dotagconstruct
       {\iftrialtypesetting\orelse\ifconditional\c_strc_tags_enabled

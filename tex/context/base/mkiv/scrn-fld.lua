@@ -115,7 +115,6 @@ implement {
             { "framecolor" },
             { "layer" },
             { "option" },
-            { "align" },
             { "clickin" },
             { "clickout" },
             { "regionin" },

@@ -45,6 +45,7 @@ local d_setlink       = direct.setlink
 local d_getboth       = direct.getboth
 
 local nuts = {
+    adaptglyphs             = direct.adaptglyphs,
     addmargins              = direct.addmargins,
     addxoffset              = direct.addxoffset,
     addxymargins            = direct.addxymargins,
@@ -105,6 +106,7 @@ local nuts = {
     getdelimiter            = direct.getdelimiter,
     getdenominator          = direct.getdenominator,
     getdepth                = direct.getdepth,
+    getdesign               = direct.getdesign,
     getdir                  = direct.getdir,
     getdirection            = direct.getdirection,
     getdisc                 = direct.getdisc,

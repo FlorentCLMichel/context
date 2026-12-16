@@ -960,11 +960,17 @@ halfword tex_scan_character(const char *s, int left_brace, int skip_space, int s
         tex_get_x_token();
         switch (cur_cmd) {
             case spacer_cmd:
-                if (skip_space) { break; }
-                else { goto DONE; }
+                if (skip_space) { 
+                    break; 
+                } else { 
+                    goto DONE; 
+                }
             case relax_cmd:
-                if (skip_relax) { break; }
-                else { goto DONE; }
+                if (skip_relax) { 
+                    break; 
+                } else { 
+                    goto DONE; 
+                }
             case letter_cmd:
             case other_char_cmd: {
                 int c_lower = (cur_chr >= 'A' && cur_chr <= 'Z') ? (cur_chr + 32) : cur_chr;
@@ -1183,7 +1189,7 @@ int tex_scan_keyword_case_sensitive(const char *s)
     if (*s) {
         halfword h = null;
         halfword p = null;
-        halfword save_cur_cs = cur_cs;
+        halfword save_cur_cs = cur_cs; // can go, happens at the caller
         int n = 0;
         while (*s) {
             tex_get_x_token();
@@ -1471,12 +1477,50 @@ static int tex_aux_get_next_file(void)
                 cur_chr = ' ';
                 break;
             case file_state_cmd(skip_blanks_state, end_line_cmd):
+                lmt_input_state.cur_input.loc = lmt_input_state.cur_input.limit + 1;
+             // goto SWITCH; 
+                goto MOVEON; 
             case file_state_cmd(mid_line_state, comment_cmd):
             case file_state_cmd(new_line_state, comment_cmd):
             case file_state_cmd(skip_blanks_state, comment_cmd):
-                /*tex Finish line, |goto switch|. */
-                lmt_input_state.cur_input.loc = lmt_input_state.cur_input.limit + 1;
-                goto SWITCH;
+                switch (lmt_input_state.cur_input.name) {
+                    case io_lua_input_code:
+                    case io_token_input_code:
+                    case io_token_eof_input_code:
+                        {
+                            halfword eol = lua_line_char_par;
+                            if (eol == -1) {
+                                eol = new_line_char_par;
+                            }
+                            if (eol < 0) { 
+                                lmt_input_state.cur_input.loc = lmt_input_state.cur_input.limit + 1;
+                             // goto SWITCH; 
+                                goto MOVEON; 
+                            } else { 
+                                while (lmt_input_state.cur_input.loc <= lmt_input_state.cur_input.limit) {
+                                    cur_chr = get_unichar_from_buffer(&lmt_input_state.cur_input.loc);
+                                    if (lmt_input_state.cur_input.cattable == no_catcode_table_preset) {
+                                        cur_cmd = cur_chr == ' ' ? spacer_cmd : other_char_cmd;
+                                    } else {
+                                        cur_cmd = tex_aux_the_cat_code(cur_chr);
+                                    }
+                                    if (cur_cmd == other_char_cmd && cur_chr == eol) { 
+                                        goto SWITCH;
+                                    }
+                                }
+                            }
+                        }
+                        break;
+                 // case io_initial_input_code:
+                 // case io_tex_macro_code:
+                 // case io_file_input_code:
+                    default:
+                        /*tex Finish line, |goto switch|. */
+                        lmt_input_state.cur_input.loc = lmt_input_state.cur_input.limit + 1;
+                        break;
+                }
+             // goto SWITCH; 
+                goto MOVEON; 
         # if (0) /*tex Experiment, see commented in |texequivalents.h| and |texcommands.c|. */
             case file_state_cmd(mid_line_state, comment_cmd):
                 switch (comment_mode_par) { 
@@ -1485,7 +1529,8 @@ static int tex_aux_get_next_file(void)
                       OBEY_COMMENT:
                         /*tex Finish line, |goto switch|. */
                         lmt_input_state.cur_input.loc = lmt_input_state.cur_input.limit + 1;
-                        goto SWITCH;
+                     // goto SWITCH;
+                        goto MOVEON; 
                     case 1: 
                         if (tex_aux_process_comment()) {
                             goto OBEY_COMMENT;
@@ -1564,6 +1609,7 @@ static int tex_aux_get_next_file(void)
                 break;
         }
     } else {
+      MOVEON:
         if (! io_token_input(lmt_input_state.cur_input.name)) {
             lmt_input_state.cur_input.state = new_line_state;
         }
@@ -2070,11 +2116,13 @@ static inline next_line_retval tex_aux_next_line(void)
             switch (lmt_input_state.cur_input.name) {
                 case io_lua_input_code:
                     {
-                        halfword result = null;
-                        int cattable = 0;
-                        int partial = 0;
-                        int finalline = 0;
-                        int type = lmt_cstring_input(&result, &cattable, &partial, &finalline);
+                        spindle_state state = { 
+                            .result    = null,
+                            .cattable  = 0,
+                            .partial   = 0,
+                            .finalline = 0,
+                        };
+                        int type = lmt_cstring_input(&state);
                         switch (type) {
                             case eof_tex_input:
                                 lmt_token_state.force_eof = 1;
@@ -2082,40 +2130,40 @@ static inline next_line_retval tex_aux_next_line(void)
                             case string_tex_input:
                                 /*tex string */
                                 lmt_input_state.cur_input.limit = lmt_fileio_state.io_last;
-                                lmt_input_state.cur_input.cattable = (short) cattable;
-                                lmt_input_state.cur_input.partial = (signed char) partial;
-                                if (finalline || partial || cattable == no_catcode_table_preset) {
+                                lmt_input_state.cur_input.cattable = (short) state.cattable;
+                                lmt_input_state.cur_input.partial = (signed char) state.partial;
+                                if (state.finalline || state.partial || state.cattable == no_catcode_table_preset) {
                                     inhibit_eol = 1;
                                 }
-                                if (! partial) {
+                                if (! state.partial) {
                                     lmt_input_state.cur_input.state = new_line_state;
                                 }
                                 break;
                             case token_tex_input:
                                 /*tex token */
                                 {
-                                    halfword t = result - cs_token_flag;
+                                    halfword t = state.result - cs_token_flag;
                                     if (t >= 0 && eq_type(t) == input_cmd && eq_value(t) == end_of_input_code && lmt_input_state.cur_input.index > 0) {
                                         tex_end_file_reading();
                                     }
-                                    tex_back_input(result);
+                                    tex_back_input(state.result);
                                     return next_line_restart;
                                 }
                             case token_list_tex_input:
                                 /*tex token */
-                                if (result) {
-                                    tex_begin_backed_up_list(result);
+                                if (state.result) {
+                                    tex_begin_backed_up_list(state.result);
                                 }
                                 return next_line_restart;
                             case node_tex_input:
                                 /*tex node */
-                                if (node_token_overflow(result)) {
+                                if (node_token_overflow(state.result)) {
                                     /* we could link them and avoid one input level */
-                                    tex_back_input(token_val(ignore_cmd, node_token_lsb(result)));
-                                    tex_reinsert_token(token_val(node_cmd, node_token_msb(result)));
+                                    tex_back_input(token_val(ignore_cmd, node_token_lsb(state.result)));
+                                    tex_reinsert_token(token_val(node_cmd, node_token_msb(state.result)));
                                 } else {
                                     /*tex |0x10FFFF == 1114111| */
-                                    tex_back_input(token_val(node_cmd, result));
+                                    tex_back_input(token_val(node_cmd, state.result));
                                 }
                                 return next_line_restart;
                             default:
@@ -2128,11 +2176,13 @@ static inline next_line_retval tex_aux_next_line(void)
                 case io_token_eof_input_code:
                     {
                         /* can be simplified but room for extensions now */
-                        halfword result = null;
-                        int cattable = 0;
-                        int partial = 0;
-                        int finalline = 0;
-                        int type = lmt_cstring_input(&result, &cattable, &partial, &finalline);
+                        spindle_state state = { 
+                            .result    = null,
+                            .cattable  = 0,
+                            .partial   = 0,
+                            .finalline = 0,
+                        };
+                        int type = lmt_cstring_input(&state);
                         switch (type) {
                             case eof_tex_input:
                                 lmt_token_state.force_eof = 1;
@@ -2143,15 +2193,15 @@ static inline next_line_retval tex_aux_next_line(void)
                             case string_tex_input:
                                 /*tex string */
                                 lmt_input_state.cur_input.limit = lmt_fileio_state.io_last;
-                                lmt_input_state.cur_input.cattable = (short) cattable;
-                                lmt_input_state.cur_input.partial = (signed char) partial;
+                                lmt_input_state.cur_input.cattable = (short) state.cattable;
+                                lmt_input_state.cur_input.partial = (signed char) state.partial;
                                 inhibit_eol = lmt_input_state.cur_input.name != io_token_eof_input_code;
-                                if (! partial) {
+                                if (! state.partial) {
                                     lmt_input_state.cur_input.state = new_line_state;
                                 }
                                 break;
                             default:
-                                if (result) {
+                                if (state.result) {
                                     /*tex Can't happen: lua token and node output mixed in here */
                                 }
                                 lmt_token_state.force_eof = 1;
@@ -4206,7 +4256,7 @@ void tex_dump_token_mem(dumpstream f)
     dump_things(f, lmt_token_memory_state.tokens[0], lmt_token_memory_state.tokens_data.top + 1);
 }
 
-void tex_undump_token_mem(dumpstream f)
+void tex_undump_token_mem(undumpstream f)
 {
     undump_int(f, lmt_token_state.null_list); /* the only one left */
     undump_int(f, lmt_token_memory_state.tokens_data.allocated);

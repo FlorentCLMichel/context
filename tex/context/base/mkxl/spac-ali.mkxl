@@ -980,9 +980,31 @@
 \defcsname\??aligncommand\v!hanging        \endcsname{\toksapp\t_spac_align_collected{\font_protruding_enable }}
 \defcsname\??aligncommand\v!hangingboth    \endcsname{\toksapp\t_spac_align_collected{\font_protruding_enable_b}}
 \defcsname\??aligncommand\v!nothanging     \endcsname{\toksapp\t_spac_align_collected{\font_protruding_disable}}
+
 \defcsname\??aligncommand\v!hz             \endcsname{\toksapp\t_spac_align_collected{\font_expansion_enable  }}
 \defcsname\??aligncommand\v!fullhz         \endcsname{\toksapp\t_spac_align_collected{\font_expansion_enable_k}}
 \defcsname\??aligncommand\v!nohz           \endcsname{\toksapp\t_spac_align_collected{\font_expansion_disable }}
+
+% Protrusion is a bitset (left 1, right 2, full left 4, full right 8, see hand-ini.mkxl) so
+% these accumulate; expansion is a mode (glyphs 3, also kerns 2, and with the glue sharing
+% the excess 5 and 4) so there the last one wins.
+
+\defcsname\??aligncommand\v!protrude                  \endcsname{\toksapp\t_spac_align_collected{\font_protruding_add\plusthree}}
+\defcsname\??aligncommand\v!protrude         :\v!both \endcsname{\toksapp\t_spac_align_collected{\font_protruding_add\plusthree}}
+\defcsname\??aligncommand\v!protrude         :\v!left \endcsname{\toksapp\t_spac_align_collected{\font_protruding_add\plusone}}
+\defcsname\??aligncommand\v!protrude         :\v!right\endcsname{\toksapp\t_spac_align_collected{\font_protruding_add\plustwo}}
+\defcsname\??aligncommand\v!protrude         :\v!full \endcsname{\toksapp\t_spac_align_collected{\font_protruding_add\plustwelve}}
+\defcsname\??aligncommand\v!protrude:\v!full :\v!both \endcsname{\toksapp\t_spac_align_collected{\font_protruding_add\plustwelve}}
+\defcsname\??aligncommand\v!protrude:\v!full :\v!left \endcsname{\toksapp\t_spac_align_collected{\font_protruding_add\plusfour}}
+\defcsname\??aligncommand\v!protrude:\v!full :\v!right\endcsname{\toksapp\t_spac_align_collected{\font_protruding_add\pluseight}}
+\defcsname\??aligncommand\v!protrude:\v!reset         \endcsname{\toksapp\t_spac_align_collected{\font_protruding_disable}}
+
+\defcsname\??aligncommand\v!expand                    \endcsname{\toksapp\t_spac_align_collected{\font_expansion_enable}}
+\defcsname\??aligncommand\v!expand  :\v!full          \endcsname{\toksapp\t_spac_align_collected{\font_expansion_enable_k}}
+\defcsname\??aligncommand\v!expand  :\v!glue          \endcsname{\toksapp\t_spac_align_collected{\normaladjustspacing\plusfive}}
+\defcsname\??aligncommand\v!expand  :\v!full :\v!glue \endcsname{\toksapp\t_spac_align_collected{\normaladjustspacing\plusfour}}
+\defcsname\??aligncommand\v!expand  :\v!reset         \endcsname{\toksapp\t_spac_align_collected{\font_expansion_disable}}
+
 %defcsname\??aligncommand\v!spacing        \endcsname{\toksapp\t_spac_align_collected{\normalspacing\zerocount}} % not yet
 %defcsname\??aligncommand\v!nospacing      \endcsname{\toksapp\t_spac_align_collected{\normalspacing\plusone}}   % not yet
 \defcsname\??aligncommand\v!hyphenated     \endcsname{\toksapp\t_spac_align_collected{\dohyphens}}
@@ -1169,13 +1191,16 @@
     \fitnessclasses \zerocount
 \to \t_spac_align_presets
 
+% These are collected per alignment, like the keywords above; appending them to the applied
+% list made them end up in every alignment that got cached after them.
+
 \permanent\protected\def\installaligncommand#1#2%
-  {\defcsname\??aligncommand#1\endcsname{\appendtoks#2\to\t_spac_align_applied}}
+  {\defcsname\??aligncommand#1\endcsname{\toksapp\t_spac_align_collected{#2}}}
 
 \aliased\let\stopinstallaligncommand\relax
 
 \permanent\protected\def\startinstallaligncommand[#1]#S#/\stopinstallaligncommand
-  {\defcsname\??aligncommand#1\endcsname{\appendtoks#2\to\t_spac_align_applied}}
+  {\defcsname\??aligncommand#1\endcsname{\toksapp\t_spac_align_collected{#2}}}
 
 \permanent \specificationdef \granularfitnessclasses \fitnessclasses \plusnine
     \plusninetynine

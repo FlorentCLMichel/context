@@ -187,6 +187,7 @@
 \setnewconstant\c_parpass_decent  \parpassidentifier{decent}
 \setnewconstant\c_parpass_quality \parpassidentifier{quality}
 \setnewconstant\c_parpass_mathbook\parpassidentifier{mathbook}
+\setnewconstant\c_parpass_balanced\parpassidentifier{balanced}
 
 \specificationdef\granularparpasses
     \parpasses 2 options \constantspecificationoptioncode
@@ -284,6 +285,21 @@
         adjustspacingstretch  40
     \relax
 
+\specificationdef\reasonableorphanlinefactors
+    \orphanlinefactors 4 options \constantspecificationoptioncode
+    100 250 500 1000
+\relax
+
+\specificationdef\reasonabletoddlerpenalties
+    \toddlerpenalties 1 options {\doublespecificationoptioncode + \constantspecificationoptioncode}
+    200 50
+\relax
+
+\specificationdef\reasonablehyphendemerits
+    \hyphendemerits 3 options \constantspecificationoptioncode
+    0 50000 10000000
+\relax
+
 \specificationdef\mathbookparpasses
     \parpasses 5 options \constantspecificationoptioncode
         identifier              \c_parpass_mathbook
@@ -293,8 +309,10 @@
         emergencyfactor         0
         hyphenation             0
         mathpenaltyfactor   20000
-        orphanlinefactors       4 100 250 500 1000
-        toddlerpenalties        1 options 2 200 50
+      % orphanlinefactors       4 100 250 500 1000
+      % toddlerpenalties        1 options 2 200 50
+        orphanlinefactors       \reasonableorphanlinefactors
+        toddlerpenalties        \reasonabletoddlerpenalties
       next
         tolerance             200
         adjustspacing           3
@@ -382,12 +400,125 @@
        extrahyphenpenalty   250
     next
        % 4
-       raggedness           50
+       raggedness            50
        tolerance           1600
        extrahyphenpenalty   500
        adjustspacingstretch  20
      % emergencystretch      .5\bodyfontsize
        emergencyfactor      500
     \relax
+
+% expansion; "expansiondemerits 60000 5 0" (only 0.5% free) gives less expansion (21% of the
+% lines above 1% instead of 25.6%, loose lines 2.6%) for more hyphens (11.9%) and more shrink; a
+% 3% ceiling already in pass 2 makes too many lines go beyond 2.5% (3% to 4% of them).
+
+\specificationdef\balancedparpasses
+    \parpasses 4 options \constantspecificationoptioncode
+        identifier             \parpassidentifier{balanced}
+        emergencyunit          \userunitcode fs
+        % 1: only perfect paragraphs: no hyphens, no expansion, no breaks in math; the
+        %    last four keys hold for all passes
+        tolerance              100
+        adjustspacing            0
+        emergencyfactor          0
+        hyphenation              0
+        mathpenaltyfactor    20000
+      % orphanlinefactors        4 100 250 500 1000
+      % toddlerpenalties         1 options 2 200 50
+        orphanlinefactors        \reasonableorphanlinefactors
+        toddlerpenalties         \reasonabletoddlerpenalties
+        emergencyhonest       1000
+        ratiodemerits        20000
+        expansiondemerits    60000 10 0
+      next
+        % 2: shared expansion up to 2.5% / 1.2% (costly beyond 1%) and costly hyphenation,
+        %    three hyphens in a row prohibited
+        tolerance              200
+        adjustspacing            5
+        adjustspacingstep        1
+        adjustspacingshrink     12
+        adjustspacingstretch    25
+        hyphenation              1
+        extrahyphenpenalty     400
+        % todo: predefine as constant
+      % hyphendemerits           3 0 50000 10000000
+        hyphendemerits           \reasonablehyphendemerits
+      next
+        % 3: rescue: looser, expansion up to 3% / 1.5% (still costly beyond 1%), (honest)
+        %    emergency stretch, expensive breaks in math become possible
+        tolerance              300
+        adjustspacingshrink     15
+        adjustspacingstretch    30
+        emergencyfactor        500
+        mathpenaltyfactor     4000
+      next
+        % 4: last resort (this one always delivers), normal math
+        tolerance              500
+        extrahyphenpenalty     100
+        emergencyfactor       1000
+        mathpenaltyfactor     1000
+    \relax
+
+\installaligncommand{balancedpasses}{\linebreakpasses\plusone\balancedparpasses}
+
+% Between balancedpasses (a few too many hyphens) and mathbookpasses (far
+% too much expansion):
+
+\specificationdef\compromiseparpasses
+    \parpasses 6 options \constantspecificationoptioncode
+        identifier             \parpassidentifier{compromise}
+        emergencyunit          \userunitcode fs
+        % 1: only perfect paragraphs: no hyphens, no expansion, no breaks in math; the
+        %    last four keys hold for all passes
+        tolerance              100
+        adjustspacing            0
+        emergencyfactor          0
+        hyphenation              0
+        mathpenaltyfactor    20000
+      % orphanlinefactors        4 100 250 500 1000
+      % toddlerpenalties         1 options 2 200 50
+        orphanlinefactors        \reasonableorphanlinefactors
+        toddlerpenalties         \reasonabletoddlerpenalties
+        emergencyhonest       1000
+        ratiodemerits        20000
+        expansiondemerits    60000 10 0
+      next
+        % 2: no hyphens, shared expansion up to 2% / 1%, only good paragraphs
+        tolerance              100
+        adjustspacing            5
+        adjustspacingstep        1
+        adjustspacingshrink     10
+        adjustspacingstretch    20
+      next
+        % 3: no hyphens, expansion up to 4% / 2% (costly beyond 1%)
+        tolerance              200
+        adjustspacingshrink     20
+        adjustspacingstretch    40
+      next
+        % 4: as pass 2 of balancedpasses: expansion up to 2.5% / 1.2% and costly hyphenation,
+        %    three hyphens in a row prohibited
+        tolerance              200
+        adjustspacingshrink     12
+        adjustspacingstretch    25
+        hyphenation              1
+        extrahyphenpenalty     400
+        hyphendemerits           3 0 50000 10000000
+      next
+        % 5: rescue: looser, expansion up to 3% / 1.5%, (honest) emergency stretch, expensive
+        %    breaks in math become possible
+        tolerance              300
+        adjustspacingshrink     15
+        adjustspacingstretch    30
+        emergencyfactor        500
+        mathpenaltyfactor     4000
+      next
+        % 6: last resort (this one always delivers), normal math
+        tolerance              500
+        extrahyphenpenalty     100
+        emergencyfactor       1000
+        mathpenaltyfactor     1000
+    \relax
+
+\installaligncommand{compromisepasses}{\linebreakpasses\plusone\compromiseparpasses}
 
 \protect

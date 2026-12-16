@@ -873,6 +873,8 @@ void lmt_nodelib_initialize(void) {
 
     set_value_entry_val(lmt_node_fields_whatsit, 0, attribute_field, attr);
 
+    /* todo : get rid of this passive node stuff here */
+
     lmt_interface.node_data = lmt_memory_malloc((passive_node + 2) * sizeof(node_info));
 
     /*tex
@@ -998,6 +1000,7 @@ void lmt_nodelib_initialize(void) {
     lmt_interface.par_data[par_emergency_right_skip_code   ] = (par_info) { .cmd = internal_glue_cmd,      .chr = emergency_right_skip_code,    .category = par_emergency_category           };
     lmt_interface.par_data[par_adjust_spacing_code         ] = (par_info) { .cmd = internal_integer_cmd,   .chr = adjust_spacing_code,          .category = par_adjust_category              };
     lmt_interface.par_data[par_protrude_chars_code         ] = (par_info) { .cmd = internal_integer_cmd,   .chr = protrude_chars_code,          .category = par_protrude_category            };
+    lmt_interface.par_data[par_protrusion_factor_code      ] = (par_info) { .cmd = internal_integer_cmd,   .chr = protrusion_factor_code,       .category = par_protrude_category            };
     lmt_interface.par_data[par_pre_tolerance_code          ] = (par_info) { .cmd = internal_integer_cmd,   .chr = pre_tolerance_code,           .category = par_tolerance_category           };
     lmt_interface.par_data[par_tolerance_code              ] = (par_info) { .cmd = internal_integer_cmd,   .chr = tolerance_code,               .category = par_tolerance_category           };
     lmt_interface.par_data[par_emergency_stretch_code      ] = (par_info) { .cmd = internal_dimension_cmd, .chr = emergency_stretch_code,       .category = par_stretch_category             };
@@ -1025,6 +1028,7 @@ void lmt_nodelib_initialize(void) {
     lmt_interface.par_data[par_fitness_classes_code        ] = (par_info) { .cmd = specification_cmd,      .chr = fitness_classes_code,         .category = par_fitness_classes_category     };
     lmt_interface.par_data[par_adjacent_demerits_code      ] = (par_info) { .cmd = specification_cmd,      .chr = adjacent_demerits_code,       .category = par_demerits_category            };
     lmt_interface.par_data[par_orphan_line_factors_code    ] = (par_info) { .cmd = specification_cmd,      .chr = orphan_line_factors_code,     .category = par_orphan_penalty_category      };
+    lmt_interface.par_data[par_hyphen_demerits_code        ] = (par_info) { .cmd = specification_cmd,      .chr = hyphen_demerits_code,         .category = par_demerits_category            };
     lmt_interface.par_data[par_baseline_skip_code          ] = (par_info) { .cmd = internal_glue_cmd,      .chr = baseline_skip_code,           .category = par_line_category                };
     lmt_interface.par_data[par_line_skip_code              ] = (par_info) { .cmd = internal_glue_cmd,      .chr = line_skip_code,               .category = par_line_category                };
     lmt_interface.par_data[par_line_skip_limit_code        ] = (par_info) { .cmd = internal_dimension_cmd, .chr = line_skip_limit_code,         .category = par_line_category                };
@@ -1368,7 +1372,7 @@ static halfword tex_aux_new_char_node(quarterword subtype, halfword fnt, halfwor
     glyph_language  (n) = (quarterword) cur_lang_par;
     glyph_script    (n) = (quarterword) glyph_script_par;
     glyph_control   (n) = (quarterword) tex_get_cc_code(chr);
-    glyph_unused    (n) = 0;
+    glyph_design    (n) = 0;
     glyph_lhmin     (n) = (singleword) left_hyphen_min_par;
     glyph_rhmin     (n) = (singleword) right_hyphen_min_par;
     glyph_discpart  (n) = 0;
@@ -1396,6 +1400,9 @@ static halfword tex_aux_new_char_node(quarterword subtype, halfword fnt, halfwor
         glyph_input_line(n) = 0;
     }
     tex_attach_current_attribute_list(n);
+    /* */
+    tex_optimize_design_size(n);
+    /* */
     return n;
 }
 
@@ -1638,6 +1645,7 @@ halfword tex_copy_node(halfword original)
                     par_fitness_classes(copy) = null;
                     par_adjacent_demerits(copy) = null;
                     par_orphan_line_factors(copy) = null;
+                    par_hyphen_demerits(copy) = null;
                     par_par_passes(copy) = null;
                     par_line_snapping(copy) = null;
                     /* really copy fields */
@@ -1659,6 +1667,7 @@ halfword tex_copy_node(halfword original)
                     tex_set_par_par(copy, par_fitness_classes_code, tex_get_par_par(original, par_fitness_classes_code), 1);
                     tex_set_par_par(copy, par_adjacent_demerits_code, tex_get_par_par(original, par_adjacent_demerits_code), 1);
                     tex_set_par_par(copy, par_orphan_line_factors_code, tex_get_par_par(original, par_orphan_line_factors_code), 1);
+                    tex_set_par_par(copy, par_hyphen_demerits_code, tex_get_par_par(original, par_hyphen_demerits_code), 1);
                     tex_set_par_par(copy, par_par_passes_code, tex_get_par_par(original, par_par_passes_code), 1);
                     tex_set_par_par(copy, par_line_snapping_code, tex_get_par_par(original, par_line_snapping_code), 1);
                     /* tokens, we could mess with a ref count instead */
@@ -1784,6 +1793,7 @@ void tex_flush_node(halfword p)
                     tex_flush_specification_node(par_fitness_classes(p));
                     tex_flush_specification_node(par_adjacent_demerits(p));
                     tex_flush_specification_node(par_orphan_line_factors(p));
+                    tex_flush_specification_node(par_hyphen_demerits(p));
                     tex_flush_specification_node(par_par_passes(p));
                     tex_flush_specification_node(par_line_snapping(p));
                     /* tokens */
@@ -2018,6 +2028,7 @@ static void tex_aux_check_node(halfword p)
             tex_aux_node_range_test(p, par_fitness_classes(p));
             tex_aux_node_range_test(p, par_adjacent_demerits(p));
             tex_aux_node_range_test(p, par_orphan_line_factors(p));
+            tex_aux_node_range_test(p, par_hyphen_demerits(p));
             tex_aux_node_range_test(p, par_par_fill_left_skip(p));
             tex_aux_node_range_test(p, par_par_fill_right_skip(p));
             tex_aux_node_range_test(p, par_par_init_left_skip(p));
@@ -2276,7 +2287,7 @@ void tex_dump_node_mem(dumpstream f)
     the node pool so we don't need clever code to reclaim space. We have plenty anyway.
 */
 
-void tex_undump_node_mem(dumpstream f) // todo: check allocation
+void tex_undump_node_mem(undumpstream f) // todo: check allocation
 {
     undump_int(f, lmt_node_memory_state.nodes_data.allocated);
     undump_int(f, lmt_node_memory_state.nodes_data.top);
@@ -2474,6 +2485,7 @@ static inline halfword tex_aux_new_attribute_node(halfword index, int value)
 {
     halfword r = tex_get_node_type(attribute_node_size, attribute_node);
     attribute_index(r) = index;
+ // attribute_index(r) = tex_clamped_attribute_index(index); /* already checked */
     attribute_value(r) = value;
 # if track_attributes
     ++lmt_node_memory_state.attributes[index];
@@ -3501,6 +3513,7 @@ void tex_show_node_list(halfword p, int threshold, int max)
                             if (tex_par_state_is_set(p, par_fitness_classes_code)         ) { v = par_fitness_classes(p)         ; if (v)                     { tex_print_str_len(", fitnessdemerits * ",       20); } }
                             if (tex_par_state_is_set(p, par_adjacent_demerits_code)       ) { v = par_adjacent_demerits(p)       ; if (v)                     { tex_print_str_len(", adjacentdemerits * ",      21); } }
                             if (tex_par_state_is_set(p, par_orphan_line_factors_code)     ) { v = par_orphan_line_factors(p)     ; if (v)                     { tex_print_str_len(", orphanlinefactors * ",     21); } }
+                            if (tex_par_state_is_set(p, par_hyphen_demerits_code)         ) { v = par_hyphen_demerits(p)         ; if (v)                     { tex_print_str_len(", hyphendemerits * ",        19); } }
 
                             if (tex_par_state_is_set(p, par_hang_indent_code)             ) { v = par_hang_indent(p)             ; if (v)                     { tex_print_format (", hangindent %p",             v); } }
                             if (tex_par_state_is_set(p, par_hang_after_code)              ) { v = par_hang_after(p)              ; if (v)                     { tex_print_format (", hangafter %i",              v); } }
@@ -3967,6 +3980,7 @@ halfword tex_new_glyph_node(quarterword subtype, halfword fnt, halfword chr, hal
     node_subtype(p) = subtype;
     glyph_font(p) = fnt;
     glyph_character(p) = chr;
+    glyph_control(p) = (quarterword) tex_get_cc_code(chr);
     tex_char_process(fnt, chr);
     return p;
 }
@@ -4516,6 +4530,7 @@ static halfword tex_aux_internal_to_par_code(halfword cmd, halfword index) {
                 case hang_after_code             : return par_hang_after_code;
                 case adjust_spacing_code         : return par_adjust_spacing_code;
                 case protrude_chars_code         : return par_protrude_chars_code;
+                case protrusion_factor_code      : return par_protrusion_factor_code;
                 case pre_tolerance_code          : return par_pre_tolerance_code;
                 case tolerance_code              : return par_tolerance_code;
                 case looseness_code              : return par_looseness_code;
@@ -4581,6 +4596,7 @@ static halfword tex_aux_internal_to_par_code(halfword cmd, halfword index) {
                 case fitness_classes_code        : return par_fitness_classes_code;
                 case adjacent_demerits_code      : return par_adjacent_demerits_code;
                 case orphan_line_factors_code    : return par_orphan_line_factors_code;
+                case hyphen_demerits_code        : return par_hyphen_demerits_code;
                 case par_passes_code             : return par_par_passes_code;
                 case line_snapping_code          : return par_line_snapping_code;
             }
@@ -4614,6 +4630,7 @@ halfword tex_get_par_par(halfword p, halfword what)
         case par_fitness_classes_code:         return set ? par_fitness_classes(p)         : fitness_classes_par;
         case par_adjacent_demerits_code:       return set ? par_adjacent_demerits(p)       : adjacent_demerits_par;
         case par_orphan_line_factors_code:     return set ? par_orphan_line_factors(p)     : orphan_line_factors_par;
+        case par_hyphen_demerits_code:         return set ? par_hyphen_demerits(p)         : hyphen_demerits_par;
         case par_hang_indent_code:             return set ? par_hang_indent(p)             : hang_indent_par;
         case par_hang_after_code:              return set ? par_hang_after(p)              : hang_after_par;
         case par_hsize_code:                   return set ? par_hsize(p)                   : hsize_par;
@@ -4626,6 +4643,7 @@ halfword tex_get_par_par(halfword p, halfword what)
         case par_adjust_spacing_code:          return set ? par_adjust_spacing(p)          : adjust_spacing_par;
         case par_adj_demerits_code:            return set ? par_adj_demerits(p)            : adj_demerits_par;
         case par_protrude_chars_code:          return set ? par_protrude_chars(p)          : protrude_chars_par;
+        case par_protrusion_factor_code:       return set ? par_protrusion_factor(p)       : protrusion_factor_par;
         case par_line_penalty_code:            return set ? par_line_penalty(p)            : line_penalty_par;
         case par_double_hyphen_demerits_code:  return set ? par_double_hyphen_demerits(p)  : double_hyphen_demerits_par;
         case par_final_hyphen_demerits_code:   return set ? par_final_hyphen_demerits(p)   : final_hyphen_demerits_par;
@@ -4840,6 +4858,10 @@ void tex_set_par_par(halfword p, halfword what, halfword v, int force)
                 tex_flush_specification_node(par_orphan_line_factors(p));
                 par_orphan_line_factors(p) = tex_copy_specification_node(v);
                 break;
+            case par_hyphen_demerits_code:
+                tex_flush_specification_node(par_hyphen_demerits(p));
+                par_hyphen_demerits(p) = tex_copy_specification_node(v);
+                break;
             case par_baseline_skip_code:
                 if (par_baseline_skip(p)) {
                     tex_flush_node(par_baseline_skip(p));
@@ -4985,6 +5007,9 @@ void tex_snapshot_par(halfword p, halfword what)
         if (tex_par_to_be_set(what, par_protrude_chars_code)) {
             par_protrude_chars(p) = unset ? null : protrude_chars_par;
         }
+        if (tex_par_to_be_set(what, par_protrusion_factor_code)) {
+            par_protrusion_factor(p) = unset ? null : protrusion_factor_par;
+        }
         if (tex_par_to_be_set(what, par_pre_tolerance_code)) {
             par_pre_tolerance(p) = unset ? null : pre_tolerance_par;
         }
@@ -5098,6 +5123,11 @@ void tex_snapshot_par(halfword p, halfword what)
             halfword v = unset ? null : orphan_line_factors_par;
             tex_flush_specification_node(par_orphan_line_factors(p));
             par_orphan_line_factors(p) = tex_copy_specification_node(v);
+        }
+        if (tex_par_to_be_set(what, par_hyphen_demerits_code)) {
+            halfword v = unset ? null : hyphen_demerits_par;
+            tex_flush_specification_node(par_hyphen_demerits(p));
+            par_hyphen_demerits(p) = tex_copy_specification_node(v);
         }
         if (tex_par_to_be_set(what, par_baseline_skip_code)) {
             halfword v = unset ? null : baseline_skip_par;
@@ -5301,6 +5331,11 @@ void tex_dispose_specification_list(halfword a)
                         tex_flush_node(n);
                         tex_set_passes_orphanlinefactors(a, i, null); 
                     }
+                    n = tex_get_passes_hyphendemerits(a, i);
+                    if (n) {
+                        tex_flush_node(n);
+                        tex_set_passes_hyphendemerits(a, i, null);
+                    }
                     n = tex_get_passes_orphanpenalties(a, i);
                     if (n) {
                         tex_flush_node(n);
@@ -5379,6 +5414,11 @@ void tex_copy_specification_list(halfword target, halfword source)
                         if (n) { 
                             halfword c = tex_aux_copy_specification_child(n);
                             tex_set_passes_orphanlinefactors(target, i, c); 
+                        }
+                        n = tex_get_passes_hyphendemerits(source, i);
+                        if (n) {
+                            halfword c = tex_aux_copy_specification_child(n);
+                            tex_set_passes_hyphendemerits(target, i, c);
                         }
                         n = tex_get_passes_orphanpenalties(source, i);
                         if (n) {
@@ -5480,7 +5520,7 @@ void tex_dump_specification_data(dumpstream f) {
     dump_int(f, total);
 }
 
-void tex_undump_specification_data(dumpstream f) {
+void tex_undump_specification_data(undumpstream f) {
     int version = 0;
     undump_int(f, version);
     if lmt_likely(version == specification_version) {
@@ -5921,4 +5961,40 @@ scaled tex_effective_glue(halfword parent, halfword n)
         }
     }
     return 0;
+}
+
+int tex_validate_hlist(halfword n)
+{
+    while (n) { 
+        if lmt_likely(node_natures[node_type(n)] & node_nature_hlist) {
+            n = node_next(n);
+        } else { 
+            return 0;
+        }
+    }
+    return 1;
+}
+
+int tex_validate_vlist(halfword n)
+{
+    while (n) { 
+        if lmt_likely(node_natures[node_type(n)] & node_nature_vlist) {
+            n = node_next(n);
+        } else { 
+            return 0;
+        }
+    }
+    return 1;
+}
+
+int tex_validate_mlist(halfword n)
+{
+    while (n) { 
+        if lmt_likely(node_natures[node_type(n)] & node_nature_mlist) {
+            n = node_next(n);
+        } else { 
+            return 0;
+        }
+    }
+    return 1;
 }

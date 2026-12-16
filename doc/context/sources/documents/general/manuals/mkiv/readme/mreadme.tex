@@ -1,27 +1,21 @@
+
 % language=us runpath=texruns:manuals/readme
 
-% author    : Hans Hagen
-% copyright : ConTeXt Development Team
+% author    : Hans Hagen (and others when mentioned below)
+% copyright : PRAGMA ADE & ConTeXt Development Team
 % license   : Creative Commons Attribution ShareAlike 4.0 International
-% reference : pragma-ade.nl | contextgarden.net | texlive (related) distributions
 % origin    : the ConTeXt distribution
-%
-% comment   : Because this manual is distributed with TeX distributions it comes with a rather
-%             liberal license. We try to adapt these documents to upgrades in the (sub)systems
-%             that they describe. Using parts of the content otherwise can therefore conflict
-%             with existing functionality and we cannot be held responsible for that. Many of
-%             the manuals contain characteristic graphics and personal notes or examples that
-%             make no sense when used out-of-context.
-%
-% comment   : Some chapters might have been published in TugBoat, the NTG Maps, the ConTeXt
-%             Group journal or otherwise. Thanks to the editors for corrections. Also thanks
-%             to users for testing, feedback and corrections.
+% comment   : see mreadme.pdf for detail
+% comment   : this also applies to embedded (typeset) files
 
 \environment mcommon
 
 % copied from cont-log: readme_logo
 
 \startuseMPgraphic{titlepage}{width,height}
+    %
+    % kind of old but let's keep the historic bit:
+    %
     numeric width ; width = \MPvar{width} ;
     numeric height ; height = \MPvar{height} ;
     numeric delta ; delta := width/10 ;
@@ -61,7 +55,7 @@ programs, scripts and|/|or macro code as well as documentation and sample code,
 including graphics. \TEX\ related systems also have a long standing tradition of
 providing support structures for users. In order to make support feasible, a
 \TEX\ based system like \CONTEXT\ assumes a certain logic and structure in the
-way the related files are named and organized in a tree structure. Even a small
+way the related files are named and organised in a tree structure. Even a small
 change in one of the elements may let such a system behave differently than
 manuals suggest. Swap a font, change some style defaults, leave out some pieces,
 and users may end up in confusion. A license does not give a user any guarantees!
@@ -69,7 +63,7 @@ and users may end up in confusion. A license does not give a user any guarantees
 In order to satisfy those responsible for distributing \CONTEXT, we need to
 choose a license that makes them feel comfortable. Unfortunately we don't feel
 that comfortable with a license that does not provide the guarantees that a
-system will not be adapted in such ways that the advertised behavior changes. On
+system will not be adapted in such ways that the advertised behaviour changes. On
 the other hand, it is the responsibility of those distributing and extending the
 system to make sure that this does not happen. However, users should not
 automatically assume that what they get shipped is the same as the original,
@@ -83,52 +77,94 @@ ones) and \LUA\ (the current fashion). The \CONTEXT\ distribution comes with a
 few fonts, files that help manage resources (e.g.\ map files needed for \MKII),
 as well as patterns (based on official ones, so this is a derived work).
 
-The \CONTEXT\ distribution is packaged in a zip file organized in the \TDS\
+It is important to point out that we have three versions of \CONTEXT:
+
+\startitemize
+    \startitem
+        The oldest version is tagged \MKII\ and targets \PDFTEX, and to some
+        extent \XETEX. This version is frozen, just like the engine functionality
+        that it depends on is frozen. When possible manuals that only make sense
+        for \MKII\ are in \type {mkii} subdirectories and because we aim at
+        upward compatibility, those that don't relate to specific font, encoding
+        and/or language features mostly apply to later versions.
+    \stopitem
+    \startitem
+        The version that uses \LUATEX, an engine developed in the \CONTEXT\
+        ecosystem, is tagged \MKIV. Because \LUATEX\ is frozen, apart from bug fixes
+        and adaptations to the file handling and such, you can assume that most
+        of \MKIV\ is also frozen. However, most manuals also apply to the follow-up.
+    \stopitem
+    \startitem
+        The version that we ended up with is \MKXL, which is driven by the
+        \LUATEX\ follow-up \LUAMETAFUN. This distribution also contains the
+        sources of the engine so that users are independent of complex
+        compilation setups. We have an official all-inn distribution called
+        \LMTX; this is the reference!
+    \stopitem
+\stopitemize
+
+The \MKIV\ and \MKXL\ variants no longer assume a separate \METAPOST\ but use the
+library built in the engines. They also rely on the \LUA\ built into the engine.
+We assume static binaries! All scripts are in \LUA\ and use the \type {mtxrun}
+and \type {context} runners. This way we avoid possible conflicts (now and in the
+future) with the numerous scripts that can live in a larger \TEX\ installation.
+
+The \CONTEXT\ distribution is packaged in a zip file organised in the \TDS\
 structure.
 
 \starttabulate[|lT|p|]
 \NC \type {cont-tmf.zip} \NC the main distribution that has all relevant files \NC \NR
+\NC \type {cont-lmt.zip} \NC a slightly smaller version of the above (no \MKII, some day no \MKIV) \NC \NR
 \NC \type {cont-tst.7z}  \NC a bunch of test files that can also serve as examples \NC \NR
 \NC \type {cont-mpd.zip} \NC a \METAPOST\ to \PDF\ converter (not needed in \CONTEXT) \NC \NR
 \NC \type {cont-ppc.zip} \NC a macro package for typesetting chemistry (not needed in \CONTEXT) \NC \NR
 \NC \type {cont-sci.zip} \NC configuration files for using \CONTEXT\ in the \SCITE\ editor \NC \NR
 \stoptabulate
 
-There are two flavours of \CONTEXT: \MKII\ and \MKIV. The first one is frozen and
-will not be extended. It runs on top of \PDFTEX\ or \XETEX. The \MKIV\ version is
-actively developed and runs on top of \LUATEX\ (an engine that is developed
-alongside \CONTEXT\ but that can also be used for other macro packages).
-
-The documentation can be downloaded from our website or the Wiki. Some manuals
-ship with source code. We might ship more source code but only when the source is
-stable and clean and can serve as an example.
+The documentation can be downloaded from the website or the \WIKI\ but most are in
+the distribution as \PDF\ file and as source. There are also \type
+{contextgarden} repositories on GitHub and Codeberg. The \LUAMETATEX\ sources are
+also there but the latest greatest (development) code ships with the
+distribution. When the need is there, like an OS update with a frozen \CONTEXT\
+installation for long term stable production, you can compile the binaries. If
+these sources are missing, it's up to your installer to provide them.
 
 That said, what license does apply? We need to distinguish between things that
 resemble a program on the one hand and documentation on the other hand. We
-(currently) use a different license for either of them.
+(currently) use a different license for either of them. We also mention that some
+of the source code might have (even) more liberal variants. In a (reference)
+\LMTX\ installation we ship public fonts that again might have different
+licenses.
+
+I would also like to note that now that big tech is scraping the \WEB\ to feed the
+hungry large language models, copyright, licenses, whatever have lost most of
+their meaning. We also have zero clue how our software is used and whether licenses
+are obeyed anyway. A lot in open source is pretty closed and hidden.
 
 \stopsubject
 
 \startsubject[title={The Code}]
 
-The program code (i.e. anything not under the \type {/doc} subtree) is
-distributed under the
-
-\startnarrower
-\goto{Creative Commons GNU GPL}[url(gpl-simple)]
-\stopnarrower
+The program code (i.e. anything not under the \type {/doc} subtree) used to be
+distributed under the \quotation {Creative Commons GNU GPL} but that one seems to
+be gone, so now we just use \goto{ GNU GPL Version 2}[url(gpl-legal)]. \footnote
+{The fact that the old \URL\ we used is gone, and the new has \quote {old} in its
+path is disturbing. But as with email addresses, organisations ditching web pages
+and repositories of retired employees, this is the time we live in. An \URL\
+seems just a temporary reference so let us know when it changes again or just
+search for a new link}
 
 For practical purposes distributors may also choose the \LATEX\ project license,
-which is considered to be a bit more \TEX\ friendly. (BSD alike licenses also
-apply well for \CONTEXT.)
+which is considered to be a bit more \TEX\ friendly. BSD alike licenses also
+apply well for \CONTEXT.
 
 In practice, users may forget about the legal part, if only because I haven't
 even read (and understood) it completely myself, so let's stick to what Creative
-Commons makes of it:
+Commons makes (or made) of it and go back to the original when you're in doubt:
 
 \startcolor[blue]
 The GNU General Public License is a Free Software license. Like any Free Software
-license, it grants to you the four following freedoms:
+license, it grants you the following four freedoms:
 
 \startitemize
     \startitem
@@ -138,7 +174,7 @@ license, it grants to you the four following freedoms:
         The freedom to study how the program works and adapt it to your needs.
     \stopitem
     \startitem
-        The freedom to redistribute copies so you can help your neighbor.
+        The freedom to redistribute copies so you can help your neighbour.
     \stopitem
     \startitem
         The freedom to improve the program and release your improvements to the
@@ -172,7 +208,7 @@ holder.
 Your fair use and other rights are in no way affected by the above.
 \stopcolor
 
-Many source filed mention the \quotation {\CONTEXT\ Development Team} as
+Many source files mention the \quotation {\CONTEXT\ Development Team} as
 copyright holder. This is because over time users submit patches and whenever
 something happens to the main author, those involved in development can take
 over without the need to bother about derived work. In the end the \CONTEXT\
@@ -239,6 +275,13 @@ Here are a few recommendations in case you want to distribute, extend of embed
     standard distributions.
 \stopitem
 
+\startitem
+    Don't spam the developers with reports generated from artificial intelligence
+    unless you used your own brain to make sense of it, condense it and double
+    check it. If there is some issue, a simple description and test file is often
+    more efficient and likely to trigger a response.
+\stopitem
+
 \stopitemize
 
 \stopsubject
@@ -303,6 +346,38 @@ appreciate it if you do not to distribute manuals compiled on your own system as
 substitutes. The manuals are a showcase for what \CONTEXT\ provides. Help us to
 assure the quality.
 
+A \TEX\ file is supposed to carry this but we only check this occationally:
+
+\starttyping
+% author    : Hans Hagen (with others mentioned in the text)
+% copyright : PRAGMA ADE & ConTeXt Development Team
+% license   : Creative Commons Attribution ShareAlike 4.0 International
+% origin    : the ConTeXt distribution
+% comment   : see mreadme.pdf
+\stoptyping
+
+We used to add this but it wastes bytes in times when copyright more or less lost
+its meaning:
+
+\starttyping
+% comment   : Because this manual is distributed with TeX distributions it comes with a rather
+%             liberal license. We try to adapt these documents to upgrades in the (sub)systems
+%             that they describe. Using parts of the content otherwise can therefore conflict
+%             with existing functionality and we cannot be held responsible for that. Many of
+%             the manuals contain characteristic graphics and personal notes or examples that
+%             make no sense when used out-of-context.
+%
+% comment   : Some chapters might have been published in TugBoat, the NTG Maps, the ConTeXt
+%             Group journal or otherwise. Thanks to the editors for corrections. Also thanks
+%             to users for testing, feedback and corrections.
+%
+% comment   : Some articles and manuals are written by multiple authors.
+\stoptyping
+
+Also, the \type {copright} line is just placeholder for those in change of the
+official \CONTEXT\ distribution and the author of course is also among the
+copyright holders.
+
 \stopsubject
 
 \startsubject[title={More information}]
@@ -312,7 +387,7 @@ know more, you have to consult the web for the legalities mentioned. Here are a
 few starting points:
 
 \startlines
-\goto{\url[gpl-simple]}[url(gpl-simple)]
+%goto{\url[gpl-simple]}[url(gpl-simple)]
 \goto{\url[gpl-legal]}[url(gpl-legal)]
 \stoplines
 
@@ -326,6 +401,14 @@ few starting points:
 \startlines
 \goto{\url[pragma]}[url(pragma)]
 \goto{\url[install]}[url(install)]
+\stoplines
+
+Or the official repositories, where currently Github is the parent but that might
+change to Codeberg once we've adapter the compile farm to it.
+
+\startlines
+\goto{\url[github]}[url(github)]
+\goto{\url[codeberg]}[url(codeberg)]
 \stoplines
 
 These always ship the latest versions. Alternatively you can install the whole

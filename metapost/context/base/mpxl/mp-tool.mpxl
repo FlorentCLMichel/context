@@ -2824,12 +2824,20 @@ vardef mfun_repathed (expr mode, p) text t =
         save normalwithcolor ;
         remapcolors ;
     fi ;
-    save temp_p, temp_q, temp_r, temp_f, temp_b ;
-    picture temp_p, temp_q, temp_r ; color temp_f ; path temp_b ;
+    save temp_p, temp_q, temp_r, temp_b ;
+    picture temp_p, temp_q, temp_f, temp_r ; path temp_b ;
+    save temp_cr, temp_cc, temp_cs ;
+    numeric   temp_cs ; rgbcolor  temp_cr ; cmykcolor temp_cc ;
     temp_b := boundingbox p ;
     temp_p := nullpicture ;
     for i within p :
-        temp_f := (redpart i, greenpart i, bluepart i) ;
+        if colormodel i = 1 :
+            temp_cs := graypart i ;
+        elseif colormodel i = 2 :
+            temp_cr := (redpart i, greenpart i, bluepart i) ;
+        elseif colormodel i = 3 :
+            temp_cc := (cyanpart i, magentapart i, yellowpart i, blackpart i) ;
+        fi
         if bounded i :
             temp_q := mfun_repathed(mode,i) t ;
             setbounds temp_q to pathpart i ;
@@ -2843,14 +2851,26 @@ vardef mfun_repathed (expr mode, p) text t =
                 temp_r := i ; % indirectness is needed
                 addto temp_p also image(scantokens(t & " pathpart temp_r")
                     dashed dashpart i withpen penpart i
-                    withcolor temp_f ; ) ;
+                    if colormodel i = 1 :
+                        withcolor temp_cs
+                    elseif colormodel i = 2 :
+                        withcolor temp_cr
+                    elseif colormodel i = 3 :
+                        withcolor temp_cc
+                    fi
+                ; ) ;
             elseif mode=22 :
                 temp_r := i ; % indirectness is needed
                 addto temp_p also image(scantokens(t & " pathpart temp_r")) ;
             else :
                 addto temp_p doublepath pathpart i
                     dashed dashpart i withpen penpart i
-                    withcolor temp_f % (redpart i, greenpart i, bluepart i)
+                    withcolor
+                        if colormodel i = 1 : temp_cs
+                    elseif colormodel i = 2 : temp_cr
+                    elseif colormodel i = 3 : temp_cc
+                    else                    : 0
+                    fi
                     if mode = 2 :
                         t
                     fi ;
@@ -2859,13 +2879,24 @@ vardef mfun_repathed (expr mode, p) text t =
             if mode=11 :
                 temp_r := i ; % indirectness is needed
                 addto temp_p also image(scantokens(t & " pathpart temp_r")
-                    withcolor temp_f ; ) ;
+                withcolor
+                    if colormodel i = 1 : temp_cs
+                elseif colormodel i = 2 : temp_cr
+                elseif colormodel i = 3 : temp_cc
+                else                    : 0
+                fi
+                ; ) ;
             elseif mode=12 :
                 temp_r := i ; % indirectness is needed
                 addto temp_p also image(scantokens(t & " pathpart temp_r")) ;
             else :
                 addto temp_p contour pathpart i
-                    withcolor temp_f
+                    withcolor
+                        if colormodel i = 1 : temp_cs
+                    elseif colormodel i = 2 : temp_cr
+                    elseif colormodel i = 3 : temp_cc
+                    else                    : 0
+                    fi
                     if (mode=1) and (temp_f<>refillbackground) :
                         t
                     fi ;

@@ -224,7 +224,7 @@ local function reset_variables(specification)
     usedfonts      = setmetatableindex(usefont)
     usedxforms     = { }
     usedximages    = { }
-    usedxgroups    = { } -- uncommented per 2026-08-21
+ -- usedxgroups    = { } -- not per page, see finalize
     boundingbox    = specification.boundingbox
 end
 
@@ -1530,8 +1530,11 @@ do
 
         local groups = 0
         local group  = nil
+        local mask   = nil
         local states = 0
         local names  = { }
+
+        local gmatch = string.gmatch
 
         flushgroup = function(content,bbox,detail)
             if not group then
@@ -1540,16 +1543,39 @@ do
                     S    = pdfconstant("Transparency"),
                 }
             end
+            -- the group of a luminosity mask needs a color space (as the specification says)
+            local masked = detail and detail.type == "luminosity" and detail.action == "register"
+            if masked and not mask then
+                mask = pdfdictionary {
+                    Type = pdfconstant("Group"),
+                    S    = pdfconstant("Transparency"),
+                    CS   = pdfconstant("DeviceRGB"),
+                }
+            end
             local wrapper = pdfdictionary {
                 Type      = pdf_xobject,
                 Subtype   = pdf_form,
                 FormType  = 1,
-                Group     = group,
+                Group     = masked and mask or group,
                 BBox      = pdfarray(bbox),
                 Resources = lpdf.collectedresources {
                     serialize = false
                 }, -- what if empty
             }
+            -- a group can use groups, which are flushed before this one, so we pick them from
+            -- the content as finalize does for a page
+            if find(content,"/Gp",1,true) then
+                local xforms = pdfdictionary { }
+                for name, n in gmatch(content,"/(Gp(%d+)) Do") do
+                    local v = usedxgroups[tonumber(n)]
+                    if v then
+                        xforms[name] = pdfreference(v)
+                    end
+                end
+                local resources = wrapper.Resources or pdfdictionary { }
+                resources.XObject = xforms
+                wrapper.Resources = resources
+            end
             local objnum = pdfflushstreamobject(content,wrapper)
             groups = groups + 1
             usedxgroups[groups] = objnum
@@ -1587,6 +1613,28 @@ do
                 end
             end
             return result
+        end
+
+        -- A group can also draw a form that is made elsewhere (from a box, see mlib-pdf) and
+        -- that form then gets a name like a group so that we find it in the content.
+
+        function lpdf.registergroupform(objnum)
+            groups = groups + 1
+            usedxgroups[groups] = objnum
+            return formatted(f_gr,groups)
+        end
+
+        -- Content that is not a page, form or group (like a glyph of a type three font) also
+        -- needs the groups it draws in its resources.
+
+        function lpdf.collectgroups(content,xforms)
+            for name, n in gmatch(content,"/(Gp(%d+)) Do") do
+                local v = usedxgroups[tonumber(n)]
+                if v then
+                    xforms[name] = pdfreference(v)
+                end
+            end
+            return xforms
         end
 
     end
@@ -2409,6 +2457,7 @@ local finalize  do
 
     local ceil  = math.ceil
     local floor = math.floor
+    local gmatch = string.gmatch
 
     local f_font  <const> = "F%d"
     local f_form  <const> = "Fm%d"
@@ -2490,7 +2539,7 @@ local finalize  do
         -- messy: use real indexes for both ... so we need to change some in the
         -- full luatex part
 
-        if next(usedxforms) or next(usedximages) or next(usedxgroups) then
+        if next(usedxforms) or next(usedximages) or find(content,"/Gp",1,true) then
             xforms = pdfdictionary { }
             for k in sortedhash(usedxforms) do
                 xforms[formatted(f_form,getxformname(k))] = pdfreference(k)
@@ -2498,8 +2547,14 @@ local finalize  do
             for k, v in sortedhash(usedximages) do
                 xforms[formatted(f_image,k)] = pdfreference(v)
             end
-            for k, v in sortedhash(usedxgroups) do
-                xforms[formatted(f_group,k)] = pdfreference(v)
+            -- groups are made when a metapost graphic is converted, so before the page (or form)
+            -- that uses them is shipped: we keep them all and pick the used ones from the content
+            for s in gmatch(content,"/Gp(%d+) Do") do
+                local k = tonumber(s)
+                local v = usedxgroups[k]
+                if v then
+                    xforms[formatted(f_group,k)] = pdfreference(v)
+                end
             end
         end
 

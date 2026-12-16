@@ -525,6 +525,7 @@ end
 local tex           = tex
 local texsetlccode  = tex.setlccode
 local texsetsfcode  = tex.setsfcode
+local texsetcccode  = tex.setcccode
 local texsetcatcode = tex.setcatcode
 
 local contextsprint = context.sprint
@@ -687,11 +688,60 @@ if not csletters then
         sfstate = "traditional"
     end
 
+    -- Hanging punctuation: these characters may hang with their width in the margin when
+    -- the full bits of \protrudechars are set (4 left, 8 right). As in CSS Text 3: opening
+    -- brackets and quotes on the left, closing ones on the right, initial and final quotes
+    -- and the ascii quotes on both sides (they open and close in different languages), and
+    -- stops and commas on the right. The bits go into the character control (\cccode), so
+    -- that a document can change them, also grouped. Fonts can tag more glyphs (from the
+    -- pure vector in hand-imp-quality).
+
+    local controls  = table.swapped(tex.getcharactercontrolvalues()) -- not yet: tex.charactercontrolcodes
+    local leftfull  = controls.protrusionleftfull  or 0
+    local rightfull = controls.protrusionrightfull or 0
+    local bothfull  = leftfull | rightfull
+
+    local hangingcategories = {
+        ps = leftfull,  -- open punctuation
+        pe = rightfull, -- close punctuation
+        pi = bothfull,  -- initial quotes
+        pf = bothfull,  -- final quotes
+    }
+
+    local hangingcharacters = {
+        [0x0022] = bothfull,  -- quotation mark
+        [0x0027] = bothfull,  -- apostrophe
+        [0x002C] = rightfull, -- comma
+        [0x002E] = rightfull, -- full stop
+
+     -- [0x003A] = rightfull, -- colon
+     -- [0x003B] = rightfull, -- semi colon
+        [0x002D] = rightfull, -- hyphen
+     -- [0x00AD] = rightfull, -- soft hyphen
+     -- [0x2010] = rightfull, -- hyphen
+
+        [0x060C] = rightfull, -- arabic comma
+        [0x06D4] = rightfull, -- arabic full stop
+        [0x3001] = rightfull, -- ideographic comma
+        [0x3002] = rightfull, -- ideographic full stop
+        [0xFE50] = rightfull, -- small comma
+        [0xFE51] = rightfull, -- small ideographic comma
+        [0xFE52] = rightfull, -- small full stop
+        [0xFF0C] = rightfull, -- fullwidth comma
+        [0xFF0E] = rightfull, -- fullwidth full stop
+        [0xFF61] = rightfull, -- halfwidth ideographic full stop
+        [0xFF64] = rightfull, -- halfwidth ideographic comma
+    }
+
     local traditional = sfstate == "traditional"
     for u, chr in next, data do -- will move up
         local contextname = chr.contextname
         local category    = chr.category
         local isletter    = is_letter[category]
+        local hanging     = hangingcharacters[u] or hangingcategories[category]
+        if hanging then
+            texsetcccode(u,hanging)
+        end
         if contextname then
             if is_character[category] then
                 if chr.unicodeslot < 128 then

@@ -1,0 +1,104 @@
+%D \module
+%D   [       file=type-imp-newsreader,
+%D        version=2026.12.14,
+%D          title=\CONTEXT\ Typescript Macros,
+%D       subtitle=Newsreader fonts,
+%D         author={Hans Hagen, Mikael Sundqvist, Claude(s)},
+%D           date=\currentdate,
+%D      copyright={PRAGMA ADE \& \CONTEXT\ Development Team}]
+%C
+%C This module is part of the \CONTEXT\ macro||package and is
+%C therefore copyrighted by \PRAGMA. See mreadme.pdf for
+%C details.
+
+%D Newsreader (Production Type) is a variable font with a weight axis (wght, 200 to
+%D 800) and an optical size axis (opsz, 6 to 72, default 18). Newsreader Math comes in
+%D three static designs: Caption, Regular and Display. Their x-height and cap height
+%D match the text at an optical size of 7, 11 and about 14. The text follows its size
+%D (designsize=auto), and so does the math of newsreader (the designsizes of its
+%D goodie); newsreader-caption, newsreader-display and newsreader-nt keep one design of
+%D the math. The math has one weight, the bold math is emboldened.
+
+\unprotect
+
+\starttypescriptcollection[newsreader]
+
+    \definefontfeature[newsreader-caption]      [designsize=auto,axis={wght=400}] % [axis={wght=400,opsz=7}]
+    \definefontfeature[newsreader-caption-bold] [designsize=auto,axis={wght=700}] % [axis={wght=700,opsz=7}]
+    \definefontfeature[newsreader-regular]      [designsize=auto,axis={wght=400}] % [axis={wght=400,opsz=11}]
+    \definefontfeature[newsreader-regular-bold] [designsize=auto,axis={wght=700}] % [axis={wght=700,opsz=11}]
+    \definefontfeature[newsreader-display]      [designsize=auto,axis={wght=400}] % [axis={wght=400,opsz=14}]
+    \definefontfeature[newsreader-display-bold] [designsize=auto,axis={wght=700}] % [axis={wght=700,opsz=14}]
+
+    \doifunknownfontfeature {newsreader-math-bold} {\definefontfeature[newsreader-math-bold][boldened]}
+
+    \starttypescript [\s!serif] [newsreader,newsreader-nt]
+        \setups[font:fallback:serif]
+        \definefontsynonym [\s!Serif]          [\s!file:Newsreader.ttf]        [\s!features={\s!default,newsreader-regular}]
+        \definefontsynonym [\s!SerifItalic]    [\s!file:Newsreader-Italic.ttf] [\s!features={\s!default,newsreader-regular}]
+        \definefontsynonym [\s!SerifBold]      [\s!file:Newsreader.ttf]        [\s!features={\s!default,newsreader-regular-bold}]
+        \definefontsynonym [\s!SerifBoldItalic][\s!file:Newsreader-Italic.ttf] [\s!features={\s!default,newsreader-regular-bold}]
+    \stoptypescript
+
+    \starttypescript [\s!serif] [newsreader-caption]
+        \setups[font:fallback:serif]
+        \definefontsynonym [\s!Serif]          [\s!file:Newsreader.ttf]        [\s!features={\s!default,newsreader-caption}]
+        \definefontsynonym [\s!SerifItalic]    [\s!file:Newsreader-Italic.ttf] [\s!features={\s!default,newsreader-caption}]
+        \definefontsynonym [\s!SerifBold]      [\s!file:Newsreader.ttf]        [\s!features={\s!default,newsreader-caption-bold}]
+        \definefontsynonym [\s!SerifBoldItalic][\s!file:Newsreader-Italic.ttf] [\s!features={\s!default,newsreader-caption-bold}]
+    \stoptypescript
+
+    \starttypescript [\s!serif] [newsreader-display]
+        \setups[font:fallback:serif]
+        \definefontsynonym [\s!Serif]          [\s!file:Newsreader.ttf]        [\s!features={\s!default,newsreader-display}]
+        \definefontsynonym [\s!SerifItalic]    [\s!file:Newsreader-Italic.ttf] [\s!features={\s!default,newsreader-display}]
+        \definefontsynonym [\s!SerifBold]      [\s!file:Newsreader.ttf]        [\s!features={\s!default,newsreader-display-bold}]
+        \definefontsynonym [\s!SerifBoldItalic][\s!file:Newsreader-Italic.ttf] [\s!features={\s!default,newsreader-display-bold}]
+    \stoptypescript
+
+    \starttypescript [\s!math] [newsreader] [\s!name]
+        \loadfontgoodies[newsreader-math]
+        \definefontsynonym [\s!MathRoman]     [NewsreaderMath] [\s!features={\s!math\mathsizesuffix,newsreader:mathextra,mathextra},\s!designsize=\s!auto,\s!goodies=newsreader-math]
+        \definefontsynonym [\s!MathRomanBold] [NewsreaderMath] [\s!features={\s!math\mathsizesuffix,newsreader-math-bold,newsreader:mathextra,mathextra},\s!designsize=\s!auto,\s!goodies=newsreader-math]
+    \stoptypescript
+
+    \starttypescript [\s!math] [newsreader-caption] [\s!name]
+        \definefontsynonym [\s!MathRoman]     [\s!file:NewsreaderMathCaption-Regular.otf] [\s!features={\s!math\mathsizesuffix,newsreader:mathextra,mathextra},\s!goodies=newsreader-math]
+        \definefontsynonym [\s!MathRomanBold] [\s!file:NewsreaderMathCaption-Regular.otf] [\s!features={\s!math\mathsizesuffix,newsreader-math-bold,newsreader:mathextra,mathextra},\s!goodies=newsreader-math]
+    \stoptypescript
+
+    \starttypescript [\s!math] [newsreader-display] [\s!name]
+        \definefontsynonym [\s!MathRoman]     [\s!file:NewsreaderMathDisplay-Regular.otf] [\s!features={\s!math\mathsizesuffix,newsreader:mathextra,mathextra},\s!goodies=newsreader-math]
+        \definefontsynonym [\s!MathRomanBold] [\s!file:NewsreaderMathDisplay-Regular.otf] [\s!features={\s!math\mathsizesuffix,newsreader-math-bold,newsreader:mathextra,mathextra},\s!goodies=newsreader-math]
+    \stoptypescript
+
+    \starttypescript [\s!math] [newsreader-nt] [\s!name]
+        \definefontsynonym [\s!MathRoman]     [\s!file:NewsreaderMath-Regular.otf] [\s!features={\s!math\mathsizesuffix,newsreader:mathextra,mathextra}]
+        \definefontsynonym [\s!MathRomanBold] [\s!file:NewsreaderMath-Regular.otf] [\s!features={\s!math\mathsizesuffix,newsreader-math-bold,newsreader:mathextra,mathextra}]
+    \stoptypescript
+
+    \starttypescript [newsreader,newsreader-nt,newsreader-caption,newsreader-display]
+        \definetypeface [\typescriptone] [\s!rm] [\s!serif] [\typescriptone] [\s!default]
+        \definetypeface [\typescriptone] [\s!tt] [\s!mono]  [dejavu]         [\s!default]
+        \definetypeface [\typescriptone] [\s!mm] [\s!math]  [\typescriptone] [\s!default]
+    \stoptypescript
+
+\stoptypescriptcollection
+
+\protect
+
+\continueifinputfile{type-imp-newsreader.mkxl}
+
+\setupbodyfont[newsreader,10pt]
+
+\starttext
+
+Newsreader with its math, \m {f(x) = \sum_{i=1}^n a_i x^i} and {\bf bold \m {\int_0^1 V_A \, dx}}.
+
+\startformula
+    \sqrt{\frac{1}{x}} + f g + dx + v_2 + VAV + \hat{\mathbf{w}}_j
+\stopformula
+
+{\setupbodyfont[24pt] test \im {e = mc^2}}
+
+\stoptext

@@ -1,6 +1,6 @@
 -- merged file : c:/data/develop/context/sources/luatex-fonts-merged.lua
 -- parent file : c:/data/develop/context/sources/luatex-fonts.lua
--- merge date  : 2026-10-31 00:48
+-- merge date  : 2026-12-16 13:33
 
 do -- begin closure to overcome local limits and interference
 
@@ -2937,6 +2937,547 @@ do
   end
  end
 end
+
+end -- closure
+
+do -- begin closure to overcome local limits and interference
+
+if not modules then modules={} end modules ['l-dir']={
+ version=1.001,
+ comment="companion to luat-lib.mkiv",
+ author="Hans Hagen, PRAGMA-ADE, Hasselt NL",
+ copyright="PRAGMA ADE / ConTeXt Development Team",
+ license="see context related readme files"
+}
+local type,select=type,select
+local find,gmatch,match,gsub,sub=string.find,string.gmatch,string.match,string.gsub,string.sub
+local concat,insert,remove,unpack=table.concat,table.insert,table.remove,table.unpack
+local lpegmatch=lpeg.match
+local P,S,R,C,Cc,Cs,Ct,Cv,V=lpeg.P,lpeg.S,lpeg.R,lpeg.C,lpeg.Cc,lpeg.Cs,lpeg.Ct,lpeg.Cv,lpeg.V
+dir=dir or {}
+local dir=dir
+local lfs=lfs
+local attributes=lfs.attributes
+local scandir=lfs.dir
+local isdir=lfs.isdir  
+local isfile=lfs.isfile 
+local currentdir=lfs.currentdir
+local chdir=lfs.chdir
+local mkdir=lfs.mkdir
+local onwindows=os.type=="windows" or find(os.getenv("PATH"),";",1,true)
+dir.iswritable=file.iswritable 
+dir.isreadable=file.isreadable 
+if onwindows then
+ local tricky=S("/\\")*P(-1)
+ isdir=function(name)
+  if lpegmatch(tricky,name) then
+   return attributes(name,"mode")=="directory"
+  else
+   return attributes(name.."/.","mode")=="directory"
+  end
+ end
+ isfile=function(name)
+  return attributes(name,"mode")=="file"
+ end
+ lfs.isdir=isdir
+ lfs.isfile=isfile
+else
+ isdir=function(name)
+  return attributes(name,"mode")=="directory"
+ end
+ isfile=function(name)
+  return attributes(name,"mode")=="file"
+ end
+ lfs.isdir=isdir
+ lfs.isfile=isfile
+end
+local dirisreadable=file.isreadable
+local walkdir=function(p,...)
+ if dirisreadable(p.."/.") then
+  return scandir(p,...)
+ else
+  return function() end
+ end
+end
+lfs.walkdir=walkdir
+function dir.current()
+ return (gsub(currentdir(),"\\","/"))
+end
+local function glob_pattern_function(path,patt,recurse,action)
+ if isdir(path) then
+  local usedpath
+  if path=="/" then
+   usedpath="/."
+  elseif not find(path,"/$") then
+   usedpath=path.."/."
+   path=path.."/"
+  else
+   usedpath=path
+  end
+  local dirs
+  local nofdirs=0
+  for name,mode,size,time in walkdir(usedpath) do
+   if name~="." and name~=".." then
+    local full=path..name
+    if mode==nil then
+     mode=attributes(full,'mode')
+    end
+    if mode=='file' then
+     if not patt or find(full,patt) then
+      action(full,size,time)
+     end
+    elseif recurse and mode=="directory" then
+     if dirs then
+      nofdirs=nofdirs+1
+      dirs[nofdirs]=full
+     else
+      nofdirs=1
+      dirs={ full }
+     end
+    end
+   end
+  end
+  if dirs then
+   for i=1,nofdirs do
+    glob_pattern_function(dirs[i],patt,recurse,action)
+   end
+  end
+ end
+end
+local function glob_pattern_table(path,patt,recurse,result,dirresult)
+ if not result then
+  result={}
+ end
+ local usedpath
+ if path=="/" then
+  usedpath="/."
+ elseif not find(path,"/$") then
+  usedpath=path.."/."
+  path=path.."/"
+ else
+  usedpath=path
+ end
+ local dirs
+ local nofdirs=0
+ local noffiles=#result
+ for name,mode in walkdir(usedpath) do
+  if name~="." and name~=".." then
+   local full=path..name
+   if mode==nil then
+    mode=attributes(full,'mode')
+   end
+   if mode=='file' then
+    if not patt or find(full,patt) then
+     noffiles=noffiles+1
+     result[noffiles]=full
+    end
+   elseif recurse and mode=="directory" then
+    if dirs then
+     nofdirs=nofdirs+1
+     dirs[nofdirs]=full
+    else
+     nofdirs=1
+     dirs={ full }
+    end
+   end
+  end
+ end
+ if dirs then
+  for i=1,nofdirs do
+   local dir=dirs[i]
+   glob_pattern_table(dir,patt,recurse,result,dirresult)
+   if dirresult then
+    dirresult[#dirresult+1]=dir
+   end
+  end
+ end
+ return result,dirresult
+end
+local function globpattern(path,patt,recurse,method,dirmethod)
+ local kind=type(method)
+ if patt and sub(patt,1,-3)==path then
+  patt=false
+ end
+ local okay=isdir(path)
+ if kind=="function" then
+  return okay and glob_pattern_function(path,patt,recurse,method) or {}
+ elseif kind=="table" then
+  return okay and glob_pattern_table(path,patt,recurse,method) or method
+ elseif okay then
+  local files,dirs=glob_pattern_table(path,patt,recurse,{},{})
+  return files or {},dirs or {}
+ else
+  return {},dirmethod and {} or nil
+ end
+end
+dir.globpattern=globpattern
+local function collectpattern(path,patt,recurse,result)
+ local ok,scanner
+ result=result or {}
+ if patt then
+  if path=="/" then
+   ok,scanner,first=xpcall(function() return walkdir(path..".") end,function() end) 
+  else
+   ok,scanner,first=xpcall(function() return walkdir(path)   end,function() end) 
+  end
+  if ok and type(scanner)=="function" then
+   if not find(path,"/$") then
+    path=path..'/'
+   end
+   for name in scanner,first do 
+    if name=="." then
+    elseif name==".." then
+    else
+     local full=path..name
+     local attr=attributes(full)
+     local mode=attr.mode
+     if mode=='file' then
+      if find(full,patt) then
+       result[name]=attr
+      end
+     elseif recurse and mode=="directory" then
+      attr.list=collectpattern(full,patt,recurse)
+      result[name]=attr
+     end
+    end
+   end
+  end
+ end
+ return result
+end
+dir.collectpattern=collectpattern
+local separator,pattern
+if onwindows then 
+ local slash=S("/\\")/"/"
+ pattern={
+  (Cs(P(".")+slash^1)+Cs(R("az","AZ")*P(":")*slash^0)+Cc("./"))*V(2)*V(3),
+  Cs(((1-S("*?/\\"))^0*slash)^0),
+  Cs(P(1)^0)
+ }
+else 
+ pattern={
+  (C(P(".")+P("/")^1)+Cc("./"))*V(2)*V(3),
+  C(((1-S("*?/"))^0*P("/"))^0),
+  C(P(1)^0)
+ }
+end
+local filter=Cs ((
+ P("**")/".*"+P("*")/"[^/]*"+P("?")/"[^/]"+P(".")/"%%."+P("+")/"%%+"+P("-")/"%%-"+P(1)
+)^0 )
+local function glob(str,t,dirstoo)
+ if type(t)=="function" then
+  if type(str)=="table" then
+   for s=1,#str do
+    glob(str[s],t)
+   end
+  elseif isfile(str) then
+   t(str)
+  else
+   local root,path,base=lpegmatch(pattern,str) 
+   if root and path and base then
+    local recurse=find(base,"**",1,true) 
+    local start=root..path
+    local result=lpegmatch(filter,start..base)
+    globpattern(start,result,recurse,t)
+   end
+  end
+ elseif type(str)=="table" then
+  local t=t or {}
+  for s=1,#str do
+   glob(str[s],t)
+  end
+  return t
+ elseif isfile(str) then
+  if t then
+   t[#t+1]=str
+   return t
+  else
+   return { str }
+  end
+ else
+  local root,path,base=lpegmatch(pattern,str) 
+  if root and path and base then
+   local recurse=find(base,"**",1,true) 
+   local start=root..path
+   local result=lpegmatch(filter,start..base)
+   return globpattern(start,result,recurse,t,dirstoo)
+  else
+   return {},dirstoo and {} or nil
+  end
+ end
+end
+dir.glob=glob
+local function globfiles(path,recurse,func,files) 
+ if type(func)=="string" then
+  local s=func
+  func=function(name) return find(name,s) end
+ end
+ files=files or {}
+ local noffiles=#files
+ for name,mode in walkdir(path) do
+  if find(name,"^%.") then
+  else
+   if mode==nil then
+    mode=attributes(name,'mode')
+   end
+   if mode=="directory" then
+    if recurse then
+     globfiles(path.."/"..name,recurse,func,files)
+    end
+   elseif mode=="file" then
+    if not func or func(name) then
+     noffiles=noffiles+1
+     files[noffiles]=path.."/"..name
+    end
+   end
+  end
+ end
+ return files
+end
+dir.globfiles=globfiles
+local function globdirs(path,recurse,func,files) 
+ if type(func)=="string" then
+  local s=func
+  func=function(name) return find(name,s) end
+ end
+ files=files or {}
+ local noffiles=#files
+ for name,mode in walkdir(path) do
+  if find(name,"^%.") then
+  else
+   if mode==nil then
+    mode=attributes(name,'mode')
+   end
+   if mode=="directory" then
+    if not func or func(name) then
+     noffiles=noffiles+1
+     files[noffiles]=path.."/"..name
+     if recurse then
+      globdirs(path.."/"..name,recurse,func,files)
+     end
+    end
+   end
+  end
+ end
+ return files
+end
+dir.globdirs=globdirs
+function dir.ls(pattern)
+ return concat(glob(pattern or ""),"\n")
+end
+local make_indeed=true 
+if onwindows then
+ function dir.mkdirs(...)
+  local n=select("#",...)
+  local str
+  if n==1 then
+   str=select(1,...)
+   if isdir(str) then
+    return str,true
+   end
+  else
+   str=""
+   for i=1,n do
+    local s=select(i,...)
+    if s=="" then
+    elseif str=="" then
+     str=s
+    else
+     str=str.."/"..s
+    end
+   end
+  end
+  local pth=""
+  local drive=false
+  local first,middle,last=match(str,"^(//)(//*)(.*)$")
+  if first then
+  else
+   first,last=match(str,"^(//)/*(.-)$")
+   if first then
+    middle,last=match(str,"([^/]+)/+(.-)$")
+    if middle then
+     pth="//"..middle
+    else
+     pth="//"..last
+     last=""
+    end
+   else
+    first,middle,last=match(str,"^([a-zA-Z]:)(/*)(.-)$")
+    if first then
+     pth,drive=first..middle,true
+    else
+     middle,last=match(str,"^(/*)(.-)$")
+     if not middle then
+      last=str
+     end
+    end
+   end
+  end
+  for s in gmatch(last,"[^/]+") do
+   if pth=="" then
+    pth=s
+   elseif drive then
+    pth,drive=pth..s,false
+   else
+    pth=pth.."/"..s
+   end
+   if make_indeed and not isdir(pth) then
+    mkdir(pth)
+   end
+  end
+  return pth,(isdir(pth)==true)
+ end
+else
+ function dir.mkdirs(...)
+  local n=select("#",...)
+  local str,pth
+  if n==1 then
+   str=select(1,...)
+   if isdir(str) then
+    return str,true
+   end
+  else
+   str=""
+   for i=1,n do
+    local s=select(i,...)
+    if s and s~="" then 
+     if str~="" then
+      str=str.."/"..s
+     else
+      str=s
+     end
+    end
+   end
+  end
+  str=gsub(str,"/+","/")
+  if find(str,"^/") then
+   pth="/"
+   for s in gmatch(str,"[^/]+") do
+    local first=(pth=="/")
+    if first then
+     pth=pth..s
+    else
+     pth=pth.."/"..s
+    end
+    if make_indeed and not first and not isdir(pth) then
+     mkdir(pth)
+    end
+   end
+  else
+   pth="."
+   for s in gmatch(str,"[^/]+") do
+    pth=pth.."/"..s
+    if make_indeed and not isdir(pth) then
+     mkdir(pth)
+    end
+   end
+  end
+  return pth,(isdir(pth)==true)
+ end
+end
+dir.makedirs=dir.mkdirs
+do
+ local chdir=sandbox and sandbox.original(chdir) or chdir
+ dir.expandname=lfs.expandpath
+ if dir.expandname then
+ elseif onwindows then
+  local xcurrentdir=dir.current
+  function dir.expandname(str) 
+   str=gsub(str,"\\","/") 
+   local first,nothing,last=match(str,"^(//)(//*)(.*)$")
+   if first then
+    first=xcurrentdir().."/" 
+   end
+   if not first then
+    first,last=match(str,"^(//)/*(.*)$")
+   end
+   if not first then
+    first,last=match(str,"^([a-zA-Z]:)(.*)$")
+    if first and not find(last,"^/") then
+     local d=currentdir() 
+     if chdir(first) then
+      first=xcurrentdir() 
+     end
+     chdir(d)
+    end
+   end
+   if not first then
+    first,last=xcurrentdir(),str
+   end
+   last=gsub(last,"//","/")
+   last=gsub(last,"/%./","/")
+   last=gsub(last,"^/*","")
+   first=gsub(first,"/*$","")
+   if last=="" or last=="." then
+    return first
+   else
+    return first.."/"..last
+   end
+  end
+ else
+  function dir.expandname(str) 
+   if not find(str,"^/") then
+    str=currentdir().."/"..str
+   end
+   str=gsub(str,"//","/")
+   str=gsub(str,"/%./","/")
+   str=gsub(str,"(.)/%.$","%1")
+   return str
+  end
+ end
+ function dir.expandlink(dir,report)
+  local curdir=currentdir()
+  local trace=type(report)=="function"
+  if chdir(dir) then
+   local newdir=currentdir()
+   if newdir~=dir and trace then
+    report("following symlink %a to %a",dir,newdir)
+   end
+   chdir(curdir)
+   return newdir
+  else
+   if trace then
+    report("unable to check path %a",dir)
+   end
+   return dir
+  end
+ end
+end
+file.expandname=dir.expandname 
+local stack={}
+function dir.push(newdir)
+ local curdir=currentdir()
+ insert(stack,curdir)
+ if newdir and newdir~="" and chdir(newdir) then
+  return newdir
+ else
+  return curdir
+ end
+end
+function dir.pop()
+ local d=remove(stack)
+ if d then
+  chdir(d)
+ end
+ return d
+end
+local function found(...) 
+ for i=1,select("#",...) do
+  local path=select(i,...)
+  local kind=type(path)
+  if kind=="string" then
+   if isdir(path) then
+    return path
+   end
+  elseif kind=="table" then
+   local path=found(unpack(path))
+   if path then
+    return path
+   end
+  end
+ end
+end
+dir.found=found
 
 end -- closure
 
@@ -11970,6 +12511,11 @@ readers["os/2"]=function(f,fontdata)
    windowsmetrics.capheight=readshort(f)
    windowsmetrics.defaultchar=readushort(f)
    windowsmetrics.breakchar=readushort(f)
+   windowsmetrics.maxcontexts=readushort(f)
+  end
+  if version>=5 and fontdata.tables["os/2"].length>=100 then
+   windowsmetrics.loweropticalpointsize=readushort(f)
+   windowsmetrics.upperopticalpointsize=readushort(f)
   end
   windowsmetrics.weight=windowsmetrics.weightclass and weights[windowsmetrics.weightclass]
   windowsmetrics.width=windowsmetrics.widthclass and  widths [windowsmetrics.widthclass]
@@ -12766,6 +13312,14 @@ local function getinfo(maindata,sub,platformnames,rawfamilynames,metricstoo,inst
     instancenames=nil
    end
   end
+  local minsize=fontdata.minsize
+  local maxsize=fontdata.maxsize
+  local opticalmin=metrics.loweropticalpointsize
+  local opticalmax=metrics.upperopticalpointsize
+  if not maxsize and opticalmin and opticalmax and opticalmax>opticalmin and not (opticalmin==0 and opticalmax==0xFFFF) then
+   minsize=opticalmin//2
+   maxsize=opticalmax//2
+  end
   info={ 
    subfontindex=fontdata.subfontindex or sub or 0,
    version=getname(fontdata,"version"),
@@ -12786,8 +13340,9 @@ local function getinfo(maindata,sub,platformnames,rawfamilynames,metricstoo,inst
    italicangle=postscript.italicangle or 0,
    units=fontheader.units or 0,
    designsize=fontdata.designsize,
-   minsize=fontdata.minsize,
-   maxsize=fontdata.maxsize,
+   minsize=minsize,
+   maxsize=maxsize,
+   fontstyleid=fontdata.fontstyleid,
    boundingbox=fontheader and { fontheader.xmin or 0,fontheader.ymin or 0,fontheader.xmax or 0,fontheader.ymax or 0 } or nil,
    monospaced=(tonumber(postscript.monospaced or 0)>0) or metrics.panosewidth=="monospaced",
    averagewidth=metrics.averagewidth,
@@ -18426,13 +18981,13 @@ do
       maxsize=designsize
      end
      if designsize>=minsize and designsize<=maxsize then
-      return minsize,maxsize,designsize
+      return minsize,maxsize,designsize,fontstyleid
      end
     end
    end
-   local minsize,maxsize,designsize=check(tableoffset+feature.offset+feature.parameters)
+   local minsize,maxsize,designsize,fontstyleid=check(tableoffset+feature.offset+feature.parameters)
    if not designsize then
-    minsize,maxsize,designsize=check(tableoffset+feature.parameters)
+    minsize,maxsize,designsize,fontstyleid=check(tableoffset+feature.parameters)
     if designsize then
      report("bad size feature in %a, falling back to wrong offset",fontdata.filename or "?")
     else
@@ -18443,6 +18998,7 @@ do
     fontdata.minsize=minsize
     fontdata.maxsize=maxsize
     fontdata.designsize=designsize
+    fontdata.fontstyleid=fontstyleid
    end
   end
  end
@@ -37607,7 +38163,7 @@ local function loadoutlines(cache,filename,sub,instance)
  local time=attr and attr.modification or 0
  local sub=tonumber(sub)
  local data=nil
- if size>0 and (kind=="otf" or kind=="ttf" or kind=="tcc") then
+ if size>0 and (kind=="otf" or kind=="ttf" or kind=="ttc") then
   local hash=makehash(filename,sub,instance)
   data=containers.read(cache,hash)
   if not data or data.time~=time or data.size~=size then
@@ -37757,8 +38313,11 @@ local loadedshapes={}
 local loadedstreams={}
 local function loadoutlinedata(fontdata,streams)
  local properties=fontdata.properties
+ local shared=fontdata.shared
+ local rawdata=shared and shared.rawdata
+ local metadata=rawdata and rawdata.metadata
  local filename=properties.filename
- local subindex=fontdata.subindex
+ local subindex=metadata and metadata.subfontindex
  local instance=properties.instance
  local hash=makehash(filename,subindex,instance)
  local loaded=loadedshapes[hash]

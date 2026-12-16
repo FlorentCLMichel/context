@@ -230,17 +230,17 @@ structurestags.unsupported = {
     TOC              = true,
     TOCI             = true,
     Index            = true,
-    Quote            = true,
+ -- Quote            = true,
     Note             = true,
-    Reference        = true,-- internal
+ -- Reference        = true,-- internal
     BibEntry         = true,
     H                = true,
     -- only in 2.0
     DocumentFragment = true,
     Title            = true,
  -- FENote           = true,
-    Em               = true,
-    Strong           = true,
+ -- Em               = true,
+ -- Strong           = true,
     -- in both
     Caption          = true,
     Document         = true, -- internal
@@ -676,28 +676,29 @@ local function finishstructure()
             end
         end
 
+        local usedrolemap    = nil -- these two end up in the structuretree so
+        local usednamespaces = nil -- they have to be defined outside the test
+
         if isrolemapped then
 
-            local usedrolemap    = nil
-            local usednamespaces = nil
-            local originals      = { }
+            local originals = { }
             if version == 1 or forcerolemap then
                 for k, v in next, usedmapping do
-                    local k = usedlabels[k] or k
-                    local p = properties[k]
-                    if p then
-                        local pdf = p.pdf
-                        if not pdf then
-                            pdf = missingua[pdf]
-                        end
-                        local r = pdfconstant(pdf)
-                        if usedrolemap then
-                            usedrolemap[k] = r
-                        else
-                            usedrolemap = pdfdictionary { [k] = r }
-                        end
-                    else
+                    local k   = usedlabels[k] or k
+                    local p   = properties[k]
+                    local pdf = p and p.pdf
+                    if not pdf then
                         report("beware: missing property %s", k)
+                        pdf = missingua[k] -- as with namespaces
+                    end
+                    if version == 1 and where[pdf] == "ua2" then
+                        pdf = "NonStruct" -- like Artifact, not a 1.7 structure type
+                    end
+                    local r = pdfconstant(pdf)
+                    if usedrolemap then
+                        usedrolemap[k] = r
+                    else
+                        usedrolemap = pdfdictionary { [k] = r }
                     end
                 end
             end
@@ -1095,28 +1096,43 @@ local endpoints, getendpoint  do
 
     lpdf.endpoints = endpoints
 
-    local get = function(prev,at,ap,oldmode)
+    -- Types that can't have content (ISO/TS 32005 table 5, plus LI for UA-2 8.2.5.25),
+    -- including Part and Div as these inherit from a parent we don't look at.
+
+    local nocontent = {
+        Document = true, DocumentFragment = true, Part = true, Div   = true, Art   = true,
+        Sect     = true, Index            = true, TOC  = true, TOCI  = true, L     = true,
+        LI       = true, Table            = true, TR   = true, THead = true, TBody = true,
+        TFoot    = true,
+    }
+
+    local get = function(prev,at,ap)
         local ptag    = prev.tag
         local capsule = prev.capsule
-        local etag    = endpoints[capsule] -- or capsule
+        -- A NonStruct inherits the containment rules of its parent (ISO 32000-2 14.8.4.4)
+        -- so we look at the first ancestor that is no NonStruct.
+        local parent = prev
+        while parent and parent.capsule == "NonStruct" do
+            parent = parent.parent
+        end
+        local pcapsule = parent and parent.capsule
+        local etag     = pcapsule and endpoints[pcapsule]
      -- print("END1",ptag,capsule,etg,prev,mode)
-        if not etag then
-            if capsule == "NonStruct" then
-                local newmode = prev.mode
-                if oldmode == "display" then
-                    if newmode == "display" then
-                        -- okay
-                    else
-                        etag = "m"
-                    end
-                elseif oldmode == "inline" then
-                    if newmode == "inline" then
-                        -- okay
-                    else
-                        etag = "m"
-                    end
+        if etag then
+            -- We stay in the endpoint of the current (TeX) paragraph as long as nothing else
+            -- got appended to the parent, so that "text \m{x} text" becomes one P with the
+            -- Formula inside. A block (like a display formula) appended to the parent closes
+            -- the P, and so does a new paragraph (we have a parnumber per paragraph).
+            local current = prev.paragraph
+            if current and ap and ap > 0 and specifications[current].parnumber == ap then
+                local kids = prev.kids
+                local e    = elements[current]
+                if e and kids[#kids] == e.pref then
+                    return current
                 end
             end
+        elseif capsule == "NonStruct" and nocontent[pcapsule or "Document"] then
+            etag = "m" -- the safe fallback, it hides the content
         end
      -- print("END2",ptag,capsule,etg,prev,mode)
         if not etag then
@@ -1137,6 +1153,7 @@ local endpoints, getendpoint  do
             if trace then
                 report("adding endpoint %a to %a",etag,ptag)
             end
+            prev.paragraph = bad
             return bad
         end
     end
@@ -1192,7 +1209,7 @@ local makeelement  do
                             mimetype       = "application/mathml+xml",
                             relation       = "Supplement", -- bah
                         }
-                        af = pdfreference(pdfflushobject(pdfarray { af })) -- maybe also share this
+                        af = af and pdfreference(pdfflushobject(pdfarray { af })) -- maybe also share this
                         shared[blobindex] = { af, blobindex }
                         btags[blob] = blobindex
                     end
@@ -1321,7 +1338,7 @@ local makeelement  do
                         relation       = "Supplement", -- bah
                     }
                  -- af = pdfarray { af } -- maybe also share this
-                    af = pdfreference(pdfflushobject(pdfarray { af })) -- maybe also share this
+                    af = af and pdfreference(pdfflushobject(pdfarray { af })) -- maybe also share this
                     shared[tag] = { af, blobname }
                     btags[tag] = blobname
                 end
@@ -1413,7 +1430,7 @@ local makeelement  do
                         relation       = "Supplement", -- bah
                     }
                  -- af = pdfarray { af } -- maybe also share this
-                    af = pdfreference(pdfflushobject(pdfarray { af })) -- maybe also share this
+                    af = af and pdfreference(pdfflushobject(pdfarray { af })) -- maybe also share this
                     shared[tag] = { af, blobname }
                     btags[tag] = blobname
                 end
@@ -1468,7 +1485,52 @@ local makeelement  do
 
     -- todo: use a plugin model
 
-    makeelement = function(fulltag,parent)
+    -- Inline elements that may go into the endpoint P of the paragraph they are in: the
+    -- permitted children of P (ISO/TS 32005, table 5) minus the block level L and Table,
+    -- and minus Lbl because a label belongs to its block (think of a float caption).
+
+    local inparagraph = {
+        Annot     = true, Artifact = true, BibEntry = true, Code    = true, Em      = true,
+        FENote    = true, Figure   = true, Form     = true, Formula = true, Link    = true,
+        Note      = true, Private  = true, Quote    = true, Ruby    = true, Span    = true,
+        NonStruct = true, Strong   = true, Sub      = true, Warichu = true, Reference = true,
+    }
+
+    -- The ones of these that a grouping element (Document, Sect, Aside and so on) can't have
+    -- (ISO/TS 32005, table 5), so they need a P even outside a paragraph.
+
+    local textlevel = {
+        BibEntry = true, Em = true, Quote = true, Reference = true, Ruby = true, Span = true,
+        Strong   = true, Sub = true, Warichu = true,
+    }
+
+    -- Blocks, the inline elements that can't have them (a table lists the blocks that are
+    -- permitted after all), the elements that can have them (a table lists the blocks that
+    -- are not permitted), after ISO/TS 32005, table 5, and the ones that inherit from their
+    -- parent (ISO 32000-2, 14.8.4.4).
+
+    local blocklevel = {
+        Aside = true, BlockQuote = true, Div = true, L = true, P = true, Part = true,
+        Sect  = true, Table      = true,
+    }
+
+    local inlinelevel = {
+        Code = true, Em = true, H  = true, H1 = true, H2 = true, H3 = true, H4 = true, H5 = true,
+        H6   = true, H7 = true, H8 = true, H9 = true, Lbl = true, Link = true, Quote = true,
+        Reference = true, Span = true, Strong = true, Sub = true,
+        P    = { L = true, Table = true },
+    }
+
+    local takesblocks = {
+        Art   = true, Caption = true, Document = true, FENote = true, LBody = true, Sect = true,
+        Aside = { Aside = true }, BlockQuote = { Aside = true },
+        TD    = { Aside = true, BlockQuote = true, Part = true },
+        TH    = { Aside = true, BlockQuote = true, Part = true },
+    }
+
+    local inherits = { Div = true, NonStruct = true, Part = true }
+
+    makeelement = function(fulltag,parent,at,ap)
         local specification = specifications[fulltag]
         local tagname       = specification and specification.tagname or "ignore" -- we always have a specification
         -- some catches .. todo
@@ -1548,6 +1610,7 @@ local makeelement  do
         local af         = nil
         local id         = nil
         local actualtext = nil
+        local expansion  = nil
         --
         if embeddedtags[tagname] then
             local action = blobfunctions[tagname]
@@ -1560,6 +1623,8 @@ if tagname == "sorting" then
     actualtext = structurestags.getsorting(fulltag)
 elseif tagname == "synonym" then
     actualtext = structurestags.getsynonym(fulltag)
+elseif tagname == "unit" then
+    expansion = structurestags.getunit(fulltag) -- "meter per second" for "m/s"
 end
         --
 
@@ -1577,6 +1642,44 @@ end
                      -- namespace = "user"
                      -- properties[tagname] = { namespace = namespace, pdf = "Span", nature = "inline" }
                     end
+                end
+            end
+        end
+
+        -- An inline element in a paragraph goes into the endpoint P of that paragraph when
+        -- its parent asks for one (an endpoint like Part, Div or Sect, or a NonStruct in
+        -- one) instead of splitting it. Content of a box made outside a paragraph (think of
+        -- \framed) has no paragraph number, so there a Quote, Span and such get a P of their
+        -- own, like text gets there, because a Sect can't have them.
+
+        if getendpoint and inparagraph[capsule] and (ap and ap > 0 or textlevel[capsule]) then
+            local p = properties[tagname]
+            if p and p.nature == "inline" or tagname == "dummy" then -- dummy: wraps a link
+                local bad = getendpoint(parent,at,ap)
+                if bad then
+                    parent = elements[bad] or makeelement(bad,parent)
+                end
+            end
+        elseif blocklevel[capsule] then
+            -- A block (like a margin note or display formula) can end up inside an inline
+            -- element (like a quotation) where it is not permitted, so then we attach it
+            -- to the first ancestor that takes it.
+            local p = parent
+            while p and p.capsule == "NonStruct" do
+                p = p.parent
+            end
+            local i = p and inlinelevel[p.capsule]
+            if i == true or i and not i[capsule] then
+                local q -- the lowest of the inheriting elements right below p, keeps the order
+                while p do
+                    local c = p.capsule
+                    local t = takesblocks[c]
+                    if t == true or t and not t[capsule] then
+                        parent = q or p
+                        break
+                    end
+                    q = inherits[c] and (q or p) or nil
+                    p = p.parent
                 end
             end
         end
@@ -1601,6 +1704,7 @@ end
                 K          = pdfreference(knum),
                 A          = attributes,
                 Alt        = actualtext or nil,
+                E          = expansion and pdfunicode(expansion) or nil,
                 NS         = namespace,
              -- ActualText = actualtext or nil, -- shared object with Alt?
                 AF         = af or nil,
@@ -1619,6 +1723,7 @@ end
                 ref     = tag == "link"      and specification.reference   or nil,
                 des     = tag == "reference" and specification.destination or nil,
                 mode    = mode,
+                parent  = parent,
                 capsule = capsule,
             }
         else
@@ -1631,6 +1736,7 @@ end
                 K          = kids,
                 A          = attributes,
                 Alt        = actualtext or nil,
+                E          = expansion and pdfunicode(expansion) or nil,
                 NS         = namespace,
              -- ActualText = actualtext or nil, -- shared object with Alt?
                 AF         = af or nil,
@@ -1650,6 +1756,7 @@ end
                 ref     = tag == "link"      and specification.reference   or nil,
                 des     = tag == "reference" and specification.destination or nil,
                 mode    = mode,
+                parent  = parent,
                 capsule = capsule,
             }
         end
@@ -1734,8 +1841,8 @@ local tag_rule_state      <const> = -5
 
 function nodeinjections.addtags(head,ispage)
 
-    if tex.systemmodes.export then
-        return head
+    if tex.systemmodes.export and not lpdf.getformatoption("tagging") then
+        return head -- formats like pdf/ua demand tags, also when we export
     elseif not tex.conditionals.c_strc_tags_global then
         return head
     end
@@ -1837,7 +1944,7 @@ stoptag()
                             local ac = starttag("break")
                             stoptag()
                             poptag()
-                            range = { ac, ap or 0, "break", n, false }
+                            range = { ac, ap or 0, "break", n, false, parent } -- n can be first in its list
                             nofranges = nofranges + 1
                             ranges[nofranges] = range
                             lastpar = ap
@@ -1898,7 +2005,7 @@ stoptag()
                 else -- 1 also process
                     -- at is always true as we already checked for zero
                     if handlelinks and at then
-                        local r, d = getattrs(n,a_reference,a_destination)
+                        local r, d, ap = getattrs(n,a_reference,a_destination,a_taggedpar)
                         if r and not references[r] then
                             -- bah
                             local b = getattr(n,a_mathblob)
@@ -1916,7 +2023,7 @@ stoptag()
                             stoptag()
                             stoptag()
                             poptag()
-                            range = { ac, false, "link", n, false, parent } -- attr id start stop list
+                            range = { ac, ap or false, "link", n, false, parent } -- attr id start stop list
                             nofranges = nofranges + 1
                             ranges[nofranges] = range
                             last = tag_link_state
@@ -1933,7 +2040,7 @@ stoptag()
                             local ac = starttag("reference", { destination = d })
                             stoptag()
                             poptag()
-                            range = { ac, false, "reference", n, false, parent } -- attr id start stop list
+                            range = { ac, ap or false, "reference", n, false, parent } -- attr id start stop list
                             nofranges = nofranges + 1
                             ranges[nofranges] = range
                             last = tag_reference_state
@@ -1975,7 +2082,9 @@ stoptag()
                             elseif at == 1 then
                                 at = false
                             end
-                            if last ~= tag_rule_state and last ~= at then
+                            -- A rule range stays in its list, otherwise its EMC can end up in the
+                            -- layer (OC) of another box, think of the visualizer frames.
+                            if last ~= tag_rule_state and last ~= at or last == tag_rule_state and range[6] ~= parent then
                                 range = { false, false, "rule", n, n, parent, blob } -- attr id start stop list
                                 nofranges = nofranges + 1
                                 ranges[nofranges] = range
@@ -2128,7 +2237,7 @@ stoptag()
             if blob and not detailedmath then
                 for j=common+1,noftags do
                     local tag = currentlist[j]
-                    local prv = elements[tag] or makeelement(tag,prev)
+                    local prv = elements[tag] or makeelement(tag,prev,attr,range[2])
                     if prv == false then
                         -- ignore this one
                         prev   = false
@@ -2148,7 +2257,7 @@ stoptag()
                 for j=common+1,noftags do
                     local tag = currentlist[j]
                     local etg = elements[tag]
-                    local prv = etg or makeelement(tag,prev)
+                    local prv = etg or makeelement(tag,prev,attr,range[2])
                     if prv == false then
                         -- ignore this one
                         prev   = false
@@ -2162,28 +2271,10 @@ stoptag()
                 end
             end
             if prev then
-                -- We run backwards. Integrating in the above loops also takes time
-                -- and adds tests too so we have to suffer this performance hit.
-                local pmode = false
-                local cmode = prev.mode
-                for i=noftags-1,1,-1 do
-                    local e = elements[currentlist[i]]
-                    if e then
-                        local m = e.mode
-                        if m and m ~= "mixed" then
-                            pmode = m
-                            break
-                        end
-                    else
--- inspect(currentlist)
-                        break -- actually an error
-                    end
-                end
-             -- print("MODE",prev.tag,pmode,cmode)
                 if getendpoint then
-                    local bad = getendpoint(prev,attr,range[2],pmode)
+                    local bad = getendpoint(prev,attr,range[2])
                     if bad then
-                        prev = makeelement(bad,prev)
+                        prev = elements[bad] or makeelement(bad,prev)
                     end
                 end
                 -- we will do this more explicit
@@ -2302,6 +2393,11 @@ function codeinjections.settaggingsupport(option)
         isrolemapped = false
     else
         isrolemapped = true
+        if enabled then
+            -- tagging was enabled before the format set the pdf version
+            version = lpdf.majorversion()
+            updaters.apply("structures.tagging",version)
+        end
     end
 end
 
@@ -2381,15 +2477,15 @@ do
     end
 
     local function loadtags(preset,n,c,e)
-        local includes, mapping, endpoints, remapping = register(preset)
+        local includes, mapping, presetendpoints, remapping = register(preset)
         if includes then
             for i=1,#includes do
                 n, c, e = loadtags(includes[i],n,c,e)
             end
         end
-        if endpoints then
-            for k, v in next, endpoints do
-                rawset(endpoints,k,v)
+        if presetendpoints then
+            for k, v in next, presetendpoints do
+                rawset(endpoints,k,v) -- the module table, so not shadowed by the preset one
                 e = e + 1
             end
         end

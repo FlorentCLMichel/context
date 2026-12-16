@@ -647,6 +647,7 @@ function scripts.context.run(ctxdata,filename)
     local a_runpath       = getargument("runpath")
     local a_timing        = getargument("timing")
     local a_profile       = getargument("profile")
+    local a_linebreaks    = getargument("linebreaks")
     local a_batchmode     = getargument("batchmode")
     local a_nonstopmode   = getargument("nonstopmode")
     local a_scollmode     = getargument("scrollmode")
@@ -887,6 +888,7 @@ function scripts.context.run(ctxdata,filename)
                 }
                 --
                 local directives = { }
+                local trackers   = { }
                 --
                 -- todo: handle these at the tex end
                 --
@@ -901,6 +903,9 @@ function scripts.context.run(ctxdata,filename)
                 if a_profile then
                     directives[#directives+1] = format("system.profile=%s",tonumber(a_profile) or 0)
                 end
+                if a_linebreaks then
+                    trackers[#trackers+1] = format("paragraphs.passes.collect")
+                end
                 --
              -- if a_notuc then
              --     removefile(fileaddsuffix(jobname,"tuc"))
@@ -913,6 +918,9 @@ function scripts.context.run(ctxdata,filename)
                 --
                 if #directives > 0 then
                     c_flags.directives = concat(directives,",")
+                end
+                if #trackers > 0 then
+                    c_flags.trackers = concat(trackers,",")
                 end
                 --
                 -- kindofrun: 1:first run, 2:successive run, 3:once, 4:last of maxruns
@@ -1101,6 +1109,14 @@ function scripts.context.run(ctxdata,filename)
                     report()
                     report("context --extra=timing '%s'",jobname)
                  -- report("mtxrun --script timing --xhtml [--launch --remove] '%s'",jobname)
+                    report()
+                end
+                --
+                if a_linebreaks then
+                    report()
+                    report("you can process (linebreak) statistics with:",jobname)
+                    report()
+                    report("context --extra=linebreak '%s'",jobname)
                     report()
                 end
             else
@@ -2011,8 +2027,15 @@ do
                                     local command  = false
                                     local filename = files[count]
                                     local pushed   = false
+                                    local progress = false
                                     if whattodo == "modes" then
-                                        command = filename
+                                        command  = formatted(f_command,filename,arguments)
+                                        progress = command
+-- print(filename)
+-- print(arguments)
+-- print(command)
+-- os.exit()
+--                                         command = filename
                                     else
                                         local dirname  = filepathpart(filename)
                                         local basename = filebasename(filename)
@@ -2025,6 +2048,7 @@ do
                                         else
                                             command = formatted(f_runner,arguments,basename)
                                         end
+                                        progress = filename
                                     end
                                     resettiming(timer)
                                     starttiming(timer)
@@ -2041,6 +2065,7 @@ do
                                             handle   = handle,
                                             result   = "start",
                                             filename = filename,
+                                            progress = progress,
                                             count    = count,
                                             time     = 0,
                                             timer    = timer,
@@ -2055,6 +2080,7 @@ do
                                             result   = "error",
                                             count    = count,
                                             filename = filename,
+                                            progress = progress,
                                             time     = 0,
                                         }
                                         problem = true
@@ -2064,7 +2090,7 @@ do
                                     if terminal then
                                         report()
                                     end
-                                    report("process %02i, index %02i, %s %a, status %a",i,status.count,whattodo,status.filename,status.result)
+                                    report("process %02i, index %02i, %s %a, status %a",i,status.count,whattodo,status.progress,status.result)
                                     if terminal then
                                         report()
                                     end
@@ -2095,7 +2121,7 @@ do
                                         if terminal then
                                             report()
                                         end
-                                        report("process %02i, index %02i, %s %a, status %a, runtime %0.3f",pi.index,pi.count,whattodo,pi.filename,pi.result,time)
+                                        report("process %02i, index %02i, %s %a, status %a, runtime %0.3f",pi.index,pi.count,whattodo,pi.progress,pi.result,time)
                                         if terminal then
                                             report()
                                         end
@@ -2248,7 +2274,7 @@ do
                 for i=1,total do
                     local ri = results[i]
                     local result   = ri.result
-                    local filename = ri.filename
+                    local filename = ri.progress or ri.filename
                     if result == "error" then
                         errors[#errors+1] = filename
                     end

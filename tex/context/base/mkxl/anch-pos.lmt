@@ -1876,22 +1876,22 @@ implement {
     end
 }
 
-    implement {
-        name      = "jobposp",
-        arguments = "argument",
-        public    = true,
-        usage     = "value",
-        actions   = function(name)
-            local jpi = collected[name]
-            if jpi then
-                local p = jpi.p
-                if p and p ~= true then
-                    return integer_code, p
-                end
+implement {
+    name      = "jobposp",
+    arguments = "argument",
+    public    = true,
+    usage     = "value",
+    actions   = function(name)
+        local jpi = collected[name]
+        if jpi then
+            local p = jpi.p
+            if p and p ~= true then
+                return integer_code, p
             end
-            return integer_code, 0
         end
-    }
+        return integer_code, 0
+    end
+}
 
 
 implement {
@@ -1911,22 +1911,22 @@ implement {
     end
 }
 
-    implement {
-        name      = "jobposx",
-        arguments = "argument",
-        public    = true,
-        usage     = "value",
-        actions   = function(name)
-            local jpi = collected[name]
-            if jpi then
-                local x = jpi.x
-                if x and x ~= true and x ~= 0 then
-                    return dimension_code, x*pt
-                end
+implement {
+    name      = "jobposx",
+    arguments = "argument",
+    public    = true,
+    usage     = "value",
+    actions   = function(name)
+        local jpi = collected[name]
+        if jpi then
+            local x = jpi.x
+            if x and x ~= true and x ~= 0 then
+                return dimension_code, x
             end
-            return dimension_code, 0
         end
-    }
+        return dimension_code, 0
+    end
+}
 
 implement {
     name      = "MPy",
@@ -1945,22 +1945,22 @@ implement {
     end
 }
 
-    implement {
-        name      = "jobposy",
-        arguments = "argument",
-        public    = true,
-        usage     = "value",
-        actions   = function(name)
-            local jpi = collected[name]
-            if jpi then
-                local y = jpi.y
-                if y and y ~= true and y ~= 0 then
-                    return dimension_code, y*pt
-                end
+implement {
+    name      = "jobposy",
+    arguments = "argument",
+    public    = true,
+    usage     = "value",
+    actions   = function(name)
+        local jpi = collected[name]
+        if jpi then
+            local y = jpi.y
+            if y and y ~= true and y ~= 0 then
+                return dimension_code, y
             end
-            return dimension_code, 0
         end
-    }
+        return dimension_code, 0
+    end
+}
 
 implement {
     name      = "MPw",
@@ -1979,22 +1979,22 @@ implement {
     end
 }
 
-    implement {
-        name      = "jobposw",
-        arguments = "argument",
-        public    = true,
-        usage     = "value",
-        actions   = function(name)
-            local jpi = collected[name]
-            if jpi then
-                local w = jpi.w
-                if w and w ~= 0 then
-                    return dimension_code, w*pt
-                end
+implement {
+    name      = "jobposw",
+    arguments = "argument",
+    public    = true,
+    usage     = "value",
+    actions   = function(name)
+        local jpi = collected[name]
+        if jpi then
+            local w = jpi.w
+            if w and w ~= 0 then
+                return dimension_code, w
             end
-            return dimension_code, 0
         end
-    }
+        return dimension_code, 0
+    end
+}
 
 implement {
     name      = "MPh",
@@ -2013,22 +2013,22 @@ implement {
     end
 }
 
-    implement {
-        name      = "jobposh",
-        arguments = "argument",
-        public    = true,
-        usage     = "value",
-        actions   = function(name)
-            local jpi = collected[name]
-            if jpi then
-                local w = jpi.h
-                if h and h ~= 0 then
-                    return dimension_code, h*pt
-                end
+implement {
+    name      = "jobposh",
+    arguments = "argument",
+    public    = true,
+    usage     = "value",
+    actions   = function(name)
+        local jpi = collected[name]
+        if jpi then
+            local w = jpi.h
+            if h and h ~= 0 then
+                return dimension_code, h
             end
-            return dimension_code, 0
         end
-    }
+        return dimension_code, 0
+    end
+}
 
 implement {
     name      = "MPd",
@@ -2047,22 +2047,22 @@ implement {
     end
 }
 
-    implement {
-        name      = "jobposd",
-        arguments = "argument",
-        public    = true,
-        usage     = "value",
-        actions   = function(name)
-            local jpi = collected[name]
-            if jpi then
-                local d = jpi.d
-                if d and d ~= 0 then
-                    return dimension_code, d*pt
-                end
+implement {
+    name      = "jobposd",
+    arguments = "argument",
+    public    = true,
+    usage     = "value",
+    actions   = function(name)
+        local jpi = collected[name]
+        if jpi then
+            local d = jpi.d
+            if d and d ~= 0 then
+                return dimension_code, d
             end
-            return dimension_code, 0
         end
-    }
+        return dimension_code, 0
+    end
+}
 
 implement {
     name      = "MPxy",

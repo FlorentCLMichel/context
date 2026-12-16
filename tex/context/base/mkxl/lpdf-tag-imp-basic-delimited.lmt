@@ -8,11 +8,19 @@ return {
     mapping   = {
 
         delimitedblock   = { pdf = "BlockQuote" },
-        delimited        = { pdf = "Artifact"   },
-     -- delimited        = { pdf = "Quote"      }, -- Quote is not read differently
+        delimited        = { pdf = "Span"       }, -- for instance \aside
         delimitedcontent = { pdf = "NonStruct"  },
         delimitedsymbol  = { pdf = "NonStruct"  },
      -- delimitedsymbol  = { pdf = "Lbl"        }, -- Lbl is not distinguished here in reading
+
+    },
+
+    remapping = {
+
+        { element = "delimited", detail = "quotation",  pdf = "Quote" },
+        { element = "delimited", detail = "quote",      pdf = "Quote" },
+        { element = "delimited", detail = "blockquote", pdf = "Quote" },
+        { element = "delimited", detail = "speech",     pdf = "Quote" },
 
     },
 

@@ -1,0 +1,867 @@
+if not modules then modules = { } end modules ['font-pek'] = {
+    version   = 1.001,
+    comment   = "companion to font-ini.mkiv and hand-ini.mkiv",
+    author    = "Hans Hagen, PRAGMA-ADE, Hasselt NL",
+    copyright = "PRAGMA ADE / ConTeXt Development Team",
+    license   = "see context related readme files"
+}
+
+-- Expansion and protrusion: the features, the classes and vectors, the measuring for the
+-- identifiers, the cache and the callback that sets up the font. The classic vectors are
+-- in hand-imp-quality.lmt, the identifiers (presets) in hand-imp-identify.lmt.
+
+local next, type, tonumber = next, type, tonumber
+
+local fonts              = fonts
+local utilities          = utilities
+
+local handlers           = fonts.handlers
+local otf                = handlers.otf
+local afm                = handlers.afm
+local registerotffeature = otf.features.register
+local registerafmfeature = afm.features.register
+
+local allocate           = utilities.storage.allocate
+local getparameters      = utilities.parsers.getparameters
+
+local fontidentifiers    = fonts.hashes.identifiers
+local fontparameters     = fonts.hashes.parameters
+local fontcharacters     = fonts.hashes.characters
+local fontshapes         = fonts.hashes.shapes
+
+local formatted          = string.formatted
+local sequenced          = table.sequenced
+local sortedhash         = table.sortedhash
+
+local implement          = interfaces and interfaces.implement
+
+local trace_protrusion   = false  trackers.register("fonts.protrusion", function(v) trace_protrusion = v end)
+local trace_expansion    = false  trackers.register("fonts.expansion",  function(v) trace_expansion  = v end)
+
+local report_expansions  = logs.reporter("fonts","expansions")
+local report_protrusions = logs.reporter("fonts","protrusions")
+
+-- -- -- -- -- --
+-- shared
+-- -- -- -- -- --
+
+local function get_class_and_vector(tfmdata,value,where) -- "expansions"
+    local g_where = tfmdata.goodies and tfmdata.goodies[where]
+    local f_where = fonts[where]
+    local g_classes = g_where and g_where.classes
+    local f_classes = f_where and f_where.classes
+    local class = (g_classes and g_classes[value]) or (f_classes and f_classes[value])
+    if class then
+        local class_vector = class.vector
+        local g_vectors = g_where and g_where.vectors
+        local f_vectors = f_where and f_where.vectors
+        local vector = (g_vectors and g_vectors[class_vector]) or (f_vectors and f_vectors[class_vector])
+        return class, vector
+    end
+end
+
+-- -- -- -- -- --
+-- expansion (hz)
+-- -- -- -- -- --
+
+local expansions   = fonts.expansions or allocate()
+
+fonts.expansions   = expansions
+
+local classes      = expansions.classes     or allocate()
+local vectors      = expansions.vectors     or allocate()
+local identifiers  = expansions.identifiers or allocate()
+
+expansions.classes     = classes
+expansions.vectors     = vectors
+expansions.identifiers = identifiers
+
+-- Compression is new and used for a math experiment. Musical timestamp(s): November
+-- 2022, a cluster of live performances: RPWL (5), PT (7, yes!) and xPropaganda (10).
+
+local function initialize(tfmdata,value)
+    if value then
+        local identify = expansions.identifiers[value]
+        if identify then
+            tfmdata.parameters.expansion = {
+                name     = value,
+                identify = identify,
+            }
+            return
+        end
+        local class, vector = get_class_and_vector(tfmdata,value,"expansions")
+        if class then
+            if vector then
+                local factor  = class.factor  or 1
+                if trace_expansion then
+                    report_expansions("setting class %a, vector %a, factor %a",value,class.vector,factor)
+                end
+                tfmdata.parameters.expansion = {
+                    factor  = factor,
+                    class   = class,
+                    vector  = vector,
+                }
+            elseif trace_expansion then
+                report_expansions("unknown vector %a in class %a",class.vector,value)
+            end
+        elseif trace_expansion then
+            report_expansions("unknown class %a",value)
+        end
+    end
+end
+
+local specification = {
+    name        = "expansion",
+    description = "apply hz optimization",
+    initializers = {
+        base = initialize,
+        node = initialize,
+    }
+}
+
+registerotffeature(specification)
+registerafmfeature(specification)
+
+fonts.goodies.register("expansions",  function(...) return fonts.goodies.report("expansions", trace_expansion, ...) end)
+
+implement {
+    name      = "setupfontexpansion",
+    arguments = "2 strings",
+    actions   = function(class,settings) getparameters(classes,class,'preset',settings) end
+}
+
+local function initialize(tfmdata,value)
+    if value then
+        local class, vector = get_class_and_vector(tfmdata,value,"expansions")
+        if class then
+            if vector then
+                local factor  = class.factor  or 1
+                if trace_expansion then
+                    report_expansions("setting class %a, vector %a, factor %a",value,class.vector,factor)
+                end
+                tfmdata.parameters.expansion = {
+                    factor  = factor,
+                }
+                --
+                local characters = tfmdata.characters
+                for u, v in next, vector do
+                    local chr = characters[u]
+                    if type(v) == "table" then
+                        local e = v[1]
+                        local c = v[2] or 0
+                        if e ~= 0 then
+                            chr.expansion = e*factor
+                        end
+                        if c ~= 0 then
+                            chr.compression = c*factor
+                        end
+                    elseif v ~= 0 then
+                        chr.expansion = v*factor
+                    end
+                end
+            elseif trace_expansion then
+                report_expansions("unknown vector %a in class %a",class.vector,value)
+            end
+        elseif trace_expansion then
+            report_expansions("unknown class %a",value)
+        end
+    end
+end
+
+registerotffeature {
+    name        = "mathexpansion",
+    description = "apply hz optimization to math",
+    initializers = {
+        base = initialize,
+        node = initialize,
+    }
+}
+
+-- -- -- -- -- --
+-- protrusion
+-- -- -- -- -- --
+
+fonts.protrusions   = allocate()
+local protrusions   = fonts.protrusions
+
+protrusions.classes     = allocate()
+protrusions.vectors     = allocate()
+protrusions.identifiers = allocate()
+
+local classes     = protrusions.classes
+local vectors     = protrusions.vectors
+local identifiers = protrusions.identifiers
+
+local function initialize(tfmdata,value)
+    if value then
+        local identify = protrusions.identifiers[value]
+        if identify then
+            tfmdata.parameters.protrusion = {
+                name     = value,
+                identify = identify,
+            }
+            return
+        end
+        local class, vector = get_class_and_vector(tfmdata,value,"protrusions")
+        if class then
+            if vector then
+                local factor = class.factor or 1
+                local left   = class.left   or 1
+                local right  = class.right  or 1
+                if trace_protrusion then
+                    report_protrusions("setting class %a, vector %a, factor %a, left %a, right %a",
+                        value,class.vector,factor,left,right)
+                end
+                local data    = characters.data
+                local lfactor = left  * factor
+                local rfactor = right * factor
+                if trace_protrusion then
+                    report_protrusions("left factor %0.3F, right factor %0.3F",lfactor,rfactor)
+                end
+                tfmdata.parameters.protrusion = {
+                    factor = factor,
+                    left   = left,
+                    right  = right,
+                    class  = class,
+                    vector = vector,
+                }
+            elseif trace_protrusion then
+                report_protrusions("unknown vector %a in class %a",class.vector,value)
+            end
+        elseif trace_protrusion then
+            report_protrusions("unknown class %a",value)
+        end
+    end
+end
+
+local specification = {
+    name         = "protrusion",
+    description  = "l/r margin character protrusion",
+    initializers = {
+        base = initialize,
+        node = initialize,
+    }
+}
+
+registerotffeature(specification)
+registerafmfeature(specification)
+
+fonts.goodies.register("protrusions", function(...) return fonts.goodies.report("protrusions", trace_protrusion, ...) end)
+
+implement {
+    name      = "setupfontprotrusion",
+    arguments = "2 strings",
+    actions   = function(class,settings) getparameters(classes,class,'preset',settings) end
+}
+
+local function initialize(tfmdata,value)
+    local properties = tfmdata.properties
+    local parameters = tfmdata.parameters
+    if properties then
+        value = tonumber(value)
+        if value then
+            if value < 0 then
+                value = 0
+            elseif value > 10 then
+                report_expansions("threshold for %a @ %p limited to 10 pct",properties.fontname,parameters.size)
+                value = 10
+            end
+            if value > 5 then
+                report_expansions("threshold for %a @ %p exceeds 5 pct",properties.fontname,parameters.size)
+            end
+        end
+        properties.threshold = value or nil -- nil enforces default
+    end
+end
+
+local specification = {
+    name         = "threshold",
+    description  = "threshold for quality features",
+    initializers = {
+        base = initialize,
+        node = initialize,
+    }
+}
+
+registerotffeature(specification)
+registerafmfeature(specification)
+
+--
+local version          = otf.version or 3.158
+local protrusionscache = containers.define("fonts", "protrusions", version, true)
+local expansionscache  = containers.define("fonts", "expansions",  version, true)
+
+local makehash = fonts.handlers.otf.readers.helpers.shapehash
+
+local function check(tfmdata)
+    local properties = tfmdata.properties
+    local shared     = tfmdata.shared
+    local rawdata    = shared and shared.rawdata
+    local metadata   = rawdata and rawdata.metadata
+    local filename   = properties.filename
+    local subindex   = metadata and metadata.subfontindex
+    local instance   = properties.instance
+    local extrahash  = properties.extrahash
+    local attr       = lfs.attributes(filename)
+    local size       = attr and attr.size         or 0
+    local time       = attr and attr.modification or 0
+    local hash       = makehash(filename,subindex,instance,extrahash)
+    return hash, time, size, properties.useditalicangle or 0
+end
+
+-- The vector of an identifier comes from the cache, or is measured and then cached, also
+-- when it is asked for outside the callback (as in tests), so a font is vectorized once.
+-- The what is "expansions" or "protrusions".
+
+-- What is measured: the options of an identifier, with those for italics on top when the
+-- font has an italic angle, and without the factor, which the callback applies, so that
+-- presets that differ only in their factor share a measurement (the cache name is the hash).
+
+local function measuring(identify,angle)
+    local options = table.merged(identify)
+    if angle ~= 0 and identify.italic then
+        options = table.merged(options,identify.italic)
+    end
+    options.italic = nil
+    options.factor = nil
+    return options
+end
+
+local function identified(id,name,identify,what,wipe)
+    local hash, time, size, angle = check(fontidentifiers[id])
+    local options   = measuring(identify,angle)
+    local measure   = sequenced(options)
+    local cachename = formatted("%s-%s",hash,md5.HEX(measure))
+    local cache     = what == "protrusions" and protrusionscache or expansionscache
+    local data      = containers.read(cache,cachename)
+    if not data
+    or not data.vector
+    or data.time ~= time
+    or data.size ~= size
+    or sequenced(data.identify) ~= measure
+    then
+        local class, vector = fonts[what].identify(id,table.merged(options))
+        if vector then
+            data = {
+                time     = time,
+                size     = size,
+                class    = class,
+                vector   = vector,
+                identify = options,
+            }
+            containers.write(cache,cachename,data)
+            data = containers.read(cache,cachename) -- frees old mem
+        end
+    end
+    if wipe then
+        -- the callback is the only user, so the vector can go after that (another instance
+        -- of the font reads it again, under a millisecond, a few for a big CJK font)
+        cache.storage[cachename] = nil
+    end
+    return data
+end
+
+function expansions.loadvector(id,name)
+    local expansion = fontidentifiers[id].parameters.expansion
+ -- local expansion = fontparameters[id].expansion
+    if not name then
+        name = expansion and expansion.name or "identify"
+    end
+    local identify = expansions.identifiers[name]
+    local data     = identify and identified(id,name,identify,"expansions")
+    return data and data.vector
+end
+
+function protrusions.loadvector(id,name)
+    local protrusion = fontidentifiers[id].parameters.protrusion
+    if not name then
+        name = protrusion and protrusion.name or "identify"
+    end
+    local identify = protrusions.identifiers[name]
+    local data     = identify and identified(id,name,identify,"protrusions")
+    local vector   = data and data.vector
+    local factor   = identify and identify.factor or 1
+    if vector and factor ~= 1 then
+        -- a copy with the factor of the preset, as the font gets it
+        local v = { }
+        for u, lr in next, vector do
+            v[u] = { factor * lr[1], factor * lr[2] }
+        end
+        vector = v
+    end
+    return vector
+end
+
+local function quality_font_callback(id)
+    local tfmdata = fontidentifiers[id]
+    if tfmdata then
+        local expansion = tfmdata.parameters.expansion
+
+        if expansion then
+
+            local class    = expansion.class
+            local vector   = expansion.vector
+            local identify = expansion.identify
+
+            if identify then
+                local data = identified(id,expansion.name or "identify",identify,"expansions",true)
+                if data then
+                    class  = data.class
+                    vector = data.vector
+                end
+            end
+
+            if class and vector and identify then
+                -- We analyzed the whole font so there is no need for shape checking and we also
+                -- have no factor. A tonumber check is faster than a table type check and we know
+                -- that a table has two entries.
+                for i, chr in next, tfmdata.characters do
+                    local v = vector[i]
+                    if v then
+                        local e = tonumber(v)
+                        local c = e
+                        if not e then
+                            e = v[1]
+                            c = v[2]
+                        end
+                        if e ~= 0 then
+                            chr.expansion = e * 1000
+                        end
+                        if c ~= 0 then
+                            chr.compression = c * 1000
+                        end
+                    end
+                end
+            elseif class and vector then
+                local factor = class.factor or 1
+                local data   = characters and characters.data
+                for i, chr in next, tfmdata.characters do -- todo unicode
+                    local v = vector[i]
+                    if data and not v then -- we could move the data test outside (needed for plain)
+                        local d = data[i]
+                        if d then
+                            local s = d.shcode
+                            if not s then
+                                -- sorry
+                            elseif type(s) == "table" then
+                                v = ((vector[s[1]] or 0) + (vector[s[#s]] or 0)) / 2
+                            else
+                                v = vector[s] or 0
+                            end
+                        end
+                    end
+                    -- So, factor influences all shapes but we now obey zero when set!
+                    if v then
+                        if type(v) == "table" then
+                            local e = v[1]
+                            local c = v[2] or 0
+                            if e ~= 0 then
+                                chr.expansion = e * factor * 1000
+                            end
+                            if c ~= 0 then
+                                chr.compression = c * factor * 1000
+                            end
+                        elseif v == 0 then
+                         -- chr.expansion = 0
+                        else
+                            chr.expansion = v * factor * 1000
+                        end
+                    elseif factor ~= 1 then -- test is new
+                        chr.expansion = factor * 1000
+                    end
+                end
+            end
+        end
+        --
+        local protrusion = tfmdata.parameters.protrusion
+
+        if protrusion then
+
+            local class    = protrusion.class
+            local vector   = protrusion.vector
+            local identify = protrusion.identify
+
+            if identify then
+                local data = identified(id,protrusion.name or "identify",identify,"protrusions",true)
+                if data then
+                    class  = data.class
+                    vector = data.vector
+                end
+            end
+
+            if class and vector and identify then
+                -- The same as for expansion, but the presets share the measurement and differ
+                -- in their factor, which comes in here.
+                local factor = identify.factor or 1
+                for i, chr in next, tfmdata.characters do
+                    local v = vector[i]
+                    if v then
+                        local w = factor * chr.width
+                        local l = v[1] * w
+                        local r = v[2] * w
+                        if l ~= 0 then
+                            chr.leftprotrusion = l
+                        end
+                        if r ~= 0 then
+                            chr.rightprotrusion = r
+                        end
+                        if trace_protrusion then
+                            report_protrusions("left %0.3F, right %0.3F %C",l,r,i)
+                        end
+                    end
+                end
+            elseif class and vector then
+                local factor  = class.factor or 1
+                local left    = class.left   or 1
+                local right   = class.right  or 1
+                local data    = characters.data
+                local lfactor = left  * factor
+                local rfactor = right * factor
+                for i, chr in next, tfmdata.characters do
+                    local v  = vector[i]
+                    local pl = nil
+                    local pr = nil
+                    if v then
+                        pl = v[1]
+                        pr = v[2]
+                    else
+                        local d = data[i]
+                        if d then
+                            local s = d.shcode
+                            if not s then
+                                -- sorry
+                            elseif type(s) == "table" then
+                                local vl = vector[s[1]]
+                                local vr = vector[s[#s]]
+                                if vl then pl = vl[1] end
+                                if vr then pr = vr[2] end
+                            else
+                                v = vector[s]
+                                if v then
+                                    pl = v[1]
+                                    pr = v[2]
+                                end
+                            end
+                        end
+                    end
+                    if pl and pl ~= 0 then
+                        pl = pl * lfactor * chr.width
+                        if trace_protrusion then
+                            report_protrusions("left  -> %0.3F %C ",pl,i)
+                        end
+                        chr.leftprotrusion = pl
+                    end
+                    if pr and pr ~= 0 then
+                        pr = pr * rfactor * chr.width
+                        chr.rightprotrusion = pr
+                        if trace_protrusion then
+                            report_protrusions("right -> %0.3F %C",pr,i)
+                        end
+                    end
+                end
+            end
+            if class and vector then
+                -- Hanging punctuation (full) is the same for every class: a glyph that hangs
+                -- fully on a side in the pure vector gets a bit (1 left, 2 right) that tags it
+                -- in the engine, where it then hangs with its width when \protrudechars has
+                -- the full bit of that side (4 left, 8 right).
+                for i, v in next, protrusions.vectors.pure do
+                    local chr = tfmdata.characters[i]
+                    if chr then
+                        local ph = ((v[1] or 0) >= 1 and 1 or 0) + ((v[2] or 0) >= 1 and 2 or 0)
+                        if ph ~= 0 then
+                            if trace_protrusion then
+                                report_protrusions("full  -> %i %C",ph,i)
+                            end
+                            chr.hangingprotrusion = ph
+                        end
+                    end
+                end
+            end
+        end
+        --
+        if expansion or protrusion then
+            font.addquality(id,tfmdata)
+        end
+    end
+end
+
+callbacks.register {
+    name    = "quality_font",
+    action  = quality_font_callback,
+    comment = "initialize expansion and protrusion",
+    frozen  = true,
+}
+
+-- -- -- -- -- --
+-- experimental
+-- -- -- -- -- --
+
+local renderglyph      = render.glyph
+local renderprotrusion = render.protrusion
+local renderexpansion  = render.expansion
+local renderoutline    = render.outline
+
+local min, max = math.min, math.max
+
+-- Visibility (moderate, balanced, extreme): a glyph gets less stretch when
+-- stretching it shows more, relative to a reference glyph (n) so that the values
+-- are per font. The shape properties come from render.outline (curved and
+-- horizontal share of the outline) and render.expansion (inner gap), here we
+-- combine them:
+--
+--   visibility  = advance * (1 + curved * size) * flat
+--   expansion   = 1 - (1 - expansion_n)   *  visibility / visibility_n
+--   compression = 1 - (1 - compression_n) * (visibility / visibility_n + clog)
+--
+-- The advance is in em (the same factor adds more width to a wide glyph), size is
+-- the ink height relative to the x-height, at most 1 (in small marks the shape
+-- hardly shows), flat is 1 - max(0, 2 * horizontal - 1) (stretching a bar just
+-- makes it longer) and clog is 1 - gap / gap_n when the inner gap is narrower than
+-- in n (counters close up first).
+--
+-- One frame per font, so that all glyphs share a scale; also used for the
+-- details below.
+
+local function setframe(id,options)
+    local cmap    = fontcharacters[id]
+    local smap    = fontshapes[id]
+    local glyphs  = smap and smap.glyphs
+    local units   = fontparameters[id].units
+    local xchar   = cmap and cmap[options.band or 0x0078] -- the band glyph, x by default
+    local xglyph  = xchar and glyphs and glyphs[xchar.index]
+    local xheight = xglyph and xglyph.boundingbox and xglyph.boundingbox[4] or units/2
+    options.max_height = units
+    options.max_depth  = 0.3 * units
+    options.xheight    = xheight
+    return units, xheight
+end
+
+local function visibility(id,options)
+    local cmap = fontcharacters[id]
+    local smap = fontshapes[id]
+    if cmap and smap then
+        local glyphs = smap.glyphs
+        if glyphs then
+            local count   = 0
+            local found   = { }
+            local vector  = { }
+            local class   = {
+                vector  = "identify",
+                factor  = 1,
+            }
+            local units, xheight = setframe(id,options)
+            local done, step = 0, 1000
+            statistics.starttiming("identify",true)
+            for u, char in next, cmap do
+                local index = char.index
+                if index then
+                    local glyph = glyphs[index]
+                    if glyph and glyph.segments and #glyph.segments > 0 and glyph.boundingbox then -- spaces get the full amount
+                        local bbox    = glyph.boundingbox
+                        local outline = renderoutline(glyph,options)
+                        local result  = renderexpansion(renderglyph(glyph,options),options)
+                        local size    = min(1,(bbox[4]-bbox[2])/xheight)
+                        local flat    = 1 - max(0,2*outline.horizontal-1)
+                        found[u] = {
+                            (glyph.width or 0)/units * (1 + outline.curved*size) * flat,
+                            result.gap,
+                        }
+                        done = done + 1
+                        if done == step then -- some progress for big fonts
+                            report_expansions("%i shapes done",done)
+                            io.flush()
+                            step = 2 * step
+                        end
+                    end
+                end
+            end
+            local reference = found[options.reference]
+            local vn        = reference and reference[1]
+            local gn        = reference and reference[2] or 0
+            if not vn or vn == 0 then
+                -- no reference glyph: take the median
+                local t = { }
+                for u, f in next, found do
+                    t[#t+1] = f[1]
+                end
+                table.sort(t)
+                vn = t[(#t+1)//2] or 1
+            end
+            local e = 1 - options.expansion
+            local c = 1 - options.compression
+            for u, f in next, found do
+                local v    = f[1] / vn
+                local g    = f[2]
+                local clog = (g > 0 and g < gn) and (1 - g/gn) or 0
+                local x    = max(options.min_exp,  min(options.max_exp,  1 - e*v))
+                local y    = max(options.min_comp, min(options.max_comp, 1 - c*(v+clog)))
+                vector[u]  = x == y and x or { x, y } -- one number when they are the same, as in the classic vectors
+                count = count + 1
+            end
+            statistics.stoptiming("identify")
+            report_expansions("%i shapes identified by visibility in %.3f seconds",count,statistics.elapsedtime("identify"))
+            return class, vector
+        end
+    end
+end
+
+-- Margins (moderate, balanced, extreme): a glyph protrudes by the white between the edge of
+-- its box and its ink beyond that of a reference glyph (n), so that the values are per font
+-- and in em. Per row of the band from the baseline to the x-height render.protrusion gives
+-- the white, where a row without ink is white over the full width but at most blank (em)
+-- more than the reference (so that a dash does not count its width) and a row with ink counts
+-- at most reach (em) more than the reference does (nearby ink makes the edge), here we
+-- combine them:
+--
+--   protrusion = white - white_n
+--
+-- limited to limit (em) either way, so a negative value pulls a glyph in (as in italics).
+-- The vector has it as share of the width, as usual, and the callback applies the factor.
+-- For italics the band also takes the rows above the x-height as long as they have ink
+-- (top), as there the slant moves the upper part of a capital or ascender to the right.
+
+local function white(glyph,options)
+    local result = renderprotrusion(renderglyph(glyph,options),options)
+    return result.left_white, result.right_white, result
+end
+
+-- The white of the reference glyph, or the median white when there is none, in font units.
+-- It sets the frame and then the reach per side, so it comes first; also used for the
+-- details below.
+
+local function reference(id,options)
+    local cmap   = fontcharacters[id]
+    local glyphs = fontshapes[id].glyphs
+    local units  = setframe(id,options)
+    local char   = cmap[options.reference]
+    local glyph  = char and glyphs[char.index]
+    local nl, nr
+    if glyph and glyph.segments then
+        nl, nr = white(glyph,options)
+    else
+        -- no reference glyph: take the median
+        local l, r = { }, { }
+        for u, char in next, cmap do
+            local glyph = char.index and glyphs[char.index]
+            if glyph and glyph.segments and (glyph.width or 0) > 0 then
+                l[#l+1], r[#r+1] = white(glyph,options)
+            end
+        end
+        table.sort(l)
+        table.sort(r)
+        nl = l[(#l+1)//2] or 0
+        nr = r[(#r+1)//2] or 0
+    end
+    options.left_reach  = nl + options.reach * units
+    options.right_reach = nr + options.reach * units
+    if options.blank then
+        options.left_blank  = nl + options.blank * units
+        options.right_blank = nr + options.blank * units
+    end
+    return units, nl, nr
+end
+
+local function protruded(w,n,options,units) -- in em, the factor comes in the callback
+    return max(-options.limit,min(options.limit,(w-n)/units))
+end
+
+local function margins(id,options)
+    local cmap = fontcharacters[id]
+    local smap = fontshapes[id]
+    if cmap and smap then
+        local glyphs = smap.glyphs
+        if glyphs then
+            local count  = 0
+            local vector = { }
+            local class  = {
+                vector  = "identify",
+                factor  = 1,
+                left    = 1,
+                right   = 1,
+            }
+            local step = 1000
+            statistics.starttiming("identify",true)
+            local units, nl, nr = reference(id,options)
+            for u, char in next, cmap do
+                local index = char.index
+                if index then
+                    local glyph = glyphs[index]
+                    local width = glyph and glyph.width or 0
+                    if width > 0 and glyph.segments and #glyph.segments > 0 then -- spaces have no ink
+                        local l, r = white(glyph,options)
+                        vector[u] = {
+                            protruded(l,nl,options,units) * units / width,
+                            protruded(r,nr,options,units) * units / width,
+                        }
+                        count = count + 1
+                        if count == step then -- some progress for big fonts
+                            report_protrusions("%i shapes done",count)
+                            io.flush()
+                            step = 2 * step
+                        end
+                    end
+                end
+            end
+            statistics.stoptiming("identify")
+            report_protrusions("%i shapes identified by margins in %.3f seconds",count,statistics.elapsedtime("identify"))
+            return class, vector
+        end
+    end
+end
+
+-- For visuals (lmt_render with details, in mlib-ren.lmt): what identifier name measures in
+-- a glyph of font id. It returns the bytemap and the results of the render helpers by name,
+-- with the pieces of the outline and the runs of the gap, and the frame in font units; more
+-- can be added.
+
+function expansions.details(id,glyph,name)
+    local identify = expansions.identifiers[name]
+    if identify and glyph then
+        local options = table.merged(identify) -- a copy, the preset is compared with the cache
+        setframe(id,options) -- as in visibility
+        options.pieces = true
+        options.runs   = true
+        local bytemap = renderglyph(glyph,options)
+        return bytemap, {
+            outline   = renderoutline(glyph,options),
+            expansion = renderexpansion(bytemap,options),
+            frame     = {
+                width   = glyph.width or 0,
+                height  = options.max_height,
+                depth   = options.max_depth,
+                xheight = options.xheight,
+            },
+        }
+    end
+end
+
+-- The same for protrusion with the margin presets (as render:protrusion): the white per row
+-- of the band (rows), the mean white and that of the reference per side, and the protrusion,
+-- all in font units.
+
+function protrusions.details(id,glyph,name)
+    local identify = protrusions.identifiers[name]
+    if identify and glyph then
+        local options = measuring(identify,fontidentifiers[id].properties.useditalicangle or 0)
+        local factor  = identify.factor or 1
+        local units, nl, nr = reference(id,options)
+        options.rows = true
+        local l, r, result = white(glyph,options)
+        return {
+            rows            = result.rows,
+            left_white      = l,
+            right_white     = r,
+            left_reference  = nl,
+            right_reference = nr,
+            left            = factor * protruded(l,nl,options,units) * units,
+            right           = factor * protruded(r,nr,options,units) * units,
+            units           = units,
+        }
+    end
+end
+
+-- What identified (above) measures with, for all identifiers.
+
+fonts.expansions.identify  = visibility
+fonts.protrusions.identify = margins

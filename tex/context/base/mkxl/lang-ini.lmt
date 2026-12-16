@@ -587,11 +587,10 @@ function languages.setoptions(tag,str)
     languages.setgoodieshandler { tag = tag, goodies = tag }
 end
 
-function languages.hyphenate(tag,str)
-    -- todo: does this still work?
+function languages.hyphenate(tag,str,...) -- lmin rmin separator
     local data, instance = resolve(tag)
     if data then
-        return instance:hyphenate(str)
+        return instance:hyphenatestring(str,...)
     else
         return str
     end
@@ -939,11 +938,25 @@ local expand ; do
             else
                 exceptions = false
             end
-            if type(experiments) == "table" and next(experiments) then
+            if type(experiments) == "table" and #experiments > 0 then
                 done = true
                 if trace_goodies then
                     report_goodies("registering %a experiments for %a",goodies,tag)
                 end
+                if #experiments == 1 then
+                    experiments = experiments[1]
+                else
+                    experiments = function(original)
+                        for i=1,#experiments do
+                            local result = experiments[i](original)
+                            if result then
+                                return result
+                            end
+                        end
+                        return nil
+                    end
+                end
+
             else
                 experiments = false
             end
@@ -1068,14 +1081,12 @@ local expand ; do
                     end
                     -- can be optimized ....
                     if experiments then
-                        for i=1,#experiments do
-                            local result = experiments[i](original)
-                            if result then
-                                if trace_goodies then
-                                    report_goodies("experiment: %s => %s",original,result)
-                                end
-                                return result
+                        local result = experiments(original)
+                        if result then
+                            if trace_goodies then
+                                report_goodies("experiment: %s => %s",original,result)
                             end
+                            return result
                         end
                         return 3
                     end
@@ -1551,6 +1562,7 @@ else
     registered.null = {
         number   = 0,
         instance = new_language(0),
+        synonyms = { },
     }
 
 end

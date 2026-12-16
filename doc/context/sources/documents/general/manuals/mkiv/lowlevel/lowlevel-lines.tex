@@ -1,5 +1,12 @@
 % language=us runpath=texruns:manuals/lowlevel
 
+% author    : Hans Hagen (and others when mentioned below)
+% copyright : PRAGMA ADE & ConTeXt Development Team
+% license   : Creative Commons Attribution ShareAlike 4.0 International
+% origin    : the ConTeXt distribution
+% comment   : see mreadme.pdf for details
+% comment   : this also applies to embedded (typeset) files
+
 \environment lowlevel-style
 
 \startdocument
@@ -297,8 +304,9 @@ We also have these:
     will be applied.
 \stopitem
 \startitem
-    \type {\parpasses}: This primitive defined a set of sub passes that kick in
-    when the second pass is finished. This basically opens up the par builder. It
+    \type {\parpasses}: This primitive defines a set of sub passes that kick in
+    when the second pass is finished, or that replace the regular passes (see
+    next section). This basically opens up the par builder. It
     is still experimental and will be improved based upon user feedback. Although
     it is a side effect of improving the breaking of extensive mixes of math and
     text, it is also quite useful for text only (think novels).
@@ -333,8 +341,8 @@ In traditional \TEX\ these three actions are combined into one and the overhead
 is shared. In the split case the processing time gets distributed and in practice
 the last action is not the one that takes most time. This is why the mechanism
 that we discuss next has little impact on the run: calling the par builder a few
-times more seldom results in more runtime. This is why in we support so called
-sub passes between the second and third one.
+times more seldom results in more runtime. This is why we support so called
+sub passes, that either come after the second pass or replace the regular passes.
 
 Here is an example of a setup. We set a low tolerance for the first pass and second
 pass. We can do that because we don't  need to play safe nor need to compromise.
@@ -355,61 +363,81 @@ pass. We can do that because we don't  need to play safe nor need to compromise.
     threshold            0.025pt
     classes              \indecentparpassclasses
     tolerance            200
-    optional             1
+    linebreakoptional    1
     emergencystretch     .5\bodyfontsize
 \relax
 \linebreakpasses 1
 \stoptyping
 
 Because we want to retain performance we need to test efficiently if we really
-need the (here upto three) additional passes, so let's see how it is done. When a
-pass list is defined, and line break passes are enabled, the engine will check {\em after}
-the second pass if some more work is needed. For that it will do a quick analysis and
-calculate four values:
+need the (here upto three) additional passes, so let's see how it is done. What
+happens depends on the first section. A section has a criterion when it has a
+\typ {threshold}, \typ {demerits} or \typ {classes} key, other keys don't count.
+
+\startitemize
+\startitem
+    When the first section has no criterion, the regular passes are not done, so
+    there is no use for \type {\pretolerance}. The sections up to the first one
+    with a criterion take their place: each is tried only when the one before found
+    no solution, and the last of them is a final pass that always gives a
+    result, with overfull lines when needed. This is how the examples at the end
+    of this section work.
+\stopitem
+\startitem
+    When the first section has a criterion, as in the example above, the engine
+    starts with the regular first and second pass, using \type {\pretolerance}
+    and \type {\tolerance}. When the second pass gives a result, that one is
+    used and the sections are not looked at. When it fails, the second pass is
+    repeated as a final pass, and only then the criteria are looked at, starting
+    with the third section. The settings of the first two sections are not used,
+    so in the example above only the third section can matter.
+\stopitem
+\stopitemize
+
+After a final pass the engine does a quick analysis of the result and calculates
+four values:
 
 \startitemize[packed]
-\startitem overflow   : the maximum value found, this is something really bad. \stopitem
-\startitem underflow  : the maximum value found, this is something we can live with. \stopitem
-\startitem verdict    : what is the worst badness of lines in this paragraph. \stopitem
+\startitem overfull   : the maximum value found, this is something really bad. \stopitem
+\startitem underfull  : the maximum value found, this is something we can live with. \stopitem
+\startitem verdict    : the total demerits of the paragraph, clipped at 10000. \stopitem
 \startitem classified : what classes are assigned to lines, think looseness, decent and tight. \stopitem
 \stopitemize
 
-There are two cases where the engine will continue with the applying passes:
-there is an overflow or there is a verdict (max badness) larger than zero. When we
-tested this on some large documents we noticed that this is nearly always true,
-but by checking we save a few unnecessary passes.
-
 Next we test if a pass is really needed, and if not we check the next pass. When
-a pass is done, we pick up where we left, but we test for the overflow or badness
-every sub pass. The next checks make us run a pass:
+a pass is done, we pick up where we left, and the values are calculated again for
+the new result. The next checks make us run a pass:
 
 \startitemize[packed]
 \startitem overfull   exceeds  threshold \stopitem
-\startitem verdict    exceeds  badness   \stopitem
+\startitem verdict    exceeds  demerits  \stopitem
 \startitem classified overlaps classes   \stopitem
 \stopitemize
 
-Here \typ {threshold}, \typ {badness} and \typ {classes} are options in a pass
-section. Which test makes sense depends a bit on how \TEX\ sees the result.
-Internally \TEX\ uses numbers for its classification (0..5) but we map that onto
-a bitset because we want an overview:
+Here \typ {threshold}, \typ {demerits} and \typ {classes} are options in a pass
+section. Which test makes sense depends a bit on how \TEX\ sees the result. The
+\typ {demerits} test is seldom useful because longer paragraphs have larger
+demerits. Internally \TEX\ uses numbers for its classification (0..4 with the
+default five classes) but we map that onto a bitset because we want an overview:
 
-\starttabulate[|r|l|c|c|c|c|]
-\NC      \NC             \BC indecent \BC almostdecent \BC loose \BC tight \NC \NR
-\NC   1  \BC  veryloose  \NC    +     \NC      +       \NC   +   \NC       \NC \NR
-\NC   2  \BC  loose      \NC    +     \NC      +       \NC   +   \NC       \NC \NR
-\NC   4  \BC  semiloose  \NC    +     \NC              \NC   +   \NC       \NC \NR
-\NC   8  \BC  decent     \NC          \NC              \NC       \NC       \NC \NR
-\NC  16  \BC  semitight  \NC    +     \NC              \NC       \NC   +   \NC \NR
-\NC  32  \BC  tight      \NC    +     \NC      +       \NC       \NC   +   \NC \NR
+\starttabulate[|r|l|l|]
+\NC  1 \BC very loose \NC stretched, badness above 99 \NC \NR
+\NC  2 \BC loose      \NC stretched, badness 13 upto 99 \NC \NR
+\NC  4 \BC decent     \NC badness 12 or less \NC \NR
+\NC  8 \BC tight      \NC shrunk, badness 13 upto 99 \NC \NR
+\NC 16 \BC very tight \NC shrunk, badness above 99, also overfull lines \NC \NR
 \stoptabulate
 
-The semiloose and semitight values are something \LUAMETATEX. In \CONTEXT\ we
-have these four variants predefined as \typ {\indecentparpassclasses} and such.
+With \type {\fitnessclasses} one can have more classes, and in \CONTEXT\ the
+\type {granular} alignment option sets up nine of them. The predefined constants
+like \typ {\indecentparpassclasses}, \typ {\looseparpassclasses} and \typ
+{\tightparpassclasses} are meant for these nine classes, where 16 is decent. With
+the default five classes only \typ {\verylooseparpassclass} (1) means the same,
+so there you'd better use the numbers above.
 
 The sections in a par pass setup are separated by \type {next}. For testing
 purposes you can add \type {skip} and \type {quit}. The \type {threshold} tests
-against the overfull value, the \type {badness} against the verdict and \type
+against the overfull value, the \type {demerits} against the verdict and \type
 {classes} checks for overlap with encountered classes, the classification.
 
 You can specify an \typ {identifier} in the first segment that then will be used
@@ -417,21 +445,22 @@ in tracing but it is also passed to callbacks that relate to this feature.
 Discussing these callback is outside the scope fo this wrapup.
 
 You need to keep in mind that parameters are not reset to their original values
-between two subpasses of a paragraph.
-We have \typ {tolerance} and \typ {emergencystretch} which are handy for simple
-setups. When we start with a small tolerance we often need to bump that one. The
-stretch is likely a last resort. The usual demerits can be set too: \typ
-{doublehyphendemerits}, \typ {finalhyphendemerits} and \typ {adjdemerits}. We
-have \typ {extrahyphenpenalty} that gets added to the penalty in a discretionary.
-You can also set \typ {linepenalty} to a different value than it normally gets.
+between two subpasses of a paragraph. We have \typ {tolerance} and \typ
+{emergencystretch} which are handy for simple setups. When we start with a small
+tolerance we often need to bump that one. The stretch is likely a last resort.
+The usual demerits can be set too: \typ {doublehyphendemerits}, \typ
+{finalhyphendemerits} and \typ {adjdemerits}. We have \typ {extrahyphenpenalty}
+that gets added to the penalty in a discretionary. You can also set \typ
+{linepenalty} to a different value than it normally gets.
 
 The \typ {looseness} can be set but keep in mind that this only makes sense in
 very special cases. It's hard to be loose when there is not much stretch or shrink
-available. The \typ {linebreakcriterion} parameter can best be left untouched and is
+available. The \typ {fitnessclasses} parameter can best be left untouched and is
 mostly there for testing purposes.
 
-The \LUAMETATEX\ specific \typ {orphanpenalty} gets injected before the last word
-in a paragraph. High values can lead to overfull boxes but when used in text that
+The \LUAMETATEX\ specific \typ {orphanpenalties} get injected before the last
+words in a paragraph, so \typ {orphanpenalties 1 5000} puts a penalty before the
+last word. High values can lead to overfull boxes but when used in text that
 hyphenate well or with languages that have short words it might work out well.
 
 The next four parameters are related to expansion: \typ {adjustspacing}, \typ
@@ -466,14 +495,14 @@ When a font is not set up to use expansion, you can do something like this:
     threshold            0.025pt
     tolerance             250
     extrahyphenpenalty     50
-    orphanpenalty        5000
+    orphanpenalties      1 5000
   % font driven
   next ifadjustspacing
     threshold            0.025pt
     classes              \tightparpassclasses
     tolerance             300
     adjustspacing           3
-    orphanpenalty        5000
+    orphanpenalties      1 5000
   next ifadjustspacing
     threshold            0.025pt
     tolerance            350
@@ -481,7 +510,7 @@ When a font is not set up to use expansion, you can do something like this:
     adjustspacingstep       1
     adjustspacingshrink    20
     adjustspacingstretch   40
-    orphanpenalty        5000
+    orphanpenalties      1 5000
     emergencystretch     .25\bodyfontsize
   % otherwise, factors 1000
   next
@@ -492,7 +521,7 @@ When a font is not set up to use expansion, you can do something like this:
     adjustspacingstep       1
     adjustspacingshrink    10
     adjustspacingstretch   15
-    orphanpenalty        5000
+    orphanpenalties      1 5000
   next
     threshold            0.025pt
     tolerance             350
@@ -500,13 +529,13 @@ When a font is not set up to use expansion, you can do something like this:
     adjustspacingstep       1
     adjustspacingshrink    20
     adjustspacingstretch   40
-    orphanpenalty        5000
+    orphanpenalties      1 5000
     emergencystretch     .25\bodyfontsize
   % whatever
   next
     threshold            0.025pt
     tolerance            3000
-    orphanpenalty        5000
+    orphanpenalties      1 5000
     emergencystretch     .25\bodyfontsize
 \relax
 \stoptyping
@@ -533,6 +562,148 @@ set the pass parameter \typ {linebreakoptional} to~0 it will be skipped. There
 can be multiple optional words with different numbers. The numbers are actually
 bits in a bit set so plenty is possible. However, normally these two values are
 enough, if used at all.
+
+\startsectionlevel[title=Simple examples]
+
+{\em At some point (end 2026) Keith started working on a application to typeset
+novels from docx documents properly. He did that with the help of Claude and when
+identifying and fine-tuning parpasses it became clear that the manual had to be
+updated to the more final features. We actually brought back badness as criterion
+(we had removed it) and eventually asked Claude to come up with the examples
+below. This was done partly as proof that the manual is kind of okay, but also
+because the manual has to match the source code.}
+
+The following setups start with sections without a criterion, so these replace
+the regular passes and the criteria that follow are checked for every paragraph.
+A setup is enabled with \typ {\linebreakpasses 1} and with \typ {\tracingpasses
+1} you can see what passes are done. Hyphenation is off until a section says
+\typ {hyphenation 1} (unless \type {\hyphenationmode} has the force check bit
+set) and, like all settings, it carries over to the next sections.
+
+The first one just makes the regular passes explicit:
+
+\starttyping
+\parpasses 2
+    tolerance    100
+    hyphenation    0
+  next
+    tolerance    200
+    hyphenation    1
+\relax
+\stoptyping
+
+\startitemize[n]
+\startitem
+    The paragraph is broken with tolerance 100 and without hyphenation. When all
+    lines get a badness of at most 100, we're done.
+\stopitem
+\startitem
+    Otherwise it is broken again with tolerance 200, now with hyphenation. This
+    is the last section without a criterion, so it is a final pass: it always
+    gives a result, with overfull lines when needed.
+\stopitem
+\stopitemize
+
+This is what \TEX\ does with a \type {\pretolerance} of 100 and a \type
+{\tolerance} of 200 and no emergency stretch. The \typ {hyphenation 0} is not
+needed in \CONTEXT\ but makes the setup independent of the hyphenation mode;
+without the \typ {hyphenation 1} nothing would be hyphenated.
+
+The second one adds an emergency pass that is only done when needed:
+
+\starttyping
+\parpasses 3
+    tolerance          100
+    hyphenation          0
+  next
+    tolerance          200
+    hyphenation          1
+  next
+    threshold            0.025pt
+    tolerance          400
+    emergencystretch     .25\bodyfontsize
+\relax
+\stoptyping
+
+\startitemize[n]
+\startitem
+    As before: tolerance 100 without hyphenation.
+\stopitem
+\startitem
+    As before: tolerance 200 with hyphenation, and again this is a final pass
+    because the next section has a criterion.
+\stopitem
+\startitem
+    Only when a line of that result sticks out more than 0.025pt, the paragraph
+    is broken again with tolerance 400 and some emergency stretch. Hyphenation
+    stays on because it carries over. This is the last section, so it always
+    gives a result.
+\stopitem
+\stopitemize
+
+The third one tries expansion before it falls back on emergency stretch:
+
+\starttyping
+\parpasses 3
+    tolerance            200
+    hyphenation            1
+  next
+    threshold              0.025pt
+    adjustspacing          3
+    adjustspacingstep      1
+    adjustspacingshrink   20
+    adjustspacingstretch  40
+  next
+    threshold              0.025pt
+    tolerance            400
+    emergencystretch       .25\bodyfontsize
+\relax
+\stoptyping
+
+\startitemize[n]
+\startitem
+    Tolerance 200 with hyphenation. This is the only section without a
+    criterion, so it is the final pass.
+\stopitem
+\startitem
+    When a line of that result sticks out, the paragraph is broken again with
+    expansion, also for fonts that are not set up for it (see above). The
+    tolerance stays at 200.
+\stopitem
+\startitem
+    When a line still sticks out, the last pass uses tolerance 400 and emergency
+    stretch. The expansion of the second pass is still active, because settings
+    are not reset.
+\stopitem
+\stopitemize
+
+The fourth one does something about very loose lines:
+
+\starttyping
+\parpasses 2
+    tolerance              200
+    hyphenation              1
+  next
+    classes                  1
+    adjustspacing            3
+    adjustspacingstep        1
+    adjustspacingshrink     20
+    adjustspacingstretch    40
+\relax
+\stoptyping
+
+\startitemize[n]
+\startitem
+    Tolerance 200 with hyphenation, the final pass.
+\stopitem
+\startitem
+    Only when that result has a very loose line (class 1, a badness above 99)
+    the paragraph is broken again with expansion, which can get rid of such
+    lines. In \CONTEXT\ you can say \typ {\verylooseparpassclass} instead of 1.
+\stopitem
+\stopitemize
+
+\stopsectionlevel
 
 \stopsectionlevel
 

@@ -77,7 +77,7 @@ function file.needsupdating(oldname,newname,threshold) -- size modification acce
     end
 end
 
-file.needs_updating = file.needsupdating
+-- file.needs_updating = file.needsupdating
 
 function file.syncmtimes(oldname,newname)
     local oldtime = modification(oldname)

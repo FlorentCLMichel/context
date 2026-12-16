@@ -236,19 +236,20 @@ static void fontlib_aux_store_math_kerns(lua_State *L, int index, charinfo *co, 
 
 static int fontlib_gettextcharacterfields(lua_State *L)
 {
-    lua_createtable(L, 12, 0);
-    lua_push_key_at_index(L, tag,              1);
-    lua_push_key_at_index(L, callback,         2);
-    lua_push_key_at_index(L, width,            3);
-    lua_push_key_at_index(L, height,           4);
-    lua_push_key_at_index(L, depth,            5);
-    lua_push_key_at_index(L, italic,           6);
-    lua_push_key_at_index(L, expansion,        7);
-    lua_push_key_at_index(L, compression,      8);
-    lua_push_key_at_index(L, leftprotrusion,   9);
-    lua_push_key_at_index(L, rightprotrusion, 10);
-    lua_push_key_at_index(L, kerns,           11); /* table */   
-    lua_push_key_at_index(L, ligatures,       12); /* table */   
+    lua_createtable(L, 13, 0);
+    lua_push_key_at_index(L, tag,                1);
+    lua_push_key_at_index(L, callback,           2);
+    lua_push_key_at_index(L, width,              3);
+    lua_push_key_at_index(L, height,             4);
+    lua_push_key_at_index(L, depth,              5);
+    lua_push_key_at_index(L, italic,             6);
+    lua_push_key_at_index(L, expansion,          7);
+    lua_push_key_at_index(L, compression,        8);
+    lua_push_key_at_index(L, leftprotrusion,     9);
+    lua_push_key_at_index(L, rightprotrusion,   10);
+    lua_push_key_at_index(L, kerns,             11); /* table */   
+    lua_push_key_at_index(L, ligatures,         12); /* table */   
+    lua_push_key_at_index(L, hangingprotrusion, 13);
     return 1;
 }
 
@@ -317,6 +318,13 @@ static void fontlib_aux_font_char_from_lua(lua_State *L, halfword f, int i, int 
         if (target) { 
             set_font_text_control(f, text_control_right_protrusion);
             set_charinfo_rightprotrusion(co, target);
+        }
+        set_numeric_field_by_index(target, hangingprotrusion, 0); /* bitset: 1 permits left full, 2 right full */
+        if (target & 1) {
+            set_charinfo_tag(co, protrusion_left_full_tag);
+        }
+        if (target & 2) {
+            set_charinfo_tag(co, protrusion_right_full_tag);
         }
         if (has_math) {
             const char *starget;
@@ -576,7 +584,7 @@ static void fontlib_aux_font_char_from_lua(lua_State *L, halfword f, int i, int 
 
 static int fontlib_getfontfields(lua_State *L)
 {
-    lua_createtable(L, 21, 0);
+    lua_createtable(L, 22, 0);
     lua_push_key_at_index(L, name,                 1);
     lua_push_key_at_index(L, designsize,           2);
     lua_push_key_at_index(L, size,                 3);
@@ -598,6 +606,7 @@ static int fontlib_getfontfields(lua_State *L)
     lua_push_key_at_index(L, characters,          19);
     lua_push_key_at_index(L, parameters,          20);
     lua_push_key_at_index(L, MathConstants,       21);
+    lua_push_key_at_index(L, usedesignsizes,      22);
     return 1;
 }
 
@@ -623,6 +632,8 @@ static int lmt_font_from_lua(lua_State *L, int f)
         set_font_mathcontrol(f, j);
         set_numeric_field_by_index(j, textcontrol, 0);
         set_font_textcontrol(f, j);
+        set_boolean_field_by_index(j, usedesignsizes, 0);
+        set_font_use_design_sizes(f, j);
         /* */
         set_numeric_field_by_index(j, textscale, 0);
         set_font_textsize(f, j);
@@ -826,6 +837,13 @@ static void lmt_quality_from_lua(lua_State *L, int f)
                             set_font_text_control(f, text_control_right_protrusion);
                             set_charinfo_rightprotrusion(co, target);
                         }
+                        set_numeric_field_by_index(target, hangingprotrusion, 0); /* bitset: 1 permits left full, 2 right full */
+                        if (target & 1) {
+                            set_charinfo_tag(co, protrusion_left_full_tag);
+                        }
+                        if (target & 2) {
+                            set_charinfo_tag(co, protrusion_right_full_tag);
+                        }
                         set_charinfo_tag(co, protrusion_tag);
                     }
                 }
@@ -846,15 +864,63 @@ static void lmt_quality_from_lua(lua_State *L, int f)
 
 static int fontlib_current(lua_State *L)
 {
-    int i = lmt_optinteger(L, 1, 0);
-    if (i > 0) {
-        if lmt_likely(tex_is_valid_font(i)) {
-            tex_set_cur_font(0, i);
+    if (lua_type(L, 1) == LUA_TNUMBER) {
+        int fnt = lmt_tointeger(L, 1);
+        if (fnt > 0) {
+            if lmt_likely(tex_is_valid_font(fnt)) {
+                tex_set_cur_font(0, fnt);
+            } else {
+                luaL_error(L, "expected a valid font id");
+            }
         } else {
-            luaL_error(L, "expected a valid font id");
+            /* silenty recover */
         }
     }
     lua_pushinteger(L, cur_font_par);
+    return 1;
+}
+
+static int fontlib_currentfamily(lua_State *L)
+{
+    if (lua_type(L, 1) == LUA_TNUMBER) {
+        int fam = lmt_tointeger(L, 1);
+        if lmt_likely(fam_par_in_range(fam)) {
+            update_tex_family(0, fam);
+        } else {
+            luaL_error(L, "expected a valid family id");
+        }
+    }
+    lua_pushinteger(L, cur_fam_par);
+    return 1;
+}
+
+static int fontlib_currentfamilyfont(lua_State *L)
+{
+    int fam = lmt_optinteger(L, 1, 0);
+    if lmt_likely(fam_par_in_range(fam)) {
+        int siz = lmt_tointeger(L, 2);
+        switch (siz) {
+            case text_size:
+            case script_size:
+            case script_script_size:
+                if (lua_type(L, 3) == LUA_TNUMBER) {
+                    int fnt = lmt_tointeger(L, 3);
+                    if lmt_likely(tex_is_valid_font(fnt)) {
+                        tex_def_fam_fnt(fam, siz, fnt, 0);
+                    } else {
+                        luaL_error(L, "expected a valid font id");
+                    }
+                }
+                lua_pushinteger(L, tex_fam_fnt(fam, siz));
+                return 1;
+            default:
+                luaL_error(L, "expected a valid math size");
+                break;
+        }
+    } else {
+        luaL_error(L, "expected a valid family id");
+    }
+    lua_pushnil(L);
     return 1;
 }
 
@@ -918,7 +984,7 @@ static int fontlib_addquality(lua_State *L)
 static int fontlib_define(lua_State *L)
 {
     if (lua_type(L, 1) == LUA_TTABLE) {
-        int i = lmt_optinteger(L, 2, 0);
+        int i     = lmt_optinteger(L, 2, 0);
         int reset = i != 0;
         if lmt_likely(! i) {
             i = tex_new_font();
@@ -945,17 +1011,17 @@ static int fontlib_define(lua_State *L)
 static int fontlib_id(lua_State *L)
 {
     if lmt_likely(lua_type(L, 1) == LUA_TSTRING) {
-        size_t l;
-        const char *s = lua_tolstring(L, 1, &l);
-        int cs = tex_string_locate_only(s, l);
-        int f = -1;
+        size_t      l;
+        const char *s  = lua_tolstring(L, 1, &l);
+        int         cs = tex_string_locate_only(s, l);
+        int         f  = -1;
         if lmt_unlikely(cs == undefined_control_sequence || cs == undefined_cs_cmd || eq_type(cs) != set_font_cmd) {
-            lua_pushliteral(L, "not a valid font csname");
+            return luaL_error(L, "expected a valid font csname string as argument");
         } else {
             f = eq_value(cs);
+            lua_pushinteger(L, f);
+            return 1;
         }
-        lua_pushinteger(L, f);
-        return 1;
     } else {
         return luaL_error(L, "expected font csname string as argument");
     }
@@ -972,7 +1038,7 @@ static int fontlib_id(lua_State *L)
 static int fontlib_nextid(lua_State *L)
 {
     int keep = lua_toboolean(L, 1);
-    int id = tex_new_font();
+    int id   = tex_new_font();
     lua_pushinteger(L, id);
     if (! keep) {
         tex_delete_font(id);
@@ -1099,6 +1165,8 @@ static int fontlib_yscaled(lua_State *L)
 
 static const struct luaL_Reg fontlib_function_list[] = {
     { "current",                fontlib_current                },
+    { "currentfamily",          fontlib_currentfamily          },
+    { "currentfamilyfont",      fontlib_currentfamilyfont      },
     { "max",                    fontlib_max                    },
     { "setfont",                fontlib_setfont                },
     { "addcharacters",          fontlib_addcharacters          },

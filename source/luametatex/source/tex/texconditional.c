@@ -173,7 +173,7 @@ static int tex_aux_pass_text_x(int tracing_ifs, int tracing_commands)
                 case or_unless_code:
                     if (level == 0) {
                         int unless = cur_chr == or_unless_code;
-                        if (tracing_commands > 1) {
+                        if lmt_unlikely(tracing_commands > 1) {
                             tex_print_format(unless ? "%<%l{orunless}%>" : "%<%l{orelse}%>");
                         } else if (tracing_ifs) {
                             tex_show_cmd_chr(cur_cmd, cur_chr);
@@ -362,7 +362,8 @@ static void tex_aux_push_condition_stack(int code, int unless)
             stack_size = lmt_condition_state.stack_max + 1;
         }
         {
-            condition_state *stack = lmt_memory_realloc(lmt_condition_state.stack, stack_size * sizeof(condition_state));
+         // condition_state *stack = lmt_memory_realloc(lmt_condition_state.stack, stack_size * sizeof(condition_state));
+            condition_state *stack = aux_reallocate_array(lmt_condition_state.stack, sizeof(condition_state), stack_size, 1);
             if lmt_unlikely(! stack) {
                 tex_overflow_error("conditionals", stack_size);
                 return;
@@ -2067,7 +2068,8 @@ void tex_initialize_conditionals(void)
 {
     if (! lmt_condition_state.stack) {
         int stack_size = lmt_condition_state.stack_step;
-        condition_state *stack = lmt_memory_malloc(stack_size * sizeof(condition_state));
+     // condition_state *stack = lmt_memory_malloc(stack_size * sizeof(condition_state));
+        condition_state *stack = aux_allocate_array(sizeof(condition_state), stack_size, 1);
         if lmt_likely(stack) {
             lmt_condition_state.stack = stack;
             lmt_condition_state.stack_size = stack_size;
@@ -2080,7 +2082,8 @@ void tex_initialize_conditionals(void)
 void tex_cleanup_conditionals(void)
 {
     if (lmt_condition_state.stack) {
-        lmt_memory_free(lmt_condition_state.stack);
+     // lmt_memory_free(lmt_condition_state.stack);
+        aux_deallocate_array(lmt_condition_state.stack);
         lmt_condition_state.stack = NULL;
     }
 }

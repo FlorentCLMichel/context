@@ -1,5 +1,12 @@
 % language=us runpath=texruns:manuals/luametafun
 
+% author    : Hans Hagen (and others when mentioned below)
+% copyright : PRAGMA ADE & ConTeXt Development Team
+% license   : Creative Commons Attribution ShareAlike 4.0 International
+% origin    : the ConTeXt distribution
+% comment   : see mreadme.pdf for details
+% comment   : this also applies to embedded (typeset) files
+
 \environment luametafun-style
 
 \startcomponent luametafun-bytemaps
@@ -1072,6 +1079,21 @@ and \type {factor}.
 \startplacefigure[reference=fig:bytemap:filter:2,title={Sharpening a color \JPEG\ image.}]
     \getbuffer
 \stopplacefigure
+
+Here we use a \JPEG\ image turned bytemap but to some extent you can also do this
+with \TIFF\ images, where we support some basic gray scale and \RGB\ images,
+optionally compressed with \type {G4}, \type {LZW}, \type {ZIP} and \type
+{packbits}. Think:
+
+\starttyping[option=MP]
+triplet bm ; bm := loadbytemapfromfile(5, "demo_lzw.tif") ;
+triplet bm ; bm := loadbytemapfromfile(6, "demo_zip.tif") ;
+triplet bm ; bm := loadbytemapfromfile(7, "demo_packbits.tif") ;
+
+draw bytemap 5 xsized 60mm ;
+draw bytemap 6 xsized 60mm xshifted 70mm ;
+draw bytemap 7 xsized 60mm xshifted 140mm ;
+\stoptyping
 
 In \type {mlib-bmp.lmt} we predefine some filters:
 

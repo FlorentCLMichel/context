@@ -33,7 +33,7 @@ return {
                    },
                },
                presets.fallbacks            { },
-               presets.moveitalics          { correct = true },
+               presets.moveitalics          { correct = true, corners = "balanced", pairs = true },
                presets.moveitalics          { correct = true, letters = true },
                presets.moveintegrals        { },
                presets.wipeitalics          { },

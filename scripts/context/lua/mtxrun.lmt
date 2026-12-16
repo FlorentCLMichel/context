@@ -3643,7 +3643,7 @@ do -- create closure to overcome 200 locals limit
 
 package.loaded["l-dir"] = package.loaded["l-dir"] or true
 
--- original size: 20513, stripped down to: 8236
+-- original size: 20562, stripped down to: 8236
 
 if not modules then modules={} end modules ['l-dir']={
  version=1.001,
@@ -5865,7 +5865,7 @@ do -- create closure to overcome 200 locals limit
 
 package.loaded["util-tab"] = package.loaded["util-tab"] or true
 
--- original size: 25811, stripped down to: 7017
+-- original size: 26234, stripped down to: 7293
 
 if not modules then modules={} end modules ['util-tab']={
  version=1.001,
@@ -6128,26 +6128,37 @@ function table.deserialize(str)
  end
  return code
 end
-function table.load(filename,loader)
- if filename then
-  local t=(loader or io.loaddata)(filename)
-  if t and t~="" then
-   local t=utftoeight(t)
-   t=load(t)
-   if type(t)=="function" then
-    t=t()
-    if type(t)=="table" then
-     return t
+do
+ local filesuffix=file.suffix
+ local serialize=table.serialize
+ local savedata=io.savedata
+ local loaddata=io.loaddata
+ local compress=xzip.compress
+ local decompress=xzip.decompress
+ function table.load(filename,loader)
+  if filename then
+   local t=(loader or loaddata)(filename)
+   if t and t~="" then
+    if filesuffix(filename)=="lgz" then
+     t=decompress(t)
+    end
+    local t=utftoeight(t)
+    t=load(t)
+    if type(t)=="function" then
+     t=t()
+     if type(t)=="table" then
+      return t
+     end
     end
    end
   end
  end
-end
-do
- local serialize=table.serialize
- local savedata=io.savedata
  function table.save(filename,t,n)
-  savedata(filename,serialize(t,n==nil and true or n))
+  local t=serialize(t,n==nil and true or n)
+  if filesuffix(filename)=="lgz" then
+   t=compress(t)
+  end
+  savedata(filename,t)
  end
  table.tofile=table.save
 end
@@ -6799,7 +6810,7 @@ do -- create closure to overcome 200 locals limit
 
 package.loaded["util-prs"] = package.loaded["util-prs"] or true
 
--- original size: 28615, stripped down to: 17548
+-- original size: 28618, stripped down to: 17551
 
 if not modules then modules={} end modules ['util-prs']={
  version=1.001,
@@ -6899,7 +6910,7 @@ function parsers.settings_to_hash(str,existing)
    for k,v in next,str do
     existing[k]=v
    end
-   return exiting
+   return existing
   else
    return str
   end
@@ -6928,7 +6939,7 @@ function parsers.settings_to_hash_tolerant(str,existing)
    for k,v in next,str do
     existing[k]=v
    end
-   return exiting
+   return existing
   else
    return str
   end
@@ -6946,7 +6957,7 @@ function parsers.settings_to_hash_strict(str,existing)
    for k,v in next,str do
     existing[k]=v
    end
-   return exiting
+   return existing
   else
    return str
   end
@@ -9113,7 +9124,7 @@ do -- create closure to overcome 200 locals limit
 
 package.loaded["util-lua"] = package.loaded["util-lua"] or true
 
--- original size: 6074, stripped down to: 4582
+-- original size: 6071, stripped down to: 4579
 
 if not modules then modules={} end modules ['util-lua']={
  version=1.001,
@@ -9158,7 +9169,7 @@ local function stupidcompile(luafile,lucfile,strip)
  local code=io.loaddata(luafile)
  if code and code~="" then
   local strip=strip and luautilities.stripcode or luautilities.alwaysstripcode
-  code=load(code,stripped and "=stripped" or nil)
+  code=load(code,strip and "=stripped" or nil)
   if code then
    code=dump(code,strip)
    if code and code~="" then
@@ -9673,7 +9684,7 @@ do -- create closure to overcome 200 locals limit
 
 package.loaded["util-tpl"] = package.loaded["util-tpl"] or true
 
--- original size: 7708, stripped down to: 4212
+-- original size: 7943, stripped down to: 4273
 
 if not modules then modules={} end modules ['util-tpl']={
  version=1.001,
@@ -9687,10 +9698,11 @@ local templates=utilities.templates
 local trace_template=false  trackers.register("templates.trace",function(v) trace_template=v end)
 local report_template=logs.reporter("template")
 local tostring,next=tostring,next
-local format,sub,byte=string.format,string.sub,string.byte
+local sub,byte=string.sub,string.byte
 local P,C,R,Cs,Cc,Carg,lpegmatch,lpegpatterns=lpeg.P,lpeg.C,lpeg.R,lpeg.Cs,lpeg.Cc,lpeg.Carg,lpeg.match,lpeg.patterns
-local formatters=string.formatters
-local replacer
+local formatting=string.formatting
+local formatted=string.formatted
+local p_replacer
 local function replacekey(k,t,how,recursive)
  local v=t[k]
  if not v then
@@ -9704,7 +9716,7 @@ local function replacekey(k,t,how,recursive)
    report_template("setting key %a to value %a",k,v)
   end
   if recursive then
-   return lpegmatch(replacer,v,1,t,how,recursive)
+   return lpegmatch(p_replacer,v,1,t,how,recursive)
   else
    return v
   end
@@ -9730,7 +9742,7 @@ local escapers={
 }
 local quotedescapers={
  lua=function(s)
-  return format("%q",s)
+  return formatted("%q",s)
  end,
  sql=function(s)
   return lpegmatch(sqlquoted,s)
@@ -9756,11 +9768,11 @@ local function replacekeyquoted(s,t,how,recurse)
 end
 local function replaceoptional(l,m,r,t,how,recurse)
  local v=t[l]
- return v and v~="" and lpegmatch(replacer,r,1,t,how or "lua",recurse or false) or ""
+ return v and v~="" and lpegmatch(p_replacer,r,1,t,how or "lua",recurse or false) or ""
 end
 local function replaceformatted(l,m,r,t,how,recurse)
  local v=t[r]
- return v and formatters[l](v)
+ return v and formatted(l,v)
 end
 local single=P("%")  
 local double=P("%%") 
@@ -9780,17 +9792,17 @@ local norformatted=P(":")/""
 local noloptional=P("%?")/''
 local noroptional=P("?%")/''
 local nomoptional=P(":")/''
-local args=Carg(1)*Carg(2)*Carg(3)
-local key=nosingle*((C((1-nosingle)^1)*args)/replacekey)*nosingle
-local quoted=nolquotedq*((C((1-norquotedq)^1)*args)/replacekeyquoted)*norquotedq
-local unquoted=nolquoted*((C((1-norquoted)^1)*args)/replacekeyunquoted)*norquoted
-local optional=noloptional*((C((1-nomoptional)^1)*nomoptional*C((1-noroptional)^1)*args)/replaceoptional)*noroptional
-local formatted=nosingle*((Cs(nolformatted*(1-norformatted )^1)*norformatted*C((1-nosingle)^1)*args)/replaceformatted)*nosingle
-local any=P(1)
-   replacer=Cs((unquoted+quoted+formatted+escape+optional+key+any)^0)
+local p_args=Carg(1)*Carg(2)*Carg(3)
+local p_key=nosingle*((C((1-nosingle)^1)*p_args)/replacekey)*nosingle
+local p_quoted=nolquotedq*((C((1-norquotedq)^1)*p_args)/replacekeyquoted)*norquotedq
+local p_unquoted=nolquoted*((C((1-norquoted)^1)*p_args)/replacekeyunquoted)*norquoted
+local p_optional=noloptional*((C((1-nomoptional)^1)*nomoptional*C((1-noroptional)^1)*p_args)/replaceoptional)*noroptional
+local p_formatted=nosingle*((Cs(nolformatted*(1-norformatted )^1)*norformatted*C((1-nosingle)^1)*p_args)/replaceformatted)*nosingle
+local p_any=P(1)
+   p_replacer=Cs((p_unquoted+p_quoted+p_formatted+escape+p_optional+p_key+p_any)^0)
 local function replace(str,mapping,how,recurse)
  if mapping and str then
-  return lpegmatch(replacer,str,1,mapping,how or "lua",recurse or false) or str
+  return lpegmatch(p_replacer,str,1,mapping,how or "lua",recurse or false) or str
  else
   return str
  end
@@ -9798,7 +9810,7 @@ end
 templates.replace=replace
 function templates.replacer(str,how,recurse) 
  return function(mapping)
-  return lpegmatch(replacer,str,1,mapping,how or "lua",recurse or false) or str
+  return lpegmatch(p_replacer,str,1,mapping,how or "lua",recurse or false) or str
  end
 end
 function templates.load(filename,mapping,how,recurse)
@@ -10652,7 +10664,7 @@ do -- create closure to overcome 200 locals limit
 
 package.loaded["util-zip"] = package.loaded["util-zip"] or true
 
--- original size: 29637, stripped down to: 16571
+-- original size: 29643, stripped down to: 16577
 
 if not modules then modules={} end modules ['util-zip']={
  version=1.001,
@@ -10699,7 +10711,7 @@ local openzipfile,closezipfile,unzipfile,foundzipfile,getziphash,getziplist  do
   }
  end
  local function update(handle,data)
-  position=data.offset
+  local position=data.offset
   setposition(handle,position)
   local signature=readstring(handle,4)
   if signature=="PK\3\4" then
@@ -11838,7 +11850,7 @@ do -- create closure to overcome 200 locals limit
 
 package.loaded["lxml-tab"] = package.loaded["lxml-tab"] or true
 
--- original size: 62856, stripped down to: 36566
+-- original size: 63031, stripped down to: 36596
 
 if not modules then modules={} end modules ['lxml-tab']={
  version=1.001,
@@ -12707,12 +12719,12 @@ local function install(spacenewline,spacing,anything)
   preamble=utfbom^0*instruction^0*(doctype+comment+instruction)^0,
  }
  local grammar_parsed_text_two=P { "followup",
-  followup=V("parent")*trailer,
+  followup=(V("parent")+emptyelement)*trailer,
   parent=beginelement*V("children")^0*endelement,
   children=parsedtext+V("parent")+emptyelement+comment+cdata+instruction+parsedcrap,
  }
  local grammar_unparsed_text=P { "preamble",
-  preamble=utfbom^0*instruction^0*(doctype+comment+instruction)^0*V("parent")*trailer,
+  preamble=utfbom^0*instruction^0*(doctype+comment+instruction)^0*(V("parent")+emptyelement)*trailer,
   parent=beginelement*V("children")^0*endelement,
   children=unparsedtext+V("parent")+emptyelement+comment+cdata+instruction+unparsedcrap,
  }
@@ -20014,7 +20026,7 @@ do -- create closure to overcome 200 locals limit
 
 package.loaded["data-zip"] = package.loaded["data-zip"] or true
 
--- original size: 10789, stripped down to: 7951
+-- original size: 10036, stripped down to: 7407
 
 if not modules then modules={} end modules ['data-zip']={
  version=1.001,
@@ -20035,69 +20047,37 @@ local starttiming=resolvers.starttiming
 local extendtexmf=resolvers.extendtexmfvariable
 local stoptiming=resolvers.stoptiming
 local urlquery=url.query
+local ipairs=ipairs 
+local zipfiles=utilities.zipfiles
+local openzip=zipfiles.open
+local closezip=zipfiles.close
+local validfile=zipfiles.found
+local wholefile=zipfiles.unzip
+local listzip=zipfiles.list
+local traversezip=function(zfile) return ipairs(listzip(zfile)) end
 zip=zip or {}
 local zip=zip
 local archives=zip.archives or {}
 zip.archives=archives
 local registeredfiles=zip.registeredfiles or {}
 zip.registeredfiles=registeredfiles
-local zipfiles=utilities.zipfiles
-local openzip,closezip,validfile,wholefile,filehandle,traversezip
-if zipfiles then
- local ipairs=ipairs
- openzip=zipfiles.open
- closezip=zipfiles.close
- validfile=zipfiles.found
- wholefile=zipfiles.unzip
- local listzip=zipfiles.list
- traversezip=function(zfile)
-  return ipairs(listzip(zfile))
+local streams=utilities.streams
+local openstream=streams.openstring
+local readstring=streams.readstring
+local streamsize=streams.size
+local setmetatableindex=table.setmetatableindex
+local metatable={ 
+ close=streams.close,
+ read=function(stream,n)
+  readstring(stream,n=="*a" and streamsize(stream) or n) 
  end
- local streams=utilities.streams
- local openstream=streams.open
- local readstring=streams.readstring
- local streamsize=streams.size
- local metatable={ 
-  close=streams.close,
-  read=function(stream,n)
-   readstring(stream,n=="*a" and streamsize(stream) or n) 
-  end
- }
- filehandle=function(zfile,queryname)
-  local data=wholefile(zfile,queryname)
-  if data then
-   local stream=openstream(data)
-   if stream then
-    return setmetatableindex(stream,metatable)
-   end
-  end
- end
-else
- openzip=zip.open
- closezip=zip.close
- validfile=function(zfile,queryname)
-  local dfile=zfile:open(queryname)
-  if dfile then
-   dfile:close()
-   return true
-  end
-  return false
- end
- traversezip=function(zfile)
-  return z:files()
- end
- wholefile=function(zfile,queryname)
-  local dfile=zfile:open(queryname)
-  if dfile then
-   local s=dfile:read("*all")
-   dfile:close()
-   return s
-  end
- end
- filehandle=function(zfile,queryname)
-  local dfile=zfile:open(queryname)
-  if dfile then
-   return dfile
+}
+local filehandle=function(zfile,queryname)
+ local data=wholefile(zfile,queryname)
+ if data then
+  local stream=openstream(data)
+  if stream then
+   return setmetatableindex(stream,metatable)
   end
  end
 end
@@ -20589,7 +20569,7 @@ do -- create closure to overcome 200 locals limit
 
 package.loaded["luat-sbx"] = package.loaded["luat-sbx"] or true
 
--- original size: 7560, stripped down to: 5326
+-- original size: 8414, stripped down to: 6027
 
 if not modules then modules={} end modules ['luat-sbx']={
  version=1.001,
@@ -20603,6 +20583,10 @@ local find=string.find
 local targets=security.gettargets()
 local actions=security.getactions()
 local setchecker=security.setchecker
+local targets=table.swapped(targets,targets)
+local lpegmatch=lpeg.match
+local topattern=lpeg.utfchartabletopattern
+local toarray=utilities.parsers.settingstoarray
 local trace=trackers.enable("sandbox.trace",function(v) trace=v end)
 local report=logs.reporter("security")
 local execution_mode  directives.register("system.executionmode",function(v) execution_mode=v end)
@@ -20610,17 +20594,22 @@ local execution_list  directives.register("system.executionlist",function(v) exe
 local root_list    directives.register("system.rootlist",function(v) root_list=v end)
 local library_mode directives.register("system.librarymode",function(v) library_mode=v end)
 local library_list directives.register("system.librarylist",function(v) library_list=v end)
-local lpegmatch=lpeg.match
-local topattern=lpeg.utfchartabletopattern
-local settingstoarray=utilities.parsers.settingstoarray
+local readable <const> =targets.readable
+local writable <const> =targets.writable
+local executable <const> =targets.executable
+local library <const> =targets.library
+local loadable <const> =targets.loadable
+local launchable <const> =targets.launchable
+local client <const> =targets.client
+local environment <const> =targets.environment
 sandbox=sandbox or {}
 local initializers={}
 do
  local cleanedpathlist=resolvers.cleanedpathlist
  local expandname=dir.expandname
  local pathpart=file.pathpart
- local readable={}
- local writable={}
+ local readables={}
+ local writables={}
  function initializers.files()
   local function register(str,target)
    local trees=cleanedpathlist(str)
@@ -20629,14 +20618,14 @@ do
    end
   end
   local selfdir=expandname(".")
-  readable[1]=selfdir
-  writable[1]=selfdir
-  register("TEXINPUTS",readable)
-  register("MPINPUTS",readable)
-  register("TEXMF",readable)
-  local rp=topattern(readable)
-  local wp=topattern(writable)
-  setchecker(1,function(s,action) 
+  readables[1]=selfdir
+  writables[1]=selfdir
+  register("TEXINPUTS",readables)
+  register("MPINPUTS",readables)
+  register("TEXMF",readables)
+  local rp=topattern(readables)
+  local wp=topattern(writables)
+  setchecker(readable,function(s,action)
    local path=pathpart(s)
    local okay=path=="" or lpegmatch(rp,path)
    if trace then
@@ -20646,7 +20635,7 @@ do
    end
    return okay
   end)
-  setchecker(2,function(s,action) 
+  setchecker(writable,function(s,action)
    local path=pathpart(s)
    local okay=path=="" or lpegmatch(wp,path)
    if trace then
@@ -20656,9 +20645,18 @@ do
    end
    return okay
   end)
-  setchecker(5,function(s,action) 
+  setchecker(loadable,function(s,action)
    local path=pathpart(s)
    local okay=path=="" or lpegmatch(rp,path)
+   if trace then
+    report("%s %s : %s",okay and "+" or "-",actions[action],s)
+   elseif not okay then
+    report("%s : rejecting %a",actions[action],s)
+   end
+   return okay
+  end)
+  setchecker(environment,function(s,action)
+   local okay=false
    if trace then
     report("%s %s : %s",okay and "+" or "-",actions[action],s)
    elseif not okay then
@@ -20676,15 +20674,15 @@ do
  end
  function initializers.binaries()
   if execution_mode=="none" then
-   setchecker(3,block)
+   setchecker(executable,block)
    disablerunners()
   elseif execution_mode=="list" then
    if type(execution_list)=="string" then
-    execution_list=settingstoarray(execution_list)
+    execution_list=toarray(execution_list)
    end
    if type(execution_list)=="table" then
     local ep=topattern(execution_list)
-    setchecker(3,function(s,action) 
+    setchecker(executable,function(s,action)
      local okay=lpegmatch(ep,s)
      if trace then
       report("%s %s : %s",okay and "+" or "-",actions[action],s)
@@ -20698,15 +20696,15 @@ do
  end
  function initializers.libraries()
   if library_mode=="none" then
-   setchecker(4,block)
+   setchecker(library,block)
    disablelibraries()
   elseif library_mode=="list" then
    if type(library_list)=="string" then
-    library_list=settingstoarray(library_list)
+    library_list=toarray(library_list)
    end
    if type(library_list)=="table" then
     local ep=topattern(library_list)
-    setchecker(4,function(s,action) 
+    setchecker(library,function(s,action)
      local okay=lpegmatch(ep,s)
      if trace then
       report("%s %s : %s",okay and "+" or "-",actions[action],s)
@@ -20742,12 +20740,12 @@ do
   end
   return okay
  end
- setchecker(6,check,true)
+ setchecker(launchable,check,true)
  function initializers.launchers()
   if execution_mode=="none" then
-   setchecker(6,block)
+   setchecker(launchable,block)
   else
-   setchecker(6,check)
+   setchecker(launchable,check)
   end
  end
  local function check(s,action)
@@ -20759,12 +20757,12 @@ do
   end
   return okay
  end
- setchecker(7,check,true)
+ setchecker(client,check,true)
  function initializers.client()
   if execution_mode=="none" then
-   setchecker(7,block)
+   setchecker(client,block)
   else
-   setchecker(7,check)
+   setchecker(client,check)
   end
  end
  function initializers.graphics()
@@ -22126,10 +22124,10 @@ package.loaded.json=json
 
 end -- of closure
 
--- used libraries    : l-bit32.lmt l-lua.lmt l-package.lua l-lpeg.lua l-function.lua l-string.lmt l-table.lmt l-io.lmt l-number.lmt l-os.lmt l-file.lmt l-md5.lmt l-sha.lmt l-url.lua l-dir.lmt l-boolean.lua l-unicode.lmt l-math.lmt util-for.lmt util-str.lmt util-tab.lmt util-fil.lmt util-sac.lmt util-sto.lua util-prs.lmt util-fmt.lua trac-set.lmt trac-log.lua util-tmr.lua trac-tmr.lua trac-inf.lmt trac-pro.lua util-lua.lmt util-deb.lmt util-srv.lmt util-tpl.lua util-sbx.lmt util-mrg.lua util-env.lmt luat-env.lua util-zip.lmt util-tar.lmt util-sig.lua lxml-tab.lua lxml-lpt.lua lxml-mis.lua lxml-aux.lua lxml-xml.lua trac-xml.lua data-ini.lua data-exp.lua data-env.lua data-tmp.lmt data-met.lua data-res.lua data-pre.lua data-inp.lua data-out.lua data-fil.lmt data-con.lua data-use.lmt data-zip.lua data-tre.lua luat-sbx.lmt data-sch.lmt data-lua.lua data-tmf.lua data-lst.lua libs-ini.lmt luat-sta.lua luat-fmt.lua util-jsn.lmt
+-- used libraries    : l-bit32.lmt l-lua.lmt l-package.lua l-lpeg.lua l-function.lua l-string.lmt l-table.lmt l-io.lmt l-number.lmt l-os.lmt l-file.lmt l-md5.lmt l-sha.lmt l-url.lua l-dir.lmt l-boolean.lua l-unicode.lmt l-math.lmt util-for.lmt util-str.lmt util-tab.lmt util-fil.lmt util-sac.lmt util-sto.lua util-prs.lmt util-fmt.lua trac-set.lmt trac-log.lua util-tmr.lua trac-tmr.lua trac-inf.lmt trac-pro.lua util-lua.lmt util-deb.lmt util-srv.lmt util-tpl.lmt util-sbx.lmt util-mrg.lua util-env.lmt luat-env.lua util-zip.lmt util-tar.lmt util-sig.lua lxml-tab.lua lxml-lpt.lua lxml-mis.lua lxml-aux.lua lxml-xml.lua trac-xml.lua data-ini.lua data-exp.lua data-env.lua data-tmp.lmt data-met.lua data-res.lua data-pre.lua data-inp.lua data-out.lua data-fil.lmt data-con.lua data-use.lmt data-zip.lua data-tre.lua luat-sbx.lmt data-sch.lmt data-lua.lua data-tmf.lua data-lst.lua libs-ini.lmt luat-sta.lua luat-fmt.lua util-jsn.lmt
 -- skipped libraries : -
--- original bytes    : 926650
--- stripped bytes    : 381759
+-- original bytes    : 927639
+-- stripped bytes    : 382218
 
 -- end library merge
 
@@ -22209,7 +22207,7 @@ local ownlibs = {
 
     'util-srv.lmt',
 
-    'util-tpl.lua',
+    'util-tpl.lmt',
     'util-sbx.lmt',
     'util-mrg.lua',   -- still needed ?
 
@@ -22428,7 +22426,7 @@ local helpinfo = [[
  <flags>
   <category name="basic">
    <subcategory>
-    <flag name="script"><short>run an mtx script (lua prefered method) (<ref name="noquotes"/>), no script gives list</short></flag>
+    <flag name="script"><short>run an mtx script (lua preferred method) (<ref name="noquotes"/>), no script gives list</short></flag>
     <flag name="evaluate"><short>run code passed on the commandline (between quotes) (=loop) (exit|quit aborts)</short></flag>
     <flag name="execute"><short>run a script or program (texmfstart method) (<ref name="noquotes"/>)</short></flag>
     <flag name="direct"><short>run a program </short></flag>
@@ -22492,9 +22490,9 @@ local helpinfo = [[
     <flag name="format" value="string"><short>filter by file format (when applicable)</short></flag>
    </subcategory>
    <subcategory>
-    <flag name="selfclean" value="string"><short>remove libraries (maintainance)</short></flag>
-    <flag name="selfmerge" value="string"><short>embed libraries (maintainance)</short></flag>
-    <flag name="selfupdate" value="string"><short>move to bin path (maintainance)</short></flag>
+    <flag name="selfclean" value="string"><short>remove libraries (maintenance)</short></flag>
+    <flag name="selfmerge" value="string"><short>embed libraries (maintenance)</short></flag>
+    <flag name="selfupdate" value="string"><short>move to bin path (maintenance)</short></flag>
    <subcategory>
    </subcategory>
     <flag name="help" value="string"><short>show help info</short></flag>
@@ -22587,7 +22585,7 @@ function runners.prepare()
     if type(touchname) == "string" and touchname ~= "" then
         local oldname, newname = string.splitup(touchname, ",")
         if oldname and newname and oldname ~= "" and newname ~= "" then
-            if not file.needs_updating(oldname,newname) then
+            if not file.needsupdating(oldname,newname) then
                 if e_verbose then
                     report("file '%s' and '%s' have same age",oldname,newname)
                 end
@@ -23008,56 +23006,57 @@ function runners.execute_ctx_script(filename,...)
             end
             return true
         end
-    else
-        if filename == "" or filename == "help" then
-            local context = resolvers.findfile("mtx-context.lua")
-            trackers.enable("resolvers.locating")
-            if context ~= "" then
-                local result = dir.glob((gsub(context,"mtx%-context","mtx-*"))) -- () needed
-                local valid = { }
-                table.sort(result)
-                for i=1,#result do
-                    local scriptname = result[i]
-                    local scriptbase = match(scriptname,".*mtx%-([^%-]-)%.lua")
-                    if scriptbase then
-                        local data = io.loaddata(scriptname)
-                        local application = match(data,"local application.-=.-(%{.-%})")
+    elseif filename == "" or filename == "help" then
+        resolvers.load()
+        local context = resolvers.findfile("mtx-context.lua")
+        trackers.enable("resolvers.locating")
+        if context ~= "" then
+            local pattern = gsub(context,"mtx%-context","mtx-*")
+            local result  = dir.glob(pattern) -- () needed
+            local valid   = { }
+            table.sort(result)
+            for i=1,#result do
+                local scriptname = result[i]
+                local scriptbase = match(scriptname,".*mtx%-([^%-]-)%.lua")
+                if scriptbase then
+                    local data = io.loaddata(scriptname)
+                    local application = match(data,"local application.-=.-(%{.-%})")
+                    if application then
+                        application = loadstring("return " .. application)
                         if application then
-                            application = loadstring("return " .. application)
-                            if application then
-                                application = application()
-                                local banner = application.banner
-                                if banner then
-                                    local description, version = match(banner,"^(.-) ([%d.]+)$")
-                                    if description then
-                                        valid[#valid+1] = { scriptbase, version, description }
-                                    else
-                                        valid[#valid+1] = { scriptbase, "", banner }
-                                    end
+                            application = application()
+                            local banner = application.banner
+                            if banner then
+                                local description, version = match(banner,"^(.-) ([%d.]+)$")
+                                if description then
+                                    valid[#valid+1] = { scriptbase, version, description }
+                                else
+                                    valid[#valid+1] = { scriptbase, "", banner }
                                 end
                             end
                         end
                     end
                 end
-                if #valid > 0 then
-                    application.identify()
-                    report("no script name given, known scripts:")
-                    report()
-                    for k=1,#valid do
-                        local v = valid[k]
-                        report("%-12s  %4s  %s",v[1],v[2],v[3])
-                    end
+            end
+            if #valid > 0 then
+                application.identify()
+                report("no script name given, known scripts:")
+                report()
+                for k=1,#valid do
+                    local v = valid[k]
+                    report("%-12s  %4s  %s",v[1],v[2],v[3])
                 end
-            else
-                report("no script name given")
             end
         else
-            filename = file.addsuffix(filename,"lua")
-            if file.is_qualified_path(filename) then
-                report("unknown script '%s'",filename)
-            else
-                report("unknown script '%s' or 'mtx-%s'",filename,filename)
-            end
+            report("no script name given")
+        end
+        return false
+    else
+        filename = file.addsuffix(filename,"lua")
+        if file.is_qualified_path(filename) then
+            report("unknown script '%s'",filename)
+        else
+            report("unknown script '%s' or 'mtx-%s'",filename,filename)
         end
         return false
     end
@@ -23274,8 +23273,9 @@ elseif e_argument("script") or e_argument("scripts") then
     -- run a script by loading it (using libs), pass args
 
     if filename == "" then
-        report("no filename given")
-        ok = false
+     -- report("no filename given")
+     -- ok = false
+        ok = runners.execute_ctx_script("help")
     else
         if e_argument("nofiledatabase") then
             -- handy for mtx-update

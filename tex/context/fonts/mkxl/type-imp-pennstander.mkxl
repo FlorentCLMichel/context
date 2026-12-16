@@ -3,13 +3,51 @@
 %D        version=2025.11.12,
 %D          title=\CONTEXT\ Typescript Macros,
 %D       subtitle=Pennstander fonts,
-%D         author={Julius Ross, Hans Hagen, Mikael Sundqvist}, % adapted from original
+%D         author={Julius Ross, Hans Hagen, Mikael Sundqvist, Claude(s)}, % adapted from original
 %D           date=\currentdate,
 %D      copyright={PRAGMA ADE \& \CONTEXT\ Development Team}]
 %C
 %C This module is part of the \CONTEXT\ macro||package and is
 %C therefore copyrighted by \PRAGMA. See mreadme.pdf for
 %C details.
+
+%D When we showed some work on optical sizing to Julius he suggested to also support
+%D names and before veen considering that (knowing that fonts are very inconsistent
+%D and users might be clueless what we're talking about) we let Mikaels Claude check
+%D how that would work out as we knew it would check fonts, CSS, and inconsistent
+%D usage. It agreed with our assessment that we should be careful so we set it to
+%D add this to the existing mechanism and conduct tests. The focus was on Pennstander
+%D alsop because Claude has notices some issues in naming and Julius after all the
+%D one who has to make sure it worlks out well. We also asked Claude to summarize its
+%D findings below (a bit adapted), make a goodie file and add the (more and more usual)
+%D test at the end.
+
+%D Pennstander also comes as a variable font, PennstanderVF.ttf, with a weight axis
+%D (wght, 100 to 900), a slant axis (slnt, -15 to 0, the italics use -7.5) and a flair
+%D axis (FLAR). The pennstander-variable typescript below chooses the styles with axis
+%D values, like \type {axis={wght=600,slnt=-7.5}}, which is the reliable way. A named
+%D instance of the font can be used as well, with the name as the font has it (case and
+%D spaces don't matter). Axis values go on top of the instance, as \CSS\ applies
+%D \type {font-variation-settings} after \type {font-named-instance}:
+%D
+%D \starttyping
+%D \definefontfeature[whatever][instance=semibold,axis={slnt=-15}]
+%D \stoptyping
+%D
+%D An instance that the font doesn't have, an unknown axis and a value that is not a
+%D number are ignored, and reported in the log (\type {fonts > variable}). There are no
+%D names for axis values: the names that fonts carry for them (in the STAT table) differ
+%D per foundry and are often missing, and \CSS\ doesn't use them either.
+%D
+%D With \type {\enableexperiments [fonts.designsize]} the design follows the size of the
+%D glyph. Fonts with an optical size axis (opsz) do that by themselves, except for a
+%D named instance at another optical size than the default (like Display), which the
+%D user chose for that size. Pennstander has no \type {opsz} axis, so we handle this
+%D in \type {pennstander.lfg} goodie that makes the weight heavier at small sizes, so
+%D that scripts don't look too thin. Julius upcoming Somerville font will have optical
+%D sizing so that will another tesh case.
+
+\unprotect
 
 \usetypescriptfile[dejavu]
 
@@ -27,10 +65,12 @@
 % 300 Light
 % 400 Regular
 %
-% \definefontfeature [pennstanderregular]    [axis={weight=400}]
-% \definefontfeature [pennstanderitalic]     [axis={weight=400,italic=50}]
-% \definefontfeature [pennstanderbold]       [axis={weight=600}]
-% \definefontfeature [pennstanderbolditalic] [axis={weight=600,italic=50}]
+% The variable font has no italic axis, the italics are slanted by -7.5.
+
+\definefontfeature [pennstanderregular]    [axis={wght=400}]
+\definefontfeature [pennstanderitalic]     [axis={wght=400,slnt=-7.5}]
+\definefontfeature [pennstanderbold]       [axis={wght=600}]
+\definefontfeature [pennstanderbolditalic] [axis={wght=600,slnt=-7.5}]
 
 \pushglobalsetups
     \startsetups[\s!math:pennstander]
@@ -71,15 +111,15 @@
 
 \starttypescript [\s!serif] [pennstander-variable]
     \setups[\s!font:\s!fallback:\typescriptone]
-    \definefontsynonym [\s!Serif]          [\s!file:PennstanderVF.ttf] [\s!features={\s!default,pennstanderregular}]
-    \definefontsynonym [\s!SerifItalic]    [\s!file:PennstanderVF.ttf] [\s!features={\s!default,pennstanderitalic}]
-    \definefontsynonym [\s!SerifBold]      [\s!file:PennstanderVF.ttf] [\s!features={\s!default,pennstanderbold}]
-    \definefontsynonym [\s!SerifBoldItalic][\s!file:PennstanderVF.ttf] [\s!features={\s!default,pennstanderbolditalic}]
+    \definefontsynonym [\s!Serif]          [\s!file:PennstanderVF.ttf] [\s!features={\s!default,pennstanderregular},\s!goodies=pennstander]
+    \definefontsynonym [\s!SerifItalic]    [\s!file:PennstanderVF.ttf] [\s!features={\s!default,pennstanderitalic},\s!goodies=pennstander]
+    \definefontsynonym [\s!SerifBold]      [\s!file:PennstanderVF.ttf] [\s!features={\s!default,pennstanderbold},\s!goodies=pennstander]
+    \definefontsynonym [\s!SerifBoldItalic][\s!file:PennstanderVF.ttf] [\s!features={\s!default,pennstanderbolditalic},\s!goodies=pennstander]
 \stoptypescript
 
 \starttypescript [\s!math] [pennstander-variable]
-    \definefontsynonym [\s!MathRoman]    [\s!file:PennstanderMath-Thin.otf] [\s!features={\s!math\mathsizesuffix},\s!goodies=pennstander-math]
-    \definefontsynonym [\s!MathRomanBold][\s!file:PennstanderMath-Light.otf][\s!features={\s!math\mathsizesuffix},\s!goodies=pennstander-math]
+    \definefontsynonym [\s!MathRoman]    [\s!file:PennstanderMath-Regular.otf][\s!features={\s!math\mathsizesuffix},\s!goodies=pennstander-math]
+    \definefontsynonym [\s!MathRomanBold][\s!file:PennstanderMath-Medium.otf] [\s!features={\s!math\mathsizesuffix},\s!goodies=pennstander-math]
 \stoptypescript
 
 \starttypescript [\s!serif] [pennstander-thin]
@@ -207,3 +247,124 @@
 \stoptypescript
 
 \stoptypescriptcollection
+
+\protect
+
+\continueifinputfile{type-imp-pennstander.mkxl}
+
+%D This test needs PennstanderVF.ttf and the static math font. For now the
+%D experiment has to be enabled before the bodyfont is set up.
+
+\enableexperiments[fonts.designsize]
+
+\setupbodyfont[pennstander-variable,10pt]
+
+\usemodule[fonts-variable]
+
+\definefontfeature[pennstander-instance-semibold] [instance=semibold]
+\definefontfeature[pennstander-axis-semibold]     [axis={wght=600}]
+\definefontfeature[pennstander-instance-slanted]  [instance=semibold,axis={slnt=-15}]
+\definefontfeature[pennstander-axis-slanted]      [axis={wght=600,slnt=-15}]
+\definefontfeature[pennstander-instance-bi]       [instance={Bold Italic}]
+\definefontfeature[pennstander-axis-bi]           [axis={wght=700,slnt=-7.5}]
+\definefontfeature[pennstander-axis-bad]          [axis={wght=bold}]
+\definefontfeature[pennstander-axis-thin]         [axis={wght=100}]
+
+\startluacode
+    -- the axis values of the font (variant) that the first glyph in the box uses
+    function document.pennstanderaxis(box)
+        for g in nodes.traverseid(nodes.nodecodes.glyph,tex.getbox(box).list) do
+            local s = fonts.hashes.identifiers[g.font].specification
+            local n = s.features and s.features.normal
+            context(n and n.axis or "")
+            return
+        end
+    end
+    -- two ways to the same design give boxes with the same width
+    function document.pennstandersame(a,b)
+        context(tex.getbox(a).width == tex.getbox(b).width and "same" or "different")
+    end
+\stopluacode
+
+\newbox\PennstanderOne
+\newbox\PennstanderTwo
+
+\def\PennstanderSizeRow#1#2%
+  {\global\setbox\PennstanderOne\hbox{\definedfont[Serif     at #1pt]Hamburgefonstiv}%
+   \global\setbox\PennstanderTwo\hbox{\definedfont[SerifBold at #1pt]Hamburgefonstiv}%
+   \NC #1pt
+   \NC \copy\PennstanderOne \NC \ctxlua{document.pennstanderaxis(\number\PennstanderOne)}
+   \NC \copy\PennstanderTwo \NC \ctxlua{document.pennstanderaxis(\number\PennstanderTwo)}
+   \NC #2
+   \NC\NR}
+
+\def\PennstanderSameRow#1#2#3%
+  {\global\setbox\PennstanderOne\hbox{\definedfont[file:PennstanderVF.ttf*default,#2 at 10pt]Hamburgefonstiv}%
+   \global\setbox\PennstanderTwo\hbox{\definedfont[file:PennstanderVF.ttf*default,#3 at 10pt]Hamburgefonstiv}%
+   \NC #1
+   \NC \copy\PennstanderOne
+   \NC \copy\PennstanderTwo
+   \NC \ctxlua{document.pennstandersame(\number\PennstanderOne,\number\PennstanderTwo)}
+   \NC\NR}
+
+\setuplayout[tight]
+
+\setuphead[subject][style=\tfb]
+
+\starttext
+
+\startsubject[title={Heavier at small sizes (pennstander.lfg)}]
+
+Up to 6pt the weight moves an eighth of the way to 900, up to 9pt a sixteenth.
+Claude took the values that the \LATEX\ package does in a 10pt document.\footnote
+{So this footnote, at 8pt, uses 431.} Julius provides these sample renderings as
+part of the lot and demo files for \CONTEXT\ and \LATEX\ are available at his git
+account.
+
+\starttabulate[|l|l|l|l|l|l|]
+\FL
+\NC size \NC regular \NC axis \NC bold \NC axis \NC expected \NC\NR
+\ML
+\PennstanderSizeRow {5}{463, 638}
+\PennstanderSizeRow {6}{463, 638}
+\PennstanderSizeRow {7}{431, 619}
+\PennstanderSizeRow {9}{431, 619}
+\PennstanderSizeRow{10}{400, 600}
+\PennstanderSizeRow{12}{400, 600}
+\LL
+\stoptabulate
+
+\stopsubject
+
+\startsubject[title={Named instances and axis values}]
+
+Each row sets the same design in two ways. The axis values go on top of the instance.
+The font calls its bold italic instance ItalicBold, so {\tt Bold Italic} is not found
+yet (see the log). Axis values have no names, so {\tt wght=bold} is ignored (and
+reported) and we get the default weight of the font, 100.
+
+\starttabulate[|l|l|l|l|]
+\FL
+\NC \NC instance \NC axis \NC \NC\NR
+\ML
+\PennstanderSameRow{semibold}       {pennstander-instance-semibold}{pennstander-axis-semibold}
+\PennstanderSameRow{semibold, -15}  {pennstander-instance-slanted} {pennstander-axis-slanted}
+\PennstanderSameRow{Bold Italic}    {pennstander-instance-bi}      {pennstander-axis-bi}
+\PennstanderSameRow{\tt wght=bold}  {pennstander-axis-bad}         {pennstander-axis-thin}
+\LL
+\stoptabulate
+
+\stopsubject
+
+\startsubject[title={The names in the font}]
+
+The design axis table comes from the STAT table of the font, the instances from the fvar
+table. Applications use the STAT names to build style names, so the weights are best
+called Thin to Black (with only Regular elidable) and the slant of $-7.5$ Italic. The
+italic instances are usually called Thin Italic to Black Italic.
+
+\showfontvariations[font=file:PennstanderVF.ttf] %,max=1]
+
+\stopsubject
+
+\stoptext

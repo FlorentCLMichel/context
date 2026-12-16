@@ -312,8 +312,7 @@
     </description>
     <resources>
         <manual language="en">
-            <paper  backgroundcolor="white">documents/general/manuals/mkxl/mathincontext-paper</paper>
-            <screen backgroundcolor="white">documents/general/manuals/mkxl/mathincontext-screen</screen>
+            <paper  backgroundcolor="white">documents/general/manuals/mkxl/mathincontext</paper>
             <screen backgroundcolor="white">documents/general/manuals/mkxl/examples-mathmeanings</screen>
         </manual>
         <extra language="en">

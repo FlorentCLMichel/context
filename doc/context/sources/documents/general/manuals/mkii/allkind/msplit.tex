@@ -1,5 +1,13 @@
 % output=pdftex
 
+% author    : Hans Hagen (and others when mentioned below)
+% copyright : PRAGMA ADE & ConTeXt Development Team
+% license   : Creative Commons Attribution ShareAlike 4.0 International
+% origin    : the ConTeXt distribution
+% comment   : see mreadme.pdf for detail
+% comment   : this also applies to embedded (typeset) files
+
+
 \usemodule[abr-02]
 
 \setupcolors
@@ -70,17 +78,17 @@
   [section]
   [style=\ss\bfb]
 
-\startsetups [titlepage] 
+\startsetups [titlepage]
 
   \definelayer
     [fullpage]
     [width=\paperwidth,
      height=\paperheight]
-  
+
   \setlayer
     [fullpage]
     {\useMPgraphic{page}}
-  
+
   \setlayerframed
     [fullpage]
     [corner={right,bottom},
@@ -92,7 +100,7 @@
      foregroundcolor=white]
     {\definedfont[SansBold at 2.5cm]%
      Color}
-  
+
   \setlayerframed
     [fullpage]
     [corner={right,bottom},
@@ -104,7 +112,7 @@
      foregroundcolor=white]
     {\definedfont[SansBold at 1cm]%
      \rotate{\vbox{\hbox{Separation}\par\removedepth}}}
-  
+
   \setlayerframed
     [fullpage]
     [corner={right,top},
@@ -116,20 +124,20 @@
      foregroundcolor=white]
     {\definedfont[SansBold at 1cm]%
      \rotate{\vbox{\hbox{Hans Hagen}\par\removedepth}}}
-  
-    \placelayer[fullpage] 
-  
-\stopsetups 
+
+    \placelayer[fullpage]
+
+\stopsetups
 
 % \startuseMPgraphic{strip}{color}
 %   linear_shade (unitsquare xyscaled(TextWidth/2,1cm),
 %     5, \MPvariable{color}, white) ;
-%   linear_shade (unitsquare xyscaled(TextWidth/2,1cm) 
+%   linear_shade (unitsquare xyscaled(TextWidth/2,1cm)
 %     shifted(TextWidth/2,0), 7, \MPvariable{color}, white) ;
 % \stopuseMPgraphic
 
 \startuseMPgraphic{strip}{color}
-  linear_shade (unitsquare xyscaled(TextWidth,1cm), 5, 
+  linear_shade (unitsquare xyscaled(TextWidth,1cm), 5,
     \MPvariable{color}, white) ;
 \stopuseMPgraphic
 
@@ -137,9 +145,9 @@
   fill unitsquare xyscaled(TextWidth,1cm) withcolor \MPvariable{color} ;
 \stopuseMPgraphic
 
-\starttext 
+\starttext
 
-\setuplayout[page] 
+\setuplayout[page]
 
 \startstandardmakeup \setups[titlepage] \stopstandardmakeup
 
@@ -216,7 +224,7 @@ Watch how this time we start at zero!
 \stoplinecorrection
 
 When defining a color in \CMYK\ color space, you can mix
-\type {c}, \type {m}, \type {y} and \type {k} components. 
+\type {c}, \type {m}, \type {y} and \type {k} components.
 On the cover you see four colors defines as:
 
 \typebuffer[colors]
@@ -254,7 +262,7 @@ You can now define colors in this range:
 
 The chained definition is needed because devices, like
 screen devices, that cannot handle spot colors and need to
-have a fall back. 
+have a fall back.
 
 \section{Special effects}
 
@@ -329,7 +337,7 @@ are transparent.
 
 You can mix color spaces in one document. However, what
 color space you use, depends on the medium on which the
-document will be read. 
+document will be read.
 
 For screen documents, \RGB\ is often best, if only because
 screen devices use these three color channels themselves.
@@ -402,22 +410,22 @@ want to freeze colors at definition time, say:
 \setupcolors[expansion=yes]
 \stoptyping
 
-You can specify colors in your preferred color space, but 
-your preferences may not match those of your printer or 
-printing house. For that reason, \CONTEXT\ provides color 
-conversion. You can for instance force \CMYK\ output by 
-saying: 
+You can specify colors in your preferred color space, but
+your preferences may not match those of your printer or
+printing house. For that reason, \CONTEXT\ provides color
+conversion. You can for instance force \CMYK\ output by
+saying:
 
-\starttyping 
+\starttyping
 \setupcolors[rgb=no,spot=no,cmyk=yes]
-\stoptyping 
+\stoptyping
 
-If you also turn off \CMYK\ support, you will get weighted 
+If you also turn off \CMYK\ support, you will get weighted
 gray scales. You can also demand reduced \CMYK\ color, where
 the black component is avoided, by setting \type {reduction}
-to \type {yes}. \in {Table} [tab:values] shows what happens 
-when such conversions are asked for. We use the previously 
-defined colors.  
+to \type {yes}. \in {Table} [tab:values] shows what happens
+when such conversions are asked for. We use the previously
+defined colors.
 
 \startbuffer
 \def\M#1{\setupcolors[rgb=yes,cmyk=yes,spot=yes]\showcolormodes\color[#1]{}}
@@ -458,7 +466,7 @@ defined colors.
 \placetable
   [here]
   [tab:values]
-  {This table show what values end up in the output files 
+  {This table show what values end up in the output files
    when conversion takes place.}
   {\getbuffer}
 
@@ -466,15 +474,15 @@ Due to the nature of \TEX\ and the control needed for
 output devices, you need to be aware of interference of color
 switches and typesetting. The low level color control
 commands (for instance literal \PDF\ code) ends up in the
-page stream. We will demonstrate this with an example (here 
-we use the same cyan variant as on the cover): 
+page stream. We will demonstrate this with an example (here
+we use the same cyan variant as on the cover):
 
-\startnarrower \showlowlevelstream \bgroup 
+\startnarrower \showlowlevelstream \bgroup
 We start with no color, \color [cyan] {but now we have
 switched to \currentcolor, \color [bright] {and now we're
 typesetting in \currentcolor,} and some \currentcolor, and
 \color [redish] {after a bit of \currentcolor}, we're back
-at \currentcolor\ again.} 
+at \currentcolor\ again.}
 \egroup \stopnarrower
 
 The output (\DVI\ converted to \POSTSCRIPT, or \PDF) is
@@ -483,7 +491,7 @@ apart from resources like fonts, printing a page should not
 demand processing of previous pages. So, when we use
 special features, like color, we have no knowledge about
 the current color at a page break. Therefore, we need to
-synchronize colors after a page break. 
+synchronize colors after a page break.
 
 \TEX\ invokes the output routine (page builder) after a
 paragraph is processed. If the paragraph is typeset in a
@@ -493,35 +501,35 @@ that particular paragraph, we have to make sure that we add
 codes like shown in the previous example at the top of the
 next page. \CONTEXT\ keeps track of colors and tries to
 synchronize the current state and the output state as good
-as possible. 
+as possible.
 
 Starting and ending a color obeys \TEX's grouping mechanism.
-This means that when you want to typeset a document as a 
+This means that when you want to typeset a document as a
 whole in a color, you need to group the whole document. This
-can interfere with the final page break, and as a result, 
+can interfere with the final page break, and as a result,
 low level data streams like the ones shown before may end up
-on a page of their own, which results in an empty page. In 
-order to prevent such problems, you can set the document 
-color with: 
+on a page of their own, which results in an empty page. In
+order to prevent such problems, you can set the document
+color with:
 
 \starttyping
-\setupcolors[textcolor=somecolor]  
-\stoptyping 
+\setupcolors[textcolor=somecolor]
+\stoptyping
 
 Similar complications can occur when you use colors in the
 \type {\framed} command, which is also used extensively in
 core macros. The \type {\color} command expects an argument,
-and therefore exactly knows where to end coloring. Commands 
-like \type {\red} on the other hand, hook themselves into 
-the grouping mechanism. As a result, their behaviour may 
-interfere with other mechanism, like automatic strut 
-placement. Take the following text (here we use the same 
+and therefore exactly knows where to end coloring. Commands
+like \type {\red} on the other hand, hook themselves into
+the grouping mechanism. As a result, their behaviour may
+interfere with other mechanism, like automatic strut
+placement. Take the following text (here we use the same
 magenta variant as on the cover):
 
 \startbuffer
 The small bars shown here are called struts. Normally they
 are invisible, but they play an important role in ensuring
-consistent vertical spacing. You can {\magenta visualize} 
+consistent vertical spacing. You can {\magenta visualize}
 them with \type {\showstruts}.
 \stopbuffer
 
@@ -530,7 +538,7 @@ them with \type {\showstruts}.
 If we frame this text with:
 
 \starttyping
-\framed[align=middle]{\cyan...} 
+\framed[align=middle]{\cyan...}
 \stoptyping
 
 we get:
@@ -539,57 +547,57 @@ we get:
 \framed[align=middle]{\cyan\getbuffer}
 \stopbaselinecorrection
 
-At first sight the result looks ok, but let's visualize the 
+At first sight the result looks ok, but let's visualize the
 struts:
 
-\startbaselinecorrection \showstruts 
+\startbaselinecorrection \showstruts
 \framed[align=middle]{\cyan\getbuffer}
 \stopbaselinecorrection
 
-As you can see, there is some white space before the strut. 
-Normally such a strut tries to get rid of it, so how come 
-that it fails here? Let's also visualize the low level 
-streams: 
+As you can see, there is some white space before the strut.
+Normally such a strut tries to get rid of it, so how come
+that it fails here? Let's also visualize the low level
+streams:
 
-\startbaselinecorrection \showstruts \showlowlevelstream 
+\startbaselinecorrection \showstruts \showlowlevelstream
 \framed[align=middle]{\cyan\getbuffer}
 \stopbaselinecorrection
 
-It now becomes clear that the color commands end up before 
-the strut, and as a result there is no way to go back. This 
+It now becomes clear that the color commands end up before
+the strut, and as a result there is no way to go back. This
 is why in such situations it's better to apply the colors in
-a different way: 
+a different way:
 
-\starttyping 
+\starttyping
 \framed[align=middle,foregroundcolor=cyan]{...}
-\stoptyping 
+\stoptyping
 
 This results in:
 
-\startbaselinecorrection \showstruts \showlowlevelstream 
+\startbaselinecorrection \showstruts \showlowlevelstream
 \framed[align=middle,foregroundcolor=cyan]{\getbuffer}
 \stopbaselinecorrection
 
 Now, when we turn off the visualization, we get the properly
-aligned text: 
+aligned text:
 
-\startbaselinecorrection 
+\startbaselinecorrection
 \framed[align=middle,foregroundcolor=cyan]{\getbuffer}
 \stopbaselinecorrection
 
-The main message here is that, when you apply color, you 
+The main message here is that, when you apply color, you
 need to be aware of the fact that this introduces (normally)
-invisible content. Therefore, in case of doubt, use the 
-\type {\color} or \type {\startcolor} command. 
+invisible content. Therefore, in case of doubt, use the
+\type {\color} or \type {\startcolor} command.
 
 \section{Groups and palets}
 
-The reference manual describes in detail how you can group 
-colors and how you can define color palets. Since we're 
-dealing with color based workflows here, we only want to 
-stress that using color palets may ease your task when one 
-style has to serve multiple documents with different color 
-settings. You define a palet as follows: 
+The reference manual describes in detail how you can group
+colors and how you can define color palets. Since we're
+dealing with color based workflows here, we only want to
+stress that using color palets may ease your task when one
+style has to serve multiple documents with different color
+settings. You define a palet as follows:
 
 \startbuffer
 \definepalet[first] [maincolor=cyan,subcolor=yellow,extracolor=magenta]
@@ -598,16 +606,16 @@ settings. You define a palet as follows:
 
 \getbuffer \typebuffer
 
-You can inherit them as well: 
+You can inherit them as well:
 
-\starttyping 
+\starttyping
 \definepalet [default] [first]
-\stoptyping 
+\stoptyping
 
-This means that you can isolate color definitions pretty 
-well. Such a palet is enabled by: 
+This means that you can isolate color definitions pretty
+well. Such a palet is enabled by:
 
-\starttyping 
+\starttyping
 \setuppalet[first]
 \stoptyping
 
@@ -615,13 +623,13 @@ Because in the end, we still deal with colors, all the
 color manipulations mentioned in this document apply to
 palets as well. You can inspect a palet by \type
 {\showpalet}, as demonstrated in \in {figure} [fig:palet].
-The gray bars are the weighted gray alternatives. 
+The gray bars are the weighted gray alternatives.
 
 \placefigure
   [here] [fig:palet]
   {Two color palets visualized.}
   {\startcombination
-     {\showpalet[first] [number]} {first} 
+     {\showpalet[first] [number]} {first}
      {\showpalet[second][number]} {second}
    \stopcombination}
 
@@ -631,87 +639,87 @@ We now come to the main topic of this manual: color
 separation. An \RGB\ color has three color components,
 while an \CMYK\ color has four. Although modern printing
 devices should be able to deal with both, in print the
-\CMYK\ color space is preferred. 
+\CMYK\ color space is preferred.
 
-When printing in full color, the four colors are printed 
-separately, which comes down to printing four instances of 
-the same document in succession. The separation needed for 
-this can best be dealt with in the engine itself, but there 
-may be occasions where you need to provide the separations 
-yourself. 
+When printing in full color, the four colors are printed
+separately, which comes down to printing four instances of
+the same document in succession. The separation needed for
+this can best be dealt with in the engine itself, but there
+may be occasions where you need to provide the separations
+yourself.
 
-You get the cyan channel version of a document when you 
+You get the cyan channel version of a document when you
 say:
 
-\starttyping 
+\starttyping
 \setupcolors[split=c]
-\stoptyping 
+\stoptyping
 
 In a similar way, you can ask for a magenta (\type {m}),
 yellow \type {y}, red (\type {r}), green (\type {g}), blue
 (\type{b)}, or black (\type {s}) version. If you want a spot
-color, you set \type {split} to the desired color: 
+color, you set \type {split} to the desired color:
 
 \starttyping
 \setupcolors[split=yourspot]
-\stoptyping 
+\stoptyping
 
-A more convenient way to do this, is to use \TEXEXEC: 
+A more convenient way to do this, is to use \TEXEXEC:
 
 \starttyping
-texexec --separation=c 
-\stoptyping 
+texexec --separation=c
+\stoptyping
 
 There is a preliminary script \type {texsplit} that
 automatically splits the document, using information stored
-in the auxiliary file \type {jobname.tuo}.  
+in the auxiliary file \type {jobname.tuo}.
 
 Graphics are a complication in this process. For
 black||and||white graphics, you can specify in which
-channel they have to end up:  
+channel they have to end up:
 
 \starttyping
 \externalfigure[graphic][split=c]
-\stoptyping 
+\stoptyping
 
-Color graphics need to be separated independent of the 
-document and we assume that this has been done. We discuss  
-three ways to deal with including them. 
+Color graphics need to be separated independent of the
+document and we assume that this has been done. We discuss
+three ways to deal with including them.
 
-A convenient way to assign the (separated) graphics to a 
+A convenient way to assign the (separated) graphics to a
 channel is the following:
 
 \starttyping
 \externalfigure[graphic\colorsplitsuffix]
-\stoptyping 
+\stoptyping
 
 In this case, the original graphic is called \type
 {graphic}, while the cyan one is called \type {graphic-c},
-and the rest accordingly. 
+and the rest accordingly.
 
-An alternative is to collect the graphics in a figure 
-database and just switch databases. This saves you the 
-effort of specifying the suffix each time. 
+An alternative is to collect the graphics in a figure
+database and just switch databases. This saves you the
+effort of specifying the suffix each time.
 
 \starttyping
 \usefigurebase[graphics\colorsplitsuffix]
 \stoptyping
 
-Instead of a suffix, you can apply a prefix (which is 
-sometimes handier when you want to list files): 
+Instead of a suffix, you can apply a prefix (which is
+sometimes handier when you want to list files):
 
 \starttyping
 \usefigurebase[\colorsplitprefix graphics]
 \stoptyping
 
-Alternatively, you can use a different path for the split 
-graphics: 
+Alternatively, you can use a different path for the split
+graphics:
 
 \starttyping
 \setupexternalfigures[directory={./figures\colorsplitsuffix}]
 \stoptyping
 
-A third alternative is to use modes. You can of course 
+A third alternative is to use modes. You can of course
 introduce special modes, like:
 
 \starttyping
@@ -723,13 +731,13 @@ introduce special modes, like:
 
 Here you need to enable a mode or run \TEXEXEC\ with \type
 {--mode=cyan}. However, \CONTEXT\ provides channel specific
-system modes. A system mode is prefixed by a \type {*}. 
+system modes. A system mode is prefixed by a \type {*}.
 
 \starttyping
 \startmode[*color-c]
-  all kind of channel specific settings 
+  all kind of channel specific settings
 \stopmode
-\stoptyping 
+\stoptyping
 
 All this may sound complicated, but color separation is a
 complex matter anyway, so you'd better know what you're
@@ -738,29 +746,29 @@ doing. This is especially true when you set \type
 means that when a 100\% spot color is used, it is assumed
 to completely knock out its background. On the other hand,
 for instance a 50\% spot color is painted on a white
-background. 
+background.
 
 \starttyping
-\setupcolors[criterium=none] 
-\stoptyping 
+\setupcolors[criterium=none]
+\stoptyping
 
 When \type {criterium} is set this way, the background is
 always painted in white. This assumes a rather precise
-printing workflow. 
+printing workflow.
 
-For external figures, you can specify a background color 
-with \type {splitcolor}. By default this color is set to 
-white. 
+For external figures, you can specify a background color
+with \type {splitcolor}. By default this color is set to
+white.
 
-\starttyping 
+\starttyping
 \setupexternalfigures[splitcolor=white]
-\stoptyping 
+\stoptyping
 
 \section{Bonus example}
 
-When color separation was added \CONTEXT, some experiments 
-were conducted with coloring bitmap graphics. One of the 
-poor||mans colorizations is presented here. 
+When color separation was added \CONTEXT, some experiments
+were conducted with coloring bitmap graphics. One of the
+poor||mans colorizations is presented here.
 
 \startbuffer
 \definecolor [p-one]   [c=1,y=.3,k=.3]
@@ -777,10 +785,10 @@ poor||mans colorizations is presented here.
 \definecolor [three-2] [p-three] [p=1,t=1,a=softlight]
 \stopbuffer
 
-First we define a few transparent colors. Out of the 
-alternatives, we choose \type {overlay} and \type 
-{softlight}. (More about transparency can be found in the 
-\METAFUN\ manual.) 
+First we define a few transparent colors. Out of the
+alternatives, we choose \type {overlay} and \type
+{softlight}. (More about transparency can be found in the
+\METAFUN\ manual.)
 
 \getbuffer \typebuffer
 
@@ -816,28 +824,28 @@ alternatives, we choose \type {overlay} and \type
 
 \getbuffer[back]
 
-This cheap trick leads to: 
+This cheap trick leads to:
 
 \startbaselinecorrection
 \startframedcontent[mill] \getbuffer[mill] \stopframedcontent
 \stopbaselinecorrection
 
-In this example, the gray background was accomplished with: 
+In this example, the gray background was accomplished with:
 
 \typebuffer[back]
 
-and: 
+and:
 
-\starttyping 
+\starttyping
 \startframedcontent[mill] ... \stopframedcontent
-\stoptyping 
+\stoptyping
 
 This example was part of a test document with three
 spot colors and black, which demands four splits. The
-original and its four splits are shown on the next pages. 
+original and its four splits are shown on the next pages.
 
 \placefigure
-  {A test document with three spot colors \& black.} 
+  {A test document with three spot colors \& black.}
   {\externalfigure[septest.pdf][frame=on,page=1,height=.9\textheight]}
 
 \page \combinepages[septest.pdf][nx=2,ny=2,start=2,stop=5,frame=on]

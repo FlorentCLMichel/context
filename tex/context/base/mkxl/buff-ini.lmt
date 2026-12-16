@@ -630,6 +630,8 @@ local runner = sandbox.registerrunner {
     }
 }
 
+local hashes = { }
+
 local function runbuffer(name,encapsulate,runnername,suffixes)
     if not runnername or runnername == "" then
         runnername = "run buffer"
@@ -707,6 +709,16 @@ local function runbuffer(name,encapsulate,runnername,suffixes)
     --
     local hash = md5hex(content)
     local tag  = formatted("%s-t-b-%s",nameonly(tex.jobname),hash) -- make sure we run on the local path
+    if trace_run then
+        local h = hashes[name]
+        if not h then
+            h = { }
+            hashes[name] = h
+        end
+        local n = (h[hash] or 0) + 1
+        h[hash] = n
+        report_typeset("buffer %a has hash %a with count %i",name,hash,n)
+    end
     --
     local filename   = addsuffix(tag,"tmp")
     local resultname = addsuffix(tag,suffix)

@@ -247,9 +247,9 @@ local showactions = {
             -- indicates a sensitive area. It is just a playground for MS and HH.
             -- For instance, applied expansion can influence the badness.
             local sbadness = serialdata and serialdata.badness or 0
-            local text     = showsimple == 1 and f_simple(linenumber,badness,ser,sbadness)  or
-                             showsimple == 2 and f_badness(linenumber,sbadness) or
-                                                 f_detail(linenumber,badness,deltawd,100*deltawd/linewd,ratio,ratiob,spillover,ser,sbadness)
+            local text     = showsimple == 1 and formatted(f_simple,linenumber,badness,ser,sbadness)  or
+                             showsimple == 2 and formatted(f_badness,linenumber,sbadness) or
+                                                 formatted(f_detail,linenumber,badness,deltawd,100*deltawd/linewd,ratio,ratiob,spillover,ser,sbadness)
             local location = linedata.last
             local head     = linedata.head
             text = hpack_string(text,usedfont,spillover)

@@ -1,0 +1,184 @@
+if not modules then modules = { } end modules ['mlib-ren'] = {
+    version   = 1.001,
+    comment   = "companion to font-ini.mkiv",
+    author    = "Hans Hagen, PRAGMA-ADE, Hasselt NL",
+    copyright = "PRAGMA ADE / ConTeXt Development Team",
+    license   = "see context related readme files"
+}
+
+-- local tonumber = tonumber
+-- local min, max, floor = math.min, math.max, math.floor
+-- local copy = table.copy
+-- local huge <const> = math.huge
+
+local type, load = type, load
+
+local random           = math.random
+
+local getglyph         = fonts.rendering.getglyph
+local gethtdp          = fonts.rendering.gethtdp
+local kerning          = fonts.rendering.kerning
+
+local renderglyph      = render.glyph
+local renderoutline    = render.outline
+local renderexpansion  = render.expansion
+local renderprotrusion = render.protrusion
+-- local renderscorepair  = render.scorepair
+-- local renderheatmap    = render.heatmap
+-- local renderscandist   = render.scankern
+
+local processbytemap = bytemap.process
+
+do
+
+    local cache = { }
+
+    function mp.pushbytemap(slot,bytemap)
+        cache[slot] = bytemap
+    end
+
+    function mp.popbytemap(slot)
+        local bytemap = cache[slot]
+        if bytemap then
+            mp.newbytemap(slot,bytemap)
+        end
+    end
+
+end
+
+do
+
+    MP.rendering = { }
+
+    function MP.rendering.random(x,y,c)
+        if c < 255 then
+            return random(c)
+        else
+            return c
+        end
+    end
+
+    local criterium <const> = 200
+    local default   <const> = 255
+
+    local usedcriterium = criterium
+    local useddefault   = default
+
+    function MP.rendering.heatmask(x,y,c)
+        if c > usedcriterium then
+            return random(c)
+        else
+            return useddefault
+        end
+    end
+
+    local fontshapes      = fonts.hashes.shapes
+    local fontcharacters  = fonts.hashes.characters
+    local fontparameters  = fonts.hashes.parameters
+    local fontidentifiers = fonts.hashes.identifiers
+
+    local options = {
+        target_height      = 600,
+        padding            = 25,
+        grid               = 4,
+        steps              = 12,
+        ink_threshold      = 0.25,
+        edge_depth_px      = 4,
+        coupling_radius_px = 12,
+        radius             = 25,
+        kern_min           = -300,
+        kern_max           = 0,
+        kern_step          = 10,
+        coupling_ratio     = 0.80,
+        logo               = true,
+        min_gap            = 87, -- font units, the 25 pixels we had in this frame
+        ael                = true,
+    }
+
+    function mp.lmt_render_glyph()
+        local id = true
+        local p  = metapost.getparameterset("render")
+        local g  = getglyph(id,p.text)
+        if p.tight then
+            p.max_height, p.max_depth = 0, 0
+        else
+            p.max_height, p.max_depth = gethtdp(id)
+        end
+        local details = p.details
+        if details then
+            -- what the identifiers measure (font-pek.lmt), as render:outline etc, and
+            -- as render:protrusion for the margin presets (empty otherwise, so nothing old stays)
+            local b, d = fonts.expansions.details(id,g,details)
+            if d then
+                d.protrusion = fonts.protrusions.details(id,g,details) or { }
+                for k, v in next, d do
+                    metapost.setparameterset("render:" .. k,v)
+                end
+            end
+            if b then
+                mp.newbytemap(p.slot, b)
+            end
+        else
+            local process = p.process
+            if type(process) == "string" and process ~= "" then
+                usedcriterium = tonumber(options.criterium) or criterium
+                useddefault   = tonumber(options.default)   or default
+                if process == "heatmask" then
+                    process = MP.rendering.heatmask
+                elseif process == "random" then
+                    process = MP.rendering.random
+                else
+                    local f = load("return " .. process)
+                    if type(f) == "function" then
+                        f = f()
+                        if f then
+                            process = f
+                        else
+                            process = false
+                        end
+                    else
+                        process = false
+                    end
+                end
+            else
+                process = false
+            end
+            local sequence = p.sequence
+            if sequence then
+                for i=1,#sequence do
+                    local s = sequence[i]
+                    local g = s.glyph
+                    if g then
+                        s.glyph = getglyph(true,g)
+                    end
+                end
+                local frame                   = kerning.frame  (options,sequence)
+                local entries                 = kerning.glyphs (sequence,frame,options)
+                      options.target_coupling = kerning.target (true,frame,options)
+                local kerns                   = kerning.kerns  (entries,frame,options)
+                local bmap                    = kerning.heatmap(entries,kerns,frame,options)
+                if bmap then
+                    if (tonumber(p.mask) or 0) > 0 then
+                        local mask = bytemap.copy(bmap)
+                        if process then
+                            processbytemap(mask,process,true)
+                            usedcriterium = criterium
+                            useddefault   = default
+                        end
+                        mp.newbytemap(p.mask,mask)
+                    end
+                    mp.newbytemap(p.slot, bmap)
+                end
+            else
+                local b = renderglyph(g,p)
+                if b then
+                    if process then
+                        processbytemap(b,process,true)
+                    end
+                    mp.newbytemap(p.slot, b)
+                end
+            end
+        end
+    end
+
+end

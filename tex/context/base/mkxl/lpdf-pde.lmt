@@ -808,9 +808,26 @@ local p_dec_string = Ct(Cc("hex") *
   * P(")")
 )
 
-local spaces    = lpegpatterns.whitespace^1
-local optspaces = lpegpatterns.whitespace^0
-local comment   = P("%") * (1 - lpegpatterns.newline)^0
+local whitespace = lpegpatterns.whitespace
+local newline    = lpegpatterns.newline
+local spaces     = whitespace^1
+local optspaces  = whitespace^0
+local comment    = P("%") * (1 - newline)^0
+
+-- This is not robust and relies on " EI " being unique and not in
+-- the bitmap pattern.
+
+local nofbitmaps = 0
+
+local bitmap     = Ct (
+                    Cs (
+                        whitespace^0 * P("BI") * whitespace
+                      * (1 - P("ID") * whitespace)^1
+                      * (1 - whitespace * P("EI") * whitespace)^1
+                      * whitespace * P("EI")
+                      * P(true)/function() nofbitmaps = nofbitmaps + 1 end
+                    )
+                )
 
 -- not nested yet .. combine with comment:
 
@@ -820,8 +837,8 @@ local mpsgroup  = Ct (
                             P("group: begin")
                           * (1 - P("% mps group: end") - P("BT"))^0 -- or Tm
                           * P("% mps group: end")
-                          + P("graphic ") * (1 - lpegpatterns.newline)^0
-                        ) * (lpegpatterns.newline / "")
+                          + P("graphic ") * (1 - newline)^0
+                        ) * (newline / "")
                     )
                 )
 
@@ -829,7 +846,7 @@ local numchar   = P("\\")/"" * (R("09")^3/function(s) return char(octtointeger(s
                 + P("\\") * P(1)
 
 ----- key       = P("/") * C(R("AZ","az","09","__","--")^1)
-local key       = P("/") * C((1 - lpegpatterns.whitespace - S("<>/[]()"))^1)
+local key       = P("/") * C((1 - whitespace - S("<>/[]()"))^1)
 
 local number    = Ct(Cc("number") * (lpegpatterns.number/dectointeger))
 local boolean   = Ct(Cc("boolean") * (
@@ -851,7 +868,7 @@ local grammar = P { "start",
 }
 
 local operation = Ct(grammar^1 * operator + operator)
-local parser    = Ct((mpsgroup + operation + P(1))^1)
+local parser    = Ct((bitmap + mpsgroup + operation + P(1))^1)
 
 local number = C(lpegpatterns.number)
 
@@ -866,13 +883,19 @@ local fastgrammar = P { "start",
 }
 
 local fastoperation = Ct(fastgrammar^1 * operator + operator)
-local fastparser    = Ct((mpsgroup + fastoperation + P(1))^1)
+local fastparser    = Ct((bitmap + mpsgroup + fastoperation + P(1))^1)
 
 function lpdf_epdf.parsecontent(str,fast)
+    nofbitmaps = 0
     local content = lpegmatch(fast and fastparser or parser,str)
 --     if content then
 --         print(content)
 --     end
+    if nofbitmaps > 0 then
+        report_epdf()
+        report_epdf("%i bitmaps encountered in stream, best check the output",nofbitmaps)
+        report_epdf()
+    end
     return content
 end
 
@@ -1012,7 +1035,15 @@ function lpdf_epdf.getpagecontent(document,pagenumber,asis,fast)
 
     local content = allcontent(page.Contents or "")
 
+    nofbitmaps    = 0
+
     local list    = lpegmatch(fast and fastparser or parser,content)
+
+    if nofbitmaps > 0 then
+        report_epdf()
+        report_epdf("%i bitmaps encountered in %a, best check the output",nofbitmaps,document.filename)
+        report_epdf()
+    end
 
     if not list then
         return
@@ -1141,7 +1172,6 @@ function lpdf_epdf.contenttostring(contents)
     local result  = { }
     local compact = false
     local rr      = false
-
     local flatten ; flatten = function(t)
         local nt = #t
         compact = t[nt] == "TJ"
@@ -1197,7 +1227,7 @@ function lpdf_epdf.contenttostring(contents)
         end
         result[#result] = nil
         result = concat(result," ")
-        result = string.gsub(result,"\n ","\n")
+        result = string.gsub(result," *\n ","\n")
         return result
     else
         for i=1,#contents do

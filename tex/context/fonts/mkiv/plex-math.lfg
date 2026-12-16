@@ -59,7 +59,7 @@ return {
              -- presets.eulertocalligraphic  { rscale = 1.02 },
                 presets.xitsarabic           { rscale = 1.05 },
                 presets.fallbacks            { },
-                presets.moveitalics          { correct = true },
+                presets.moveitalics          { correct = true, corners = "balanced", pairs = true },
                 presets.moveitalics          { correct = true, letters = true },
                 presets.moveintegrals        { factor = 1.5 }, -- we need to check this
                 presets.wipeitalics          { },

@@ -20,7 +20,7 @@ local report_fixes = logs.reporter("graphics","fixes")
 
 local type, tonumber = type, tonumber
 local char = string.char
-local setmetatableindex, setmetatablecall, sortedhash, concat, insert = table.setmetatableindex, table.setmetatablecall, table.sortedhash, table.concat, table.insert
+local setmetatableindex, setmetatablecall, sortedhash, insert = table.setmetatableindex, table.setmetatablecall, table.sortedhash, table.insert
 local round = math.round
 local numbertostring = string.f6
 
